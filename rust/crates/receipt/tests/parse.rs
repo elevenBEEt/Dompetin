@@ -375,3 +375,14 @@ fn ocr_split_thousands_and_tiny_totals() {
         "Rp 9 is a cut-off amount"
     );
 }
+
+#[test]
+fn rupiah_amount_sharing_a_row_with_the_date() {
+    // Phone OCR put the big "Rp 6.900" and the small date under it on one row; a reference number ends in digits.
+    let r = parse_receipt(&lines(
+        "Pembayaran QRIS Berhasil\nRp 6.900 || 21/12/2026 - 21:06:39 WIB\nPembayaran ke || TOKO SERBA ADA 7\nTerminal ID || A1B2C3D4\nRef || CARDLESS2112202 621\nRRN || 456789123",
+    ));
+    // The amount is right; it is still flagged "Check this" (Low), which is the safe side.
+    assert_eq!(r.total.map(|t| t.value), Some(6_900));
+    assert_eq!(r.date.as_ref().map(|d| d.value), Some(day(2026, 12, 21)));
+}

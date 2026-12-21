@@ -87,6 +87,54 @@ pub fn rightmost_amount(text: &str) -> Option<i64> {
         .find_map(|(t, _, _)| parse_amount(&t))
 }
 
+/// The amount written right after "Rp" / "IDR" ("Rp 6.900", "Rp6.900", "IDR 25,000"), wherever it is on the row.
+pub fn marked_amount(text: &str) -> Option<i64> {
+    let joined = join_split_groups(text);
+    let chars: Vec<char> = joined.chars().collect();
+    let lower: Vec<char> = joined.to_lowercase().chars().collect();
+    if lower.len() != chars.len() {
+        return None;
+    }
+    let mut i = 0usize;
+    while i < lower.len() {
+        let prev_letter = i > 0
+            && lower
+                .get(i.saturating_sub(1))
+                .is_some_and(|c| c.is_alphabetic());
+        let mark = if lower.get(i..i.saturating_add(2)) == Some(&['r', 'p'][..]) {
+            2
+        } else if lower.get(i..i.saturating_add(3)) == Some(&['i', 'd', 'r'][..]) {
+            3
+        } else {
+            0
+        };
+        if mark > 0 && !prev_letter {
+            let mut j = i.saturating_add(mark);
+            while chars.get(j).is_some_and(|c| matches!(c, ' ' | '.' | ':')) {
+                j = j.saturating_add(1);
+            }
+            let start = j;
+            while chars
+                .get(j)
+                .is_some_and(|c| c.is_ascii_digit() || matches!(c, '.' | ','))
+            {
+                j = j.saturating_add(1);
+            }
+            if j > start && !chars.get(j).is_some_and(|c| c.is_alphanumeric()) {
+                let token: String = chars
+                    .get(start..j)
+                    .map(|s| s.iter().collect())
+                    .unwrap_or_default();
+                if let Some(a) = parse_amount(&token) {
+                    return Some(a);
+                }
+            }
+        }
+        i = i.saturating_add(1);
+    }
+    None
+}
+
 /// Photo OCR often breaks a price at its thousands separator: "28, 000", "28. 000", "28 000". Rejoin a group of 1–3
 /// digits and a following group of exactly 3 digits when one space splits them (OCR blocks are two spaces apart).
 fn join_split_groups(text: &str) -> String {
@@ -148,5 +196,18 @@ mod tests {
         assert_eq!(rightmost_amount("Rp 6. 900"), Some(6_900));
         assert_eq!(rightmost_amount("2  15.000"), Some(15_000));
         assert_eq!(rightmost_amount("Meja 12  300"), Some(300));
+    }
+
+    #[test]
+    fn amount_after_rupiah_mark() {
+        use super::marked_amount;
+        assert_eq!(
+            marked_amount("Rp 6.900  21/12/2026 - 21:06:39 WIB"),
+            Some(6_900)
+        );
+        assert_eq!(marked_amount("Rp6.900"), Some(6_900));
+        assert_eq!(marked_amount("IDR 25,000"), Some(25_000));
+        assert_eq!(marked_amount("CARDLESS2112202621064"), None);
+        assert_eq!(marked_amount("Terpakai 621"), None);
     }
 }

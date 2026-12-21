@@ -329,15 +329,17 @@ fn last_resort(out: &mut Extraction) -> Option<Field<i64>> {
         .iter()
         .enumerate()
         .filter(|(_, r)| matches!(classify(&r.text), None | Some(Label::Total)))
-        .filter(|(_, r)| date::find_dates(&r.text).is_empty())
         .filter_map(|(i, r)| {
-            let marked = has_currency(&r.text);
-            if !marked && long_digit_run(&r.text) {
+            // "Rp 6.900" counts even when OCR put the date line beside it on the same row.
+            if let Some(a) = amount::marked_amount(&r.text).filter(|a| *a > 0) {
+                return Some((a, i, true));
+            }
+            if long_digit_run(&r.text) || !date::find_dates(&r.text).is_empty() {
                 return None;
             }
             amount::rightmost_amount(&r.text)
                 .filter(|a| *a > 0)
-                .map(|a| (a, i, marked))
+                .map(|a| (a, i, false))
         })
         .collect();
     let marked: Vec<&(i64, usize, bool)> = candidates.iter().filter(|c| c.2).collect();
@@ -357,11 +359,6 @@ fn last_resort(out: &mut Extraction) -> Option<Field<i64>> {
         row: best.1,
         tier: if sure { Tier::Medium } else { Tier::Low },
     })
-}
-
-fn has_currency(text: &str) -> bool {
-    let lower = text.to_lowercase();
-    lower.contains("rp") || lower.contains("idr")
 }
 
 /// 8+ digits with no thousands separators: an account, card, phone or reference number, not a price.
