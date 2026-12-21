@@ -1,0 +1,56 @@
+# Dompetin – UI Spec (extracted from `docs/design-reference/mockup.html`)
+
+Values below are **measured from the mockup's CSS/JS** (line refs are to mockup.html). Screenshots (390×844 @2x,
+Chromium, reduced-motion on): `docs/design-reference/screenshots/{home,inbox,iou,stats,review-sheet}-{light,dark}.png`.
+Mockup shell: max-width 440px, scroll padding 16px, bottom padding 116px.
+
+## Conflicts between PRD and mockup – NEED YOUR DECISION (nothing implemented until answered)
+| # | Topic | PRD | Mockup | Recommendation |
+|---|---|---|---|---|
+| C1 | Visual language | §15 "Paper & Ink": canvas #F6F5F1, Plus Jakarta Sans, cards 20px, safe #1B6B50 | Apple-style: canvas #F5F5F7, SF/Inter, cards 22px, safe #1E8E4E, system-gray inks, `0.5px` hairline + soft shadows (l.11-78) | Your brief + PRD §35.1 make the **mockup** authoritative. Treat PRD §15 tokens as superseded by mockup; I won't touch PRD – you confirm. |
+| C2 | Home hero | Safe-to-Spend is the strongest element (§7.1) | Hero = "Total Balance"; Safe-to-Spend is a small secondary row (l.1481-1508) | Keep mockup layout but make Safe-to-Spend visually primary *or* keep as is? Needs your call – either changes one source. |
+| C3 | Budget limit | Anti-budget: formula Available−Obligations−Reserve (§5) | "Monthly Safe-to-Spend Limit" stepper + progress vs limit; "Starting balance" input (l.1659-1675) | Replace with accounts + obligations + savings reserve UI (PRD); progress denominator defined by PRD formula. Needs approval. |
+| C4 | Naming | Tab "IOU", filter "Needs Review/IOU" | "Owed", "Review" | Use PRD wording ("IOU") or mockup ("Owed")? |
+| C5 | Receipt concept | Merchant receipts, OCR, splits, §10 rule conditions | Transfer-screenshot flow, "Always Ask" recipient memory, first-time classification card, tag chips (l.1735-1767) | Keep mockup UX as the front-end of the PRD rules engine (a "recipient rule" = merchant condition + action). |
+| C6 | Voice input | Not in PRD; permissions kept minimal (§21) | Mic button, Web Speech API (l.~1241) | Exclude from v1 unless on-device-only recognition is verified; needs RECORD_AUDIO. |
+| C7 | Touch targets | ≥44px (§2.2); Android guideline 48dp | icon-btn 38, quick-add-btn 34, mic 32, ql-chip 30, seg-btn ~34 | Keep visual size, enlarge hit area to 48dp (no visual change). |
+| C8 | Missing screens | Accounts, obligations, reserves, credit cards, period selector, settings, backup/restore, scanner/camera, tx edit/detail, IOU add/repay/"I owe", onboarding, error/permission/empty/loading | Only Home, Inbox, Owed, Stats, review sheet, toast | I'll propose designs in mockup's style during M2 for your approval. |
+| C9 | Demo-only controls | No fake data in production (§30) | "Simulate…", "Reset Demo", theme toggle in header | Not shipped; theme moves to Settings (PRD §6). Header keeps lock pill + scan; Settings action added. |
+| C10 | Font | Plus Jakarta Sans | stack `-apple-system,…,Inter,system-ui` → renders as Inter here | If C1→mockup: bundle **Inter** (OFL) as closest match to what was actually rendered. |
+| C11 | Glass | blur 20px/78%/sat 180% + opaque fallback | blur 22px/78%/sat 180% | Native: `RenderEffect` blur on API 31+, translucent fallback below. Documented platform deviation. |
+| C12 | Currency format | `Rp850.000` | `Rp 5.227.000` (space) | Follow mockup. |
+
+## Design tokens (mockup)
+| Token | Light | Dark |
+|---|---|---|
+| canvas | #F5F5F7 | #000000 |
+| surface | #FFFFFF | #1C1C1E |
+| secondary (fills/track) | #EFEFF4 | #2C2C2E |
+| elevated | #FFFFFF | #242426 |
+| glass bg / border | rgba(255,255,255,.78) / rgba(255,255,255,.65) | rgba(28,28,30,.78) / rgba(255,255,255,.12) |
+| scrim | rgba(0,0,0,.34) | rgba(0,0,0,.58) |
+| label primary / secondary / tertiary | #1D1D1F / #6E6E73 / #8E8E93 | #F5F5F7 / #98989D / #6E6E73 |
+| hairline | rgba(0,0,0,.06) | rgba(255,255,255,.08) |
+| safe (+tint) | #1E8E4E (.12) | #34C759 (.16) |
+| iou | #5856D6 (.12) | #7D7AFF (.18) |
+| review | #D97706 (.12) | #FF9F0A (.16) |
+| transfer | #8E8E93 (.14) | #98989D (.16) |
+| error | #D93025 (.11) | #FF453A (.16) |
+| shadow-card | 0 2 12 rgba(0,0,0,.045) + 0 0 0 .5 rgba(0,0,0,.03) | 0 2 12 .35 + .5 ring white .06 |
+| shadow-float / sheet | 0 10 32 .11 + 0 2 6 .05 / 0 -8 40 .14 | 0 12 36 .55 / 0 -10 44 .65 |
+
+Contrast must be verified against the 4.5:1 rule (PRD) – e.g. tertiary #8E8E93 on white is ~3.3:1 and `color-transfer` text on tint likely fails: **flag, don't silently change** (needs approval).
+
+Radii: card 22, tile 14, pill 999, sheet 28 (top), bottom nav 28 (thumb 22), toast 16, receipt thumb 10 (48×60), inner stat tile 12.
+Type (font-ui; tabular-nums + −0.02em on `.num`): hero 36/600/−0.03em/lh1.08; screen h1 28/600/−0.02em; sheet merchant 18/600; section title 13/600 secondary; hero label 13/500; row amount 15/600; body/btn 14 (btn 600); chip 13/500; caption 12; badge 11/600; nav label 11/500 (active 600); nav badge 10/700.
+Spacing: card padding 18 (inbox card 16), card gap 14, list row min-height 62 / padding 13×16 / gap 12 / hairline inset left 64 right 16; seg control padding 3; pill-row gap 8; sheet grabber area top.
+Components: `.card`, `.list-group`, `.tx-row` (avatar initials circle + title + badge + date + amount), `.badge` (safe/iou/review/transfer, 6px dot), segmented control with sliding thumb, chips (40 high), buttons primary/secondary/iou/subtle (min 44, pill), switch, progress track 6px, KPI tile grid, donut (r=48) + category bars, history accordion, floating glass bottom nav (4 tabs, sliding thumb, review badge), scrim + bottom sheet (92% max, drag-to-dismiss, grabber), toast+Undo (bottom 92, 16px radius, inverted colors), empty state, receipt thumb with scanning line.
+Motion: ease-spring cubic-bezier(.22,1,.36,1); ease-snappy (.32,.72,0,1); press scale .97 (.14s); seg/nav thumb .28s; sheet .34s; view fade .2s + 6px lift; tab slide .24s; progress .42s; number tween; theme toggle circular reveal; reduced-motion → ~0 duration. (Mockup values differ slightly from PRD §16 table, e.g. sheet .34s vs 280–320ms – mockup wins per C1 unless told otherwise.)
+
+## Screen inventory (mockup)
+Home (hero, quick-add + preview pills + chips, segmented filter All/Review/Owed/Transfer, grouped activity) · Inbox (cards: Review / Accept <category>, Upload) · Review bottom sheet (tags, own-transfer switch, first-time card, always-ask switch, split drawer with remaining/over status, Later / Accept & Save) · Owed (hero total, by-person cards with partial repayment + history) · Stats (KPI tiles, surplus card, donut + bars, history drawer with search, excluded-from-spending tiles, balance/limit editors, recipient memory rules, Export CSV) · toast+undo · light/dark.
+
+## Verification status
+| Screen | Reference captured | Implemented | Rendered + compared | Status |
+|---|---|---|---|---|
+| all | yes (light+dark; split drawer, owed expanded, stats drawer **not yet captured**) | no | no | pending – M2 |
