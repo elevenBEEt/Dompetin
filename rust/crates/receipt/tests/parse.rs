@@ -1,0 +1,226 @@
+//! Synthetic receipts (invented stores and amounts; no real receipt data).
+
+use finance::days_from_civil;
+use receipt::{DateMatch, OcrLine, Tier, Warning, find_dates, parse_amount, parse_receipt};
+
+/// One line per entry; "A || B" puts B on the same row, to the right (as OCR splits label and price).
+fn lines(text: &str) -> Vec<OcrLine> {
+    let mut out = Vec::new();
+    for (i, row) in text.lines().enumerate() {
+        let top = i32::try_from(i).unwrap_or(0).saturating_mul(40);
+        for (j, part) in row.split("||").enumerate() {
+            let j = i32::try_from(j).unwrap_or(0);
+            let left = j.saturating_mul(400);
+            let nudge = if j.rem_euclid(2) == 1 { 4 } else { 0 };
+            out.push(OcrLine {
+                text: part.trim().to_string(),
+                left,
+                top: top.saturating_add(nudge),
+                right: left.saturating_add(300),
+                bottom: top.saturating_add(30),
+            });
+        }
+    }
+    out
+}
+
+fn day(y: i64, m: u32, d: u32) -> i64 {
+    days_from_civil(y, m, d).unwrap_or_default()
+}
+
+#[test]
+fn amounts_in_rupiah_formats() {
+    assert_eq!(parse_amount("25.000"), Some(25_000));
+    assert_eq!(parse_amount("Rp25,000"), Some(25_000));
+    assert_eq!(parse_amount("1.250.000,00"), Some(1_250_000));
+    assert_eq!(parse_amount("1,250,000.00"), Some(1_250_000));
+    assert_eq!(parse_amount("25000"), Some(25_000));
+    assert_eq!(parse_amount("12.5"), None); // neither thousands nor 2-digit decimals
+    assert_eq!(parse_amount("1.25.000"), None);
+    assert_eq!(parse_amount("9999999999999"), None);
+}
+
+#[test]
+fn dates_named_numeric_and_ambiguous() {
+    assert_eq!(
+        find_dates("Tgl: 21 Desember 2026 19:42"),
+        vec![DateMatch::Exact {
+            day: day(2026, 12, 21),
+            named: true
+        }]
+    );
+    assert_eq!(
+        find_dates("21-Des-26"),
+        vec![DateMatch::Exact {
+            day: day(2026, 12, 21),
+            named: true
+        }]
+    );
+    assert_eq!(
+        find_dates("2026-12-21"),
+        vec![DateMatch::Exact {
+            day: day(2026, 12, 21),
+            named: true
+        }]
+    );
+    assert_eq!(
+        find_dates("21/12/2026 10:00"),
+        vec![DateMatch::Exact {
+            day: day(2026, 12, 21),
+            named: false
+        }]
+    );
+    assert_eq!(
+        find_dates("12/21/2026"),
+        vec![DateMatch::Exact {
+            day: day(2026, 12, 21),
+            named: false
+        }]
+    );
+    assert_eq!(
+        find_dates("03/04/26"),
+        vec![DateMatch::Ambiguous("03/04/26".into())]
+    );
+    assert_eq!(
+        find_dates("05/05/26"),
+        vec![DateMatch::Exact {
+            day: day(2026, 5, 5),
+            named: false
+        }]
+    );
+    assert!(find_dates("TOTAL 1.250.000").is_empty());
+    assert!(find_dates("31/02/2026").is_empty());
+}
+
+#[test]
+fn minimarket_receipt_with_cash_and_change() {
+    let r = parse_receipt(&lines(
+        "TOKO SEJAHTERA MART\nJl. Melati No. 12\nTelp 021-5550101\n21/12/2026 19:42\nKasir: Rina\nSusu UHT 1L || 18.500\nRoti Tawar || 15.000\n2 x Telur || 6.000\nSUBTOTAL || 39.500\nTOTAL || 39.500\nTUNAI || 50.000\nKEMBALI || 10.500\nTerima kasih",
+    ));
+    let total = r.total.unwrap_or_else(unreachable_total);
+    assert_eq!(total.value, 39_500);
+    assert_eq!(total.tier, Tier::High, "cash − change agrees");
+    assert_eq!(r.date.as_ref().map(|d| d.value), Some(day(2026, 12, 21)));
+    assert_eq!(
+        r.merchant.as_ref().map(|m| m.value.as_str()),
+        Some("Toko Sejahtera Mart")
+    );
+    assert_eq!(r.category_hint.as_deref(), Some("groceries"));
+    assert_eq!(r.cash, Some(50_000));
+    assert_eq!(r.change, Some(10_500));
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+}
+
+fn unreachable_total() -> receipt::Field<i64> {
+    receipt::Field {
+        value: -1,
+        row: 0,
+        tier: Tier::Low,
+    }
+}
+
+#[test]
+fn restaurant_with_tax_and_grand_total_on_next_line() {
+    let r = parse_receipt(&lines(
+        "Warung Kopi Senja\n12 Jan 2026\nNasi Goreng || 30.000\nEs Teh || 8.000\nSub Total || 38.000\nPB1 10% || 3.800\nGRAND TOTAL\nRp 41.800\nDebit BCA || 41.800",
+    ));
+    assert_eq!(
+        r.total.as_ref().map(|t| (t.value, t.tier)),
+        Some((41_800, Tier::High))
+    );
+    assert_eq!(r.tax, Some(3_800));
+    assert_eq!(
+        r.date.as_ref().map(|d| (d.value, d.tier)),
+        Some((day(2026, 1, 12), Tier::High))
+    );
+    assert_eq!(
+        r.merchant.as_ref().map(|m| m.value.as_str()),
+        Some("Warung Kopi Senja")
+    );
+    assert_eq!(r.category_hint.as_deref(), Some("food"));
+}
+
+#[test]
+fn item_count_and_discount_rows_are_not_the_total() {
+    let r = parse_receipt(&lines(
+        "Apotek Sehat\nTotal Item: 3 || 3\nDiskon || 5.000\nTotal Bayar || 95.000\nQRIS || 95.000",
+    ));
+    assert_eq!(r.total.as_ref().map(|t| t.value), Some(95_000));
+    assert_eq!(r.category_hint.as_deref(), Some("health"));
+}
+
+#[test]
+fn cash_change_mismatch_lowers_confidence() {
+    let r = parse_receipt(&lines(
+        "Kedai Mie\nTOTAL || 27.000\nTUNAI || 50.000\nKEMBALIAN || 20.000",
+    ));
+    assert_eq!(
+        r.total.as_ref().map(|t| (t.value, t.tier)),
+        Some((27_000, Tier::Low))
+    );
+    assert!(r.warnings.contains(&Warning::CashChangeMismatch));
+}
+
+#[test]
+fn missing_things_stay_missing() {
+    let r = parse_receipt(&lines("terima kasih\n03/04/26"));
+    assert!(r.total.is_none());
+    assert!(r.date.is_none());
+    assert!(r.merchant.is_none());
+    assert!(r.warnings.contains(&Warning::NoTotal));
+    assert!(
+        r.warnings
+            .contains(&Warning::AmbiguousDate("03/04/26".into()))
+    );
+    assert!(r.warnings.contains(&Warning::NoMerchant));
+}
+
+#[test]
+fn no_label_falls_back_to_cash_minus_change_then_largest() {
+    let r = parse_receipt(&lines("Toko Abadi\nTunai || 100.000\nKembali || 12.000"));
+    assert_eq!(
+        r.total.as_ref().map(|t| (t.value, t.tier)),
+        Some((88_000, Tier::Medium))
+    );
+    assert!(r.warnings.contains(&Warning::NoTotalLabel));
+
+    let r = parse_receipt(&lines("Toko Abadi\nBaju || 120.000\nCelana || 180.000"));
+    assert_eq!(
+        r.total.as_ref().map(|t| (t.value, t.tier)),
+        Some((180_000, Tier::Low))
+    );
+}
+
+#[test]
+fn disagreeing_totals_are_flagged() {
+    let r = parse_receipt(&lines("Toko A\nTotal || 50.000\nTotal || 55.000"));
+    assert_eq!(
+        r.total.as_ref().map(|t| (t.value, t.tier)),
+        Some((55_000, Tier::Low))
+    );
+    assert!(r.warnings.contains(&Warning::TotalsDisagree));
+}
+
+#[test]
+fn times_and_phone_numbers_are_not_amounts() {
+    let r = parse_receipt(&lines("Toko B\n21/12/2026 19:42\nTotal || 15.000"));
+    assert_eq!(r.total.as_ref().map(|t| t.value), Some(15_000));
+}
+
+#[test]
+fn never_panics_on_odd_input() {
+    for text in [
+        "",
+        "||",
+        "\n\n",
+        "Rp",
+        "Total",
+        "Total\nTotal",
+        "99/99/9999",
+        "1.2.3.4.5",
+        "ⓣⓞⓣⓐⓛ 5",
+        "TOTAL || -5.000",
+    ] {
+        let _ = parse_receipt(&lines(text));
+    }
+}

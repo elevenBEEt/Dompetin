@@ -687,6 +687,165 @@ pub fn period_for(kind: PeriodKindRecord, today_day: i64) -> Result<PeriodRecord
     Ok(finance::period_containing(to_period_kind(kind), today_day)?.into())
 }
 
+// ---- Receipts -------------------------------------------------------------------------------
+
+/// One OCR line with its bounding box in image pixels.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OcrLineRecord {
+    pub text: String,
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// A visual row of the receipt (OCR lines joined left to right).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ReceiptRowRecord {
+    pub text: String,
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TierRecord {
+    Low,
+    Medium,
+    High,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ReceiptWarningRecord {
+    NoTotal,
+    NoTotalLabel,
+    TotalsDisagree,
+    CashChangeMismatch,
+    AmbiguousDate { text: String },
+    NoDate,
+    NoMerchant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TextFieldRecord {
+    pub value: String,
+    pub row: u32,
+    pub tier: TierRecord,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AmountFieldRecord {
+    pub value: MoneyRecord,
+    pub row: u32,
+    pub tier: TierRecord,
+}
+
+/// `value` is an epoch day (days since 1970-01-01).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DayFieldRecord {
+    pub value: i64,
+    pub row: u32,
+    pub tier: TierRecord,
+}
+
+/// Versioned extraction result (`parser_version` bumps when its meaning changes). Amounts are IDR.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ReceiptExtractRecord {
+    pub parser_version: u32,
+    pub rows: Vec<ReceiptRowRecord>,
+    pub merchant: Option<TextFieldRecord>,
+    pub total: Option<AmountFieldRecord>,
+    pub date: Option<DayFieldRecord>,
+    pub subtotal: Option<MoneyRecord>,
+    pub tax: Option<MoneyRecord>,
+    pub cash: Option<MoneyRecord>,
+    pub change: Option<MoneyRecord>,
+    pub category_hint: Option<String>,
+    pub warnings: Vec<ReceiptWarningRecord>,
+}
+
+fn tier_record(t: receipt::Tier) -> TierRecord {
+    match t {
+        receipt::Tier::Low => TierRecord::Low,
+        receipt::Tier::Medium => TierRecord::Medium,
+        receipt::Tier::High => TierRecord::High,
+    }
+}
+
+fn row_index(r: usize) -> u32 {
+    u32::try_from(r).unwrap_or(u32::MAX)
+}
+
+fn idr_record(minor: i64) -> MoneyRecord {
+    to_record(Money::new(minor, Currency::IDR))
+}
+
+/// Reads merchant, total and date from OCR lines. Never fails: missing fields come back empty with warnings.
+#[uniffi::export]
+pub fn parse_receipt(lines: Vec<OcrLineRecord>) -> ReceiptExtractRecord {
+    let input: Vec<receipt::OcrLine> = lines
+        .into_iter()
+        .map(|l| receipt::OcrLine {
+            text: l.text,
+            left: l.left,
+            top: l.top,
+            right: l.right,
+            bottom: l.bottom,
+        })
+        .collect();
+    let e = receipt::parse_receipt(&input);
+    ReceiptExtractRecord {
+        parser_version: receipt::PARSER_VERSION,
+        rows: e
+            .rows
+            .into_iter()
+            .map(|r| ReceiptRowRecord {
+                text: r.text,
+                left: r.left,
+                top: r.top,
+                right: r.right,
+                bottom: r.bottom,
+            })
+            .collect(),
+        merchant: e.merchant.map(|f| TextFieldRecord {
+            value: f.value,
+            row: row_index(f.row),
+            tier: tier_record(f.tier),
+        }),
+        total: e.total.map(|f| AmountFieldRecord {
+            value: idr_record(f.value),
+            row: row_index(f.row),
+            tier: tier_record(f.tier),
+        }),
+        date: e.date.map(|f| DayFieldRecord {
+            value: f.value,
+            row: row_index(f.row),
+            tier: tier_record(f.tier),
+        }),
+        subtotal: e.subtotal.map(idr_record),
+        tax: e.tax.map(idr_record),
+        cash: e.cash.map(idr_record),
+        change: e.change.map(idr_record),
+        category_hint: e.category_hint,
+        warnings: e
+            .warnings
+            .into_iter()
+            .map(|w| match w {
+                receipt::Warning::NoTotal => ReceiptWarningRecord::NoTotal,
+                receipt::Warning::NoTotalLabel => ReceiptWarningRecord::NoTotalLabel,
+                receipt::Warning::TotalsDisagree => ReceiptWarningRecord::TotalsDisagree,
+                receipt::Warning::CashChangeMismatch => ReceiptWarningRecord::CashChangeMismatch,
+                receipt::Warning::AmbiguousDate(text) => {
+                    ReceiptWarningRecord::AmbiguousDate { text }
+                }
+                receipt::Warning::NoDate => ReceiptWarningRecord::NoDate,
+                receipt::Warning::NoMerchant => ReceiptWarningRecord::NoMerchant,
+            })
+            .collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -881,5 +1040,25 @@ mod tests {
                 end_day: 7
             })
         );
+    }
+    #[test]
+    fn receipt_parse_crosses_the_boundary() {
+        let line = |t: &str, left: i32, top: i32| OcrLineRecord {
+            text: t.into(),
+            left,
+            top,
+            right: left.saturating_add(300),
+            bottom: top.saturating_add(30),
+        };
+        let r = parse_receipt(vec![
+            line("TOKO CONTOH", 0, 0),
+            line("2026-08-12 10:15", 0, 40),
+            line("TOTAL", 0, 80),
+            line("25.000", 400, 82),
+        ]);
+        assert_eq!(r.parser_version, 1);
+        assert_eq!(r.merchant.map(|m| m.value).as_deref(), Some("Toko Contoh"));
+        assert_eq!(r.total.map(|t| t.value), Some(idr(25_000)));
+        assert!(r.date.is_some());
     }
 }

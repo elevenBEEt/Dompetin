@@ -107,4 +107,22 @@ class LedgerBridgeTest {
         assertTrue(reason(tx("d", TxKind.Expense, 5, "old")) is EngineException.ArchivedAccount)
         assertTrue(reason(tx("e", TxKind.Expense, 5, "cash")) == null)
     }
+
+    @Test
+    fun parsesSyntheticReceipt() = runTest {
+        fun line(t: String, left: Int, top: Int) = OcrLine(t, left, top, left + 300, top + 30)
+        val r = engine.parseReceipt(
+            listOf(
+                line("TOKO CONTOH", 0, 0),
+                line("12/08/2026 10:15", 0, 40),
+                line("TOTAL", 0, 80),
+                line("25.000", 400, 82),
+            ),
+        )
+        assertEquals(1, r.parserVersion)
+        assertEquals("Toko Contoh", r.merchant?.value)
+        assertEquals(Money.idr(25_000), r.total?.value)
+        assertEquals(null, r.date)
+        assertTrue(r.warnings.any { it is ReceiptWarning.AmbiguousDate })
+    }
 }

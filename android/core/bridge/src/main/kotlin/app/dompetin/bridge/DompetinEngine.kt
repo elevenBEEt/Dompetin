@@ -37,6 +37,10 @@ import app.dompetin.bridge.nativeengine.IouStatusRecord
 import app.dompetin.bridge.nativeengine.RuleRecord
 import app.dompetin.bridge.nativeengine.checkRepayment as nativeCheckRepayment
 import app.dompetin.bridge.nativeengine.matchRule as nativeMatchRule
+import app.dompetin.bridge.nativeengine.OcrLineRecord
+import app.dompetin.bridge.nativeengine.ReceiptWarningRecord
+import app.dompetin.bridge.nativeengine.TierRecord
+import app.dompetin.bridge.nativeengine.parseReceipt as nativeParseReceipt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -137,6 +141,9 @@ interface DompetinEngine {
 
     /** Id of the rule that applies to [merchant], or null. */
     fun matchRule(rules: List<CategoryRule>, merchant: String): String?
+
+    /** Reads merchant, total and date from OCR lines. Never throws for odd input; gaps come back as warnings. */
+    suspend fun parseReceipt(lines: List<OcrLine>): ReceiptExtraction
 }
 
 class NativeDompetinEngine(
@@ -268,6 +275,39 @@ class NativeDompetinEngine(
 
     override fun matchRule(rules: List<CategoryRule>, merchant: String): String? =
         nativeMatchRule(rules.map { RuleRecord(it.id, it.merchantContains, it.category, it.enabled) }, merchant)
+
+    override suspend fun parseReceipt(lines: List<OcrLine>): ReceiptExtraction = withContext(dispatcher) {
+        val r = nativeParseReceipt(lines.map { OcrLineRecord(it.text, it.left, it.top, it.right, it.bottom) })
+        ReceiptExtraction(
+            parserVersion = r.parserVersion.toInt(),
+            rows = r.rows.map { it.text },
+            merchant = r.merchant?.let { Extracted(it.value, it.row.toInt(), it.tier.toConfidence()) },
+            total = r.total?.let { Extracted(it.value.toMoney(), it.row.toInt(), it.tier.toConfidence()) },
+            date = r.date?.let { Extracted(it.value, it.row.toInt(), it.tier.toConfidence()) },
+            subtotal = r.subtotal?.toMoney(),
+            tax = r.tax?.toMoney(),
+            cash = r.cash?.toMoney(),
+            change = r.change?.toMoney(),
+            categoryHint = r.categoryHint,
+            warnings = r.warnings.map { it.toWarning() },
+        )
+    }
+}
+
+private fun TierRecord.toConfidence() = when (this) {
+    TierRecord.LOW -> Confidence.Low
+    TierRecord.MEDIUM -> Confidence.Medium
+    TierRecord.HIGH -> Confidence.High
+}
+
+private fun ReceiptWarningRecord.toWarning(): ReceiptWarning = when (this) {
+    ReceiptWarningRecord.NoTotal -> ReceiptWarning.NoTotal
+    ReceiptWarningRecord.NoTotalLabel -> ReceiptWarning.NoTotalLabel
+    ReceiptWarningRecord.TotalsDisagree -> ReceiptWarning.TotalsDisagree
+    ReceiptWarningRecord.CashChangeMismatch -> ReceiptWarning.CashChangeMismatch
+    is ReceiptWarningRecord.AmbiguousDate -> ReceiptWarning.AmbiguousDate(text)
+    ReceiptWarningRecord.NoDate -> ReceiptWarning.NoDate
+    ReceiptWarningRecord.NoMerchant -> ReceiptWarning.NoMerchant
 }
 
 private fun IouStatusRecord.toStatus() = when (this) {
