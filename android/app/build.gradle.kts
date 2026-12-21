@@ -8,13 +8,14 @@ android {
     namespace = "app.dompetin"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
-        applicationId = "app.dompetin"
+        applicationId = "io.github.elevenbeet.dompetin"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
     }
     buildTypes {
+        debug { applicationIdSuffix = ".debug" }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

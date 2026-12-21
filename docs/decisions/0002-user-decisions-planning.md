@@ -14,3 +14,6 @@ Status: accepted (user answers), except where marked pending.
 | C1 visual authority (mockup over PRD §15) | **pending** – treated as mockup wins until told otherwise | — |
 | C2 hero = Safe to Spend (mockup card styling) | **pending confirmation** | — |
 | C3 replace limit/starting-balance inputs with accounts + bills + reserve (PRD model) | **pending confirmation** | — |
+
+## Update: application id (user asked not to clash with a friend's app of the same idea)
+Application id changed from `app.dompetin` to `io.github.elevenbeet.dompetin` (namespaced to the owner's GitHub handle, so it cannot collide with another Dompetin build); debug builds add `.debug`. Kotlin `namespace` stays `app.dompetin` (internal only, not what Android uses to identify the app). Verified with aapt2: debug `io.github.elevenbeet.dompetin.debug`, release `io.github.elevenbeet.dompetin`; privacy gate OK.

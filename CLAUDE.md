@@ -6,7 +6,7 @@ question: *how much can I safely spend?* No accounts, no cloud, no WebView.
 
 > **Naming:** the product is **Dompetin**. `docs/PRD.md` and `docs/design-reference/mockup.html`
 > are preserved verbatim and still say "SafeSpend" – never edit them; apply the new name in code,
-> UI strings, app id and all new docs. Proposed application id: `app.dompetin` (pending approval).
+> UI strings, app id and all new docs. Application id: `io.github.elevenbeet.dompetin` (debug build adds `.debug`); Kotlin namespace stays `app.dompetin`.
 
 ## Status
 Plan approved; **M1 approved; M2 (UI with mock data) built, awaiting approval** – see `docs/IMPLEMENTATION_STATUS.md` (the progress
