@@ -34,3 +34,13 @@ Decisions in force: ADR 0001 (name), 0002 (planning decisions), 0003 (M1 toolcha
 
 ### Next
 M2 – design system + mock-data UI. Needs from you: nothing blocking (C1–C4/C6 decided; C2/C3 assumed). I will start with tokens + Home and show screenshots produced by JVM screenshot tests (device QA remains pending).
+
+## M2 progress (in progress, not yet reported as done)
+| Item | State | Evidence |
+|---|---|---|
+| C1/C2/C3 | Decided (user: "go with your recommendation") | `docs/UI_SPEC.md` |
+| `core:designsystem` tokens (colour light/dark, shapes, spacing, type) | Built | `:core:designsystem:assembleDebug` OK |
+| Inter variable font bundled (ADR 0004) | Built | rendered in token sheet |
+| JVM screenshot pipeline (Roborazzi + Robolectric, ADR 0005) | Working | `:core:designsystem:recordRoborazziDebug` produced `build/outputs/roborazzi/token-sheet-{light,dark}.png`; inspected: Inter renders, tokens/radii look as specified |
+| Screens (Home, Inbox, Owed, Stats, sheet, nav) | Not started | – |
+| Visual QA vs mockup screenshots | **Pending** – token sheet only, no screen compared yet | – |

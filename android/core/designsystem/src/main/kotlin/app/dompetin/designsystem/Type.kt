@@ -1,17 +1,26 @@
 package app.dompetin.designsystem
 
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import app.dompetin.designsystem.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 /**
  * Type scale from UI_SPEC. Sizes are sp so the system font scale applies (PRD §16.3).
- * Numbers use tabular figures. Font family is a single swap point (see ADR 0004, pending).
+ * Numbers use tabular figures. Inter variable (latin subset, OFL) per ADR 0004 – the face the mockup actually rendered (C10).
  */
 object DompetinType {
-    private val ui: FontFamily = FontFamily.SansSerif
+    private val weights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
+    val inter: FontFamily = FontFamily(
+        weights.map { w ->
+            Font(R.font.inter_variable, weight = w, variationSettings = FontVariation.Settings(FontVariation.weight(w.weight)))
+        },
+    )
+    private val ui: FontFamily = inter
     private const val tnum = "tnum"
 
     val hero = TextStyle(fontFamily = ui, fontSize = 36.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.03).em, lineHeight = 39.sp, fontFeatureSettings = tnum)
