@@ -36,6 +36,12 @@ pub struct Transaction {
     /// Required for `Transfer`, forbidden otherwise.
     pub destination_account_id: Option<String>,
     pub status: TxStatus,
+    /// Local calendar day as days since 1970-01-01 (the caller resolves the time zone; Rust has no clock).
+    pub date: i64,
+    /// The other person for IOU kinds (`MoneyLent`, `MoneyBorrowed`, repayments); required there, forbidden elsewhere.
+    pub counterparty: Option<String>,
+    /// Free category label (display/grouping only; carries no money rule).
+    pub category: Option<String>,
 }
 
 /// One signed change to one account.
@@ -99,6 +105,20 @@ impl Transaction {
             Ok(acc)
         };
         find(&self.account_id)?;
+        let iou = matches!(
+            self.kind,
+            TxKind::MoneyLent
+                | TxKind::MoneyBorrowed
+                | TxKind::IouRepaymentReceived
+                | TxKind::IouRepaymentPaid
+        );
+        match self.counterparty.as_deref() {
+            Some(c) if !iou || c.trim().is_empty() => {
+                return Err(FinanceError::InvalidCounterparty);
+            }
+            None if iou => return Err(FinanceError::InvalidCounterparty),
+            _ => {}
+        }
         match (self.kind, self.destination_account_id.as_deref()) {
             (TxKind::Transfer, None) => Err(FinanceError::TransferNeedsDestination),
             (TxKind::Transfer, Some(dest)) => {

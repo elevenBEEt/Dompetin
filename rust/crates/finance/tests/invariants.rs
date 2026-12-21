@@ -40,6 +40,16 @@ fn tx(n: u32, kind: TxKind, amount: i64, from: &str, to: Option<&str>) -> Transa
         account_id: from.into(),
         destination_account_id: to.map(str::to_owned),
         status: TxStatus::Posted,
+        date: 0,
+        counterparty: matches!(
+            kind,
+            TxKind::MoneyLent
+                | TxKind::MoneyBorrowed
+                | TxKind::IouRepaymentReceived
+                | TxKind::IouRepaymentPaid
+        )
+        .then(|| "Budi".to_owned()),
+        category: None,
     }
 }
 
@@ -451,4 +461,325 @@ fn bench_recompute_10k() {
         samples[samples.len() / 2],
         samples[samples.len() - 1]
     );
+}
+
+// ---------- M3b: IOU, period report, Safe-to-Spend ----------
+
+fn dated(mut t: Transaction, date: i64, who: Option<&str>, cat: Option<&str>) -> Transaction {
+    t.date = date;
+    if let Some(w) = who {
+        t.counterparty = Some(w.to_owned());
+    }
+    t.category = cat.map(str::to_owned);
+    t
+}
+
+#[test]
+fn iou_partial_full_and_overpayment() {
+    let cur = idr(0).currency();
+    let txs = vec![
+        dated(
+            tx(1, TxKind::MoneyLent, 150_000, "cash", None),
+            10,
+            Some("Father"),
+            None,
+        ),
+        dated(
+            tx(2, TxKind::IouRepaymentReceived, 50_000, "cash", None),
+            12,
+            Some("Father"),
+            None,
+        ),
+        dated(
+            tx(3, TxKind::MoneyLent, 85_000, "cash", None),
+            11,
+            Some("Budi"),
+            None,
+        ),
+        dated(
+            tx(4, TxKind::IouRepaymentReceived, 100_000, "cash", None),
+            13,
+            Some("Budi"),
+            None,
+        ), // overpaid by 15k
+        dated(
+            tx(5, TxKind::MoneyBorrowed, 40_000, "cash", None),
+            14,
+            Some("Sari"),
+            None,
+        ),
+    ];
+    let b = iou_balances(&txs, cur).unwrap();
+    let net = |n: &str| b.iter().find(|x| x.counterparty == n).unwrap().net.minor();
+    assert_eq!(net("Father"), 100_000);
+    assert_eq!(
+        net("Budi"),
+        -15_000,
+        "overpayment flips the sign and stays visible"
+    );
+    assert_eq!(net("Sari"), -40_000);
+    assert_eq!(total_owed_to_me(&b, cur).unwrap().minor(), 100_000);
+    assert_eq!(total_i_owe(&b, cur).unwrap().minor(), 55_000);
+    let father = b.iter().find(|x| x.counterparty == "Father").unwrap();
+    assert_eq!(
+        (
+            father.lent.minor(),
+            father.repaid_to_me.minor(),
+            father.last_date
+        ),
+        (150_000, 50_000, 12)
+    );
+}
+
+#[test]
+fn iou_ignores_drafts_and_voided_and_needs_a_person() {
+    let cur = idr(0).currency();
+    let mut draft = dated(
+        tx(1, TxKind::MoneyLent, 9_999, "cash", None),
+        1,
+        Some("Budi"),
+        None,
+    );
+    draft.status = TxStatus::Pending;
+    let mut gone = dated(
+        tx(2, TxKind::MoneyLent, 7_777, "cash", None),
+        1,
+        Some("Budi"),
+        None,
+    );
+    gone.status = TxStatus::Voided;
+    assert!(iou_balances(&[draft, gone], cur).unwrap().is_empty());
+
+    let mut no_person = tx(3, TxKind::MoneyLent, 5, "cash", None);
+    no_person.counterparty = None;
+    assert_eq!(
+        no_person.validate(&accounts(), true),
+        Err(FinanceError::InvalidCounterparty)
+    );
+    let mut stray = tx(4, TxKind::Expense, 5, "cash", None);
+    stray.counterparty = Some("x".into());
+    assert_eq!(
+        stray.validate(&accounts(), true),
+        Err(FinanceError::InvalidCounterparty)
+    );
+}
+
+#[test]
+fn lending_lowers_the_account_but_is_not_spending_and_owed_money_is_not_cash() {
+    let p = Period { start: 0, end: 30 };
+    let cur = idr(0).currency();
+    let txs = vec![
+        dated(
+            tx(1, TxKind::Income, 1_500_000, "cash", None),
+            5,
+            None,
+            Some("Freelance Client"),
+        ),
+        dated(
+            tx(2, TxKind::Expense, 28_000, "cash", None),
+            6,
+            None,
+            Some("Food"),
+        ),
+        dated(
+            tx(3, TxKind::Expense, 210_000, "cash", None),
+            7,
+            None,
+            Some("Bills"),
+        ),
+        dated(
+            tx(4, TxKind::Refund, 8_000, "cash", None),
+            8,
+            None,
+            Some("Food"),
+        ),
+        dated(
+            tx(5, TxKind::MoneyLent, 150_000, "cash", None),
+            9,
+            Some("Father"),
+            None,
+        ),
+        dated(
+            tx(6, TxKind::Transfer, 100_000, "cash", Some("wallet")),
+            9,
+            None,
+            None,
+        ),
+        dated(
+            tx(7, TxKind::Expense, 1, "cash", None),
+            99,
+            None,
+            Some("Food"),
+        ), // outside the period
+    ];
+    let r = period_report(&txs, cur, p).unwrap();
+    assert_eq!(r.income.minor(), 1_500_000);
+    assert_eq!(r.spent.minor(), 230_000, "28k + 210k - 8k refund");
+    assert_eq!(r.net.minor(), 1_270_000);
+    assert_eq!(r.lent.minor(), 150_000);
+    assert_eq!(r.entries, 6);
+    let cats: Vec<_> = r
+        .spending_by_category
+        .iter()
+        .map(|(n, m)| (n.as_str(), m.minor()))
+        .collect();
+    assert_eq!(cats, vec![("Bills", 210_000), ("Food", 20_000)]);
+    // balances: lending reduced cash, the receivable is not available money
+    let mut l = Ledger::new(accounts()).unwrap();
+    for t in txs.into_iter().take(6) {
+        l.post(t).unwrap();
+    }
+    let b = l.balances().unwrap();
+    assert_eq!(
+        b["cash"].minor(),
+        1_000_000 + 1_500_000 - 28_000 - 210_000 + 8_000 - 150_000 - 100_000
+    );
+}
+
+#[test]
+fn safe_to_spend_follows_the_prd_example_and_never_clamps() {
+    let cur = idr(0).currency();
+    let p = Period { start: 0, end: 30 };
+    let ob = |id: &str, amt: i64, due: i64, paid: bool| Obligation {
+        id: id.into(),
+        amount: idr(amt),
+        due_date: due,
+        paid,
+    };
+    // PRD §5.2: 2,000,000 - 650,000 - 500,000 = 850,000
+    let s = safe_to_spend(
+        idr(2_000_000),
+        &[ob("a", 400_000, 10, false), ob("b", 250_000, 20, false)],
+        idr(500_000),
+        p,
+        0,
+    )
+    .unwrap();
+    assert_eq!(
+        (s.reserved_obligations.minor(), s.safe.minor()),
+        (650_000, 850_000)
+    );
+    assert_eq!(s.remaining_days, 31);
+    assert_eq!(s.daily.minor(), 27_419); // 850000/31 = 27419.35
+    // paid bills and bills after the period are not reserved; overdue unpaid ones are
+    let s = safe_to_spend(
+        idr(1_000_000),
+        &[
+            ob("paid", 300_000, 5, true),
+            ob("later", 300_000, 31, false),
+            ob("overdue", 100_000, -3, false),
+        ],
+        idr(0),
+        p,
+        0,
+    )
+    .unwrap();
+    assert_eq!(s.reserved_obligations.minor(), 100_000);
+    // negative stays negative; final day divides by one
+    let s = safe_to_spend(idr(100_000), &[ob("x", 250_000, 30, false)], idr(0), p, 30).unwrap();
+    assert_eq!(
+        (s.safe.minor(), s.remaining_days, s.daily.minor()),
+        (-150_000, 1, -150_000)
+    );
+    assert_eq!(s.available.currency(), cur);
+    assert!(safe_to_spend(idr(1), &[], idr(-1), p, 0).is_err());
+    assert!(safe_to_spend(idr(1), &[ob("z", 0, 1, false)], idr(0), p, 0).is_err());
+}
+
+#[test]
+fn safe_to_spend_overflow_is_an_error() {
+    let p = Period { start: 0, end: 1 };
+    let o = Obligation {
+        id: "o".into(),
+        amount: idr(i64::MAX),
+        due_date: 0,
+        paid: false,
+    };
+    assert!(safe_to_spend(idr(i64::MIN + 1), &[o], idr(5), p, 0).is_err());
+}
+
+#[test]
+fn dashboard_is_one_coherent_snapshot() {
+    let cur = idr(0).currency();
+    let today = 10;
+    let txs = vec![
+        dated(
+            tx(1, TxKind::Income, 500_000, "cash", None),
+            5,
+            None,
+            Some("Gig"),
+        ),
+        dated(
+            tx(2, TxKind::Expense, 100_000, "bank", None),
+            6,
+            None,
+            Some("Food"),
+        ),
+        dated(
+            tx(3, TxKind::MoneyLent, 50_000, "cash", None),
+            7,
+            Some("Budi"),
+            None,
+        ),
+        dated(
+            tx(4, TxKind::Transfer, 200_000, "bank", Some("savings")),
+            8,
+            None,
+            None,
+        ),
+    ];
+    let d = build_dashboard(
+        &accounts(),
+        &txs,
+        &[],
+        idr(100_000),
+        cur,
+        today,
+        PeriodKind::Month,
+    )
+    .unwrap();
+    // cash 1,000,000+500,000-50,000 ; bank 5,000,000-100,000-200,000 ; wallet 0 ; savings 2,000,000+200,000 (excluded)
+    assert_eq!(d.balances["cash"].minor(), 1_450_000);
+    assert_eq!(d.balances["bank"].minor(), 4_700_000);
+    assert_eq!(d.safe.available.minor(), 6_150_000);
+    assert_eq!(d.safe.safe.minor(), 6_050_000);
+    assert_eq!(d.total_balance.minor(), 1_450_000 + 4_700_000 + 2_200_000);
+    assert_eq!(d.owed_to_me.minor(), 50_000);
+    assert_eq!(d.incl_owed.minor(), d.total_balance.minor() + 50_000);
+    assert_eq!(d.month_report.spent.minor(), 100_000);
+    assert_eq!(d.month_report.transferred.minor(), 200_000);
+}
+
+proptest! {
+    #[test]
+    fn quick_add_never_panics_and_amounts_are_positive(s in ".{0,40}") {
+        if let Ok(q) = parse_quick_add(&s, Currency::IDR) {
+            prop_assert!(q.amount.minor() > 0);
+        }
+    }
+
+    #[test]
+    fn quick_add_reads_back_formatted_amounts(n in 1i64..1_000_000_000_000) {
+        // "Rp 1.234.567" produced by the formatter must parse to the same amount.
+        let text = format!("kopi {}", format_money(idr(n)));
+        prop_assert_eq!(parse_quick_add(&text, Currency::IDR).unwrap().amount.minor(), n);
+    }
+
+    #[test]
+    fn calendar_round_trips_and_periods_contain_today(day in -1_000_000i64..1_000_000) {
+        let (y, m, d) = civil_from_days(day).unwrap();
+        prop_assert_eq!(days_from_civil(y, m, d).unwrap(), day);
+        for k in [PeriodKind::Today, PeriodKind::Week, PeriodKind::Month] {
+            let p = period_containing(k, day).unwrap();
+            prop_assert!(p.contains(day));
+            prop_assert!(remaining_days(day, p) >= 1);
+        }
+    }
+
+    #[test]
+    fn card_cycle_is_ordered(day in -100_000i64..100_000, close in 1u32..=31, due in 1u32..=31) {
+        let c = card_cycle(day, close, due).unwrap();
+        prop_assert!(c.start <= day && day <= c.close && c.close < c.due);
+        prop_assert!(c.close - c.start < 31 && c.due - c.close <= 31);
+    }
 }

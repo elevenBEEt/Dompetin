@@ -186,3 +186,85 @@ impl Ledger {
         Ok(())
     }
 }
+
+/// Totals for one period over Posted transactions (PRD §5, §9). Transfers, IOU movements and balance
+/// adjustments are never income or spending.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeriodReport {
+    pub income: Money,
+    /// Expense − Refund. May be negative; never clamped.
+    pub spent: Money,
+    /// Income − spent.
+    pub net: Money,
+    /// Money lent out in the period (not spending).
+    pub lent: Money,
+    /// Volume moved between own accounts (shown in Stats; never income or spending).
+    pub transferred: Money,
+    /// `(category label, amount)` for spending, largest first; refunds reduce their category.
+    pub spending_by_category: Vec<(String, Money)>,
+    /// `(label, amount)` for income, largest first.
+    pub income_by_category: Vec<(String, Money)>,
+    /// Number of Posted transactions in the period (every kind).
+    pub entries: usize,
+}
+
+const UNCATEGORISED: &str = "Other";
+
+fn bump(map: &mut BTreeMap<String, Money>, label: &str, delta: Money) -> Result<(), FinanceError> {
+    let cur = map
+        .get(label)
+        .copied()
+        .unwrap_or(Money::new(0, delta.currency()));
+    map.insert(label.to_owned(), cur.checked_add(delta)?);
+    Ok(())
+}
+
+fn ranked(map: BTreeMap<String, Money>) -> Vec<(String, Money)> {
+    let mut v: Vec<_> = map.into_iter().filter(|(_, m)| m.minor() != 0).collect();
+    v.sort_by(|a, b| b.1.minor().cmp(&a.1.minor()).then(a.0.cmp(&b.0)));
+    v
+}
+
+pub fn period_report(
+    txs: &[Transaction],
+    currency: Currency,
+    period: crate::Period,
+) -> Result<PeriodReport, FinanceError> {
+    let zero = Money::new(0, currency);
+    let (mut income, mut spent, mut lent, mut transferred) = (zero, zero, zero, zero);
+    let (mut spend_map, mut income_map) = (BTreeMap::new(), BTreeMap::new());
+    let mut entries: usize = 0;
+    for t in txs.iter().filter(|t| {
+        t.status == TxStatus::Posted && t.amount.currency() == currency && period.contains(t.date)
+    }) {
+        entries = entries.saturating_add(1); // a count, not money
+        let label = t.category.as_deref().unwrap_or(UNCATEGORISED);
+        match t.kind {
+            TxKind::Income => {
+                income = income.checked_add(t.amount)?;
+                bump(&mut income_map, label, t.amount)?;
+            }
+            TxKind::Expense => {
+                spent = spent.checked_add(t.amount)?;
+                bump(&mut spend_map, label, t.amount)?;
+            }
+            TxKind::Refund => {
+                spent = spent.checked_sub(t.amount)?;
+                bump(&mut spend_map, label, t.amount.checked_neg()?)?;
+            }
+            TxKind::MoneyLent => lent = lent.checked_add(t.amount)?,
+            TxKind::Transfer => transferred = transferred.checked_add(t.amount)?,
+            _ => {}
+        }
+    }
+    Ok(PeriodReport {
+        income,
+        spent,
+        net: income.checked_sub(spent)?,
+        lent,
+        transferred,
+        spending_by_category: ranked(spend_map),
+        income_by_category: ranked(income_map),
+        entries,
+    })
+}

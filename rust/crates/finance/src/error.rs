@@ -46,4 +46,13 @@ pub enum FinanceError {
     /// No transaction with that id.
     #[error("unknown transaction")]
     UnknownTransaction,
+    /// IOU transactions need a non-empty counterparty; other kinds must not have one.
+    #[error("invalid counterparty")]
+    InvalidCounterparty,
+    /// A date, period or day-of-month was out of range.
+    #[error("invalid date")]
+    InvalidDate,
+    /// Text could not be understood as an amount.
+    #[error("invalid amount text")]
+    InvalidAmountText,
 }

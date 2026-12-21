@@ -1,7 +1,8 @@
 //! UniFFI boundary. Converts between FFI records and `finance` types; contains no business logic.
 
 use finance::{
-    Account, AccountKind, Currency, FinanceError, Money, PostPlan, Transaction, TxKind, TxStatus,
+    Account, AccountKind, Currency, FinanceError, Money, Obligation, Period, PeriodKind, PostPlan,
+    Transaction, TxKind, TxStatus,
 };
 
 uniffi::setup_scaffolding!();
@@ -47,6 +48,12 @@ pub enum EngineError {
     IdempotencyConflict,
     #[error("unknown transaction")]
     UnknownTransaction,
+    #[error("invalid counterparty")]
+    InvalidCounterparty,
+    #[error("invalid date")]
+    InvalidDate,
+    #[error("invalid amount text")]
+    InvalidAmountText,
 }
 
 impl From<FinanceError> for EngineError {
@@ -67,6 +74,9 @@ impl From<FinanceError> for EngineError {
             FinanceError::DuplicateTransaction => EngineError::DuplicateTransaction,
             FinanceError::IdempotencyConflict => EngineError::IdempotencyConflict,
             FinanceError::UnknownTransaction => EngineError::UnknownTransaction,
+            FinanceError::InvalidCounterparty => EngineError::InvalidCounterparty,
+            FinanceError::InvalidDate => EngineError::InvalidDate,
+            FinanceError::InvalidAmountText => EngineError::InvalidAmountText,
         }
     }
 }
@@ -119,6 +129,9 @@ pub struct TransactionRecord {
     pub account_id: String,
     pub destination_account_id: Option<String>,
     pub status: TxStatusRecord,
+    pub date: i64,
+    pub counterparty: Option<String>,
+    pub category: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -206,6 +219,9 @@ fn to_tx(r: &TransactionRecord) -> Result<Transaction, EngineError> {
             TxStatusRecord::Posted => TxStatus::Posted,
             TxStatusRecord::Voided => TxStatus::Voided,
         },
+        date: r.date,
+        counterparty: r.counterparty.clone(),
+        category: r.category.clone(),
     })
 }
 
@@ -287,6 +303,276 @@ pub fn compute_net_spending(
     )?))
 }
 
+// ---------- M3b ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PeriodKindRecord {
+    Today,
+    Week,
+    Month,
+}
+
+fn to_period_kind(k: PeriodKindRecord) -> PeriodKind {
+    match k {
+        PeriodKindRecord::Today => PeriodKind::Today,
+        PeriodKindRecord::Week => PeriodKind::Week,
+        PeriodKindRecord::Month => PeriodKind::Month,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct PeriodRecord {
+    pub start_day: i64,
+    pub end_day: i64,
+}
+
+impl From<Period> for PeriodRecord {
+    fn from(p: Period) -> Self {
+        PeriodRecord {
+            start_day: p.start,
+            end_day: p.end,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ObligationRecord {
+    pub id: String,
+    pub amount: MoneyRecord,
+    pub due_day: i64,
+    pub paid: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SafeToSpendRecord {
+    pub available: MoneyRecord,
+    pub reserved_obligations: MoneyRecord,
+    pub savings_reserve: MoneyRecord,
+    pub safe: MoneyRecord,
+    pub remaining_days: i64,
+    pub daily: MoneyRecord,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LabelledAmountRecord {
+    pub label: String,
+    pub amount: MoneyRecord,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PeriodReportRecord {
+    pub income: MoneyRecord,
+    pub spent: MoneyRecord,
+    pub net: MoneyRecord,
+    pub lent: MoneyRecord,
+    pub transferred: MoneyRecord,
+    pub spending_by_category: Vec<LabelledAmountRecord>,
+    pub income_by_category: Vec<LabelledAmountRecord>,
+    pub entries: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct IouBalanceRecord {
+    pub counterparty: String,
+    pub lent: MoneyRecord,
+    pub repaid_to_me: MoneyRecord,
+    pub borrowed: MoneyRecord,
+    pub repaid_by_me: MoneyRecord,
+    pub net: MoneyRecord,
+    pub last_day: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DashboardRecord {
+    pub balances: Vec<BalanceRecord>,
+    pub total_balance: MoneyRecord,
+    pub safe: SafeToSpendRecord,
+    pub safe_period: PeriodRecord,
+    pub month: PeriodRecord,
+    pub month_report: PeriodReportRecord,
+    pub iou: Vec<IouBalanceRecord>,
+    pub owed_to_me: MoneyRecord,
+    pub i_owe: MoneyRecord,
+    pub incl_owed: MoneyRecord,
+    /// Safe-to-Spend as permille of the total balance, clamped to 0..=1000 (progress bar only).
+    pub safe_share_permille: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct QuickAddRecord {
+    pub amount: MoneyRecord,
+    pub note: String,
+    pub is_income: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ShareRecord {
+    pub percent: i64,
+    pub bar_permille: i64,
+}
+
+fn labelled(v: Vec<(String, Money)>) -> Vec<LabelledAmountRecord> {
+    v.into_iter()
+        .map(|(label, m)| LabelledAmountRecord {
+            label,
+            amount: to_record(m),
+        })
+        .collect()
+}
+
+fn to_obligation(r: &ObligationRecord) -> Result<Obligation, EngineError> {
+    Ok(Obligation {
+        id: r.id.clone(),
+        amount: to_money(&r.amount)?,
+        due_date: r.due_day,
+        paid: r.paid,
+    })
+}
+
+#[allow(clippy::too_many_arguments)] // mirrors one FFI call; bundling into a record would add no safety
+/// Everything Home, Owed and Stats need, from one ledger snapshot. `today_day` is the user's local day number.
+#[uniffi::export]
+pub fn compute_dashboard(
+    accounts: Vec<AccountRecord>,
+    transactions: Vec<TransactionRecord>,
+    obligations: Vec<ObligationRecord>,
+    savings_reserve: MoneyRecord,
+    currency_code: String,
+    scale: u8,
+    today_day: i64,
+    safe_period: PeriodKindRecord,
+) -> Result<DashboardRecord, EngineError> {
+    let cur = Currency::new(&currency_code, scale)?;
+    let obs = obligations
+        .iter()
+        .map(to_obligation)
+        .collect::<Result<Vec<_>, _>>()?;
+    let d = finance::build_dashboard(
+        &to_accounts(&accounts)?,
+        &to_txs(&transactions)?,
+        &obs,
+        to_money(&savings_reserve)?,
+        cur,
+        today_day,
+        to_period_kind(safe_period),
+    )?;
+    let r = &d.month_report;
+    Ok(DashboardRecord {
+        safe_share_permille: finance::permille(d.safe.safe, d.total_balance)?,
+        balances: d
+            .balances
+            .iter()
+            .map(|(id, m)| BalanceRecord {
+                account_id: id.clone(),
+                balance: to_record(*m),
+            })
+            .collect(),
+        total_balance: to_record(d.total_balance),
+        safe: SafeToSpendRecord {
+            available: to_record(d.safe.available),
+            reserved_obligations: to_record(d.safe.reserved_obligations),
+            savings_reserve: to_record(d.safe.savings_reserve),
+            safe: to_record(d.safe.safe),
+            remaining_days: d.safe.remaining_days,
+            daily: to_record(d.safe.daily),
+        },
+        safe_period: d.safe_period.into(),
+        month: d.month.into(),
+        month_report: PeriodReportRecord {
+            income: to_record(r.income),
+            spent: to_record(r.spent),
+            net: to_record(r.net),
+            lent: to_record(r.lent),
+            transferred: to_record(r.transferred),
+            spending_by_category: labelled(r.spending_by_category.clone()),
+            income_by_category: labelled(r.income_by_category.clone()),
+            entries: u32::try_from(r.entries).unwrap_or(u32::MAX),
+        },
+        iou: d
+            .iou
+            .iter()
+            .map(|b| IouBalanceRecord {
+                counterparty: b.counterparty.clone(),
+                lent: to_record(b.lent),
+                repaid_to_me: to_record(b.repaid_to_me),
+                borrowed: to_record(b.borrowed),
+                repaid_by_me: to_record(b.repaid_by_me),
+                net: to_record(b.net),
+                last_day: b.last_date,
+            })
+            .collect(),
+        owed_to_me: to_record(d.owed_to_me),
+        i_owe: to_record(d.i_owe),
+        incl_owed: to_record(d.incl_owed),
+    })
+}
+
+/// Parses text like "kopi 25k" / "gaji 1,5 juta" (IDR only in v1).
+#[uniffi::export]
+pub fn parse_quick_add(
+    text: String,
+    currency_code: String,
+    scale: u8,
+) -> Result<QuickAddRecord, EngineError> {
+    let q = finance::parse_quick_add(&text, Currency::new(&currency_code, scale)?)?;
+    Ok(QuickAddRecord {
+        amount: to_record(q.amount),
+        note: q.note,
+        is_income: q.kind == TxKind::Income,
+    })
+}
+
+#[uniffi::export]
+pub fn format_money(amount: MoneyRecord) -> Result<String, EngineError> {
+    Ok(finance::format_money(to_money(&amount)?))
+}
+
+#[uniffi::export]
+pub fn format_compact(amount: MoneyRecord) -> Result<String, EngineError> {
+    Ok(finance::format_compact(to_money(&amount)?))
+}
+
+/// Percent (sums to 100) and relative bar width of each non-negative amount.
+#[uniffi::export]
+pub fn compute_shares(amounts: Vec<MoneyRecord>) -> Result<Vec<ShareRecord>, EngineError> {
+    let ms = amounts
+        .iter()
+        .map(to_money)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(finance::shares(&ms)?
+        .into_iter()
+        .map(|s| ShareRecord {
+            percent: s.percent,
+            bar_permille: s.bar_permille,
+        })
+        .collect())
+}
+
+/// Day number for a civil date (validated, leap-year aware).
+#[uniffi::export]
+pub fn day_from_date(year: i64, month: u32, day: u32) -> Result<i64, EngineError> {
+    Ok(finance::days_from_civil(year, month, day)?)
+}
+
+/// `(year, month, day)` for a day number.
+#[uniffi::export]
+pub fn date_from_day(day: i64) -> Result<Vec<i64>, EngineError> {
+    let (y, m, d) = finance::civil_from_days(day)?;
+    Ok(vec![y, i64::from(m), i64::from(d)])
+}
+
+/// Next due day of a monthly bill (keeps the original day of month; clamps short months).
+#[uniffi::export]
+pub fn next_monthly_due(prev_due_day: i64, day_of_month: u32) -> Result<i64, EngineError> {
+    Ok(finance::next_monthly_due(prev_due_day, day_of_month)?)
+}
+
+/// The period of the given kind that contains `today_day`.
+#[uniffi::export]
+pub fn period_for(kind: PeriodKindRecord, today_day: i64) -> Result<PeriodRecord, EngineError> {
+    Ok(finance::period_containing(to_period_kind(kind), today_day)?.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,6 +638,16 @@ mod tests {
             account_id: from.into(),
             destination_account_id: to.map(str::to_owned),
             status: TxStatusRecord::Posted,
+            date: 0,
+            counterparty: matches!(
+                kind,
+                TxKindRecord::MoneyLent
+                    | TxKindRecord::MoneyBorrowed
+                    | TxKindRecord::IouRepaymentReceived
+                    | TxKindRecord::IouRepaymentPaid
+            )
+            .then(|| "Budi".to_owned()),
+            category: None,
         }
     }
 
@@ -410,6 +706,66 @@ mod tests {
         assert_eq!(
             validate_transaction(accounts, bad),
             Err(EngineError::TransferSameAccount)
+        );
+    }
+
+    #[test]
+    fn dashboard_and_helpers_cross_the_boundary() {
+        let accounts = vec![acct("cash", 1_000_000, true)];
+        let txs = vec![
+            tx("1", TxKindRecord::Expense, 100_000, "cash", None),
+            tx("2", TxKindRecord::MoneyLent, 50_000, "cash", None),
+        ];
+        let bills = vec![ObligationRecord {
+            id: "b".into(),
+            amount: idr(200_000),
+            due_day: 5,
+            paid: false,
+        }];
+        let d = compute_dashboard(
+            accounts,
+            txs,
+            bills,
+            idr(100_000),
+            "IDR".into(),
+            0,
+            0,
+            PeriodKindRecord::Month,
+        );
+        let d = d.unwrap_or_else(|e| unreachable!("{e:?}"));
+        assert_eq!(d.safe.available.minor, 850_000);
+        assert_eq!(d.safe.safe.minor, 550_000);
+        assert_eq!(d.owed_to_me.minor, 50_000);
+        assert_eq!(d.iou.len(), 1);
+        assert_eq!(d.safe_share_permille, 647); // 550000 / 850000
+        assert_eq!(d.month.start_day, 0);
+        assert_eq!(d.month.end_day, 30); // January 1970
+        let q = parse_quick_add("kopi 25k".into(), "IDR".into(), 0);
+        assert_eq!(
+            q.map(|q| (q.amount.minor, q.note, q.is_income)),
+            Ok((25_000, "kopi".to_owned(), false))
+        );
+        assert_eq!(
+            parse_quick_add("kopi".into(), "IDR".into(), 0).map(|_| ()),
+            Err(EngineError::InvalidAmountText)
+        );
+        assert_eq!(format_money(idr(2_262_000)), Ok("Rp 2.262.000".to_owned()));
+        assert_eq!(format_compact(idr(238_000)), Ok("Rp 238k".to_owned()));
+        assert_eq!(
+            compute_shares(vec![idr(3), idr(1)]).map(|v| v.iter().map(|s| s.percent).sum::<i64>()),
+            Ok(100)
+        );
+        assert_eq!(
+            day_from_date(2026, 12, 21).and_then(date_from_day),
+            Ok(vec![2026, 12, 21])
+        );
+        assert_eq!(day_from_date(2026, 2, 29), Err(EngineError::InvalidDate));
+        assert_eq!(
+            period_for(PeriodKindRecord::Today, 7),
+            Ok(PeriodRecord {
+                start_day: 7,
+                end_day: 7
+            })
         );
     }
 }
