@@ -225,5 +225,7 @@ Test split, scored once after the models were committed (7eb9451). Rules → app
 \* SROIE dates scored with Indonesian evidence added. Right and not flagged: total 733 → 722, shop 963 → 1,228, date
 1,197 → 1,521. Tests proven by breaking the code in 13 places; the two gaps found got their own tests, then all were
 caught. Retraining gives identical files. On-device accuracy with ML Kit: **unverified**.
-`scripts/check.sh` passes: Rust ffi 7, finance 37 + 28 (1 ignored), receipt 6 + 33; Gradle app 65, bridge 9, database 39,
-designsystem 2. APK 0.4.7 / 16 aapt2 + manifest gate OK.
+`scripts/check.sh` passed: Rust ffi 7, finance 37 + 28 (1 ignored), receipt 6 + 33; Gradle bridge 9. APK 0.4.7 / 16 aapt2 +
+manifest gate OK. **Correction (found while building 0.4.8):** the app, database and design tests were reported as passed
+but had not been run: check.sh only built them, and old result files were counted. One app test failed on 0.4.7: a clear
+receipt lost its quick accept button because the shop model was unsure. Balances were not affected. check.sh runs them now.
