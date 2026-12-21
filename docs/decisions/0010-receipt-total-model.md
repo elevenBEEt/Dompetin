@@ -34,3 +34,21 @@ honestly).
 ## Alternatives
 Layout transformers (Donut, LayoutLM: hundreds of MB), Gemini Nano (few phones), more hand-written rules (72.5% on the
 same test receipts).
+
+## Update 0.4.7 (parser v5): shop, dates, ranking
+- **Trainer:** scikit-learn → LightGBM (MIT, dev tool only). A *ranker* (lambdarank) makes the numbers on one receipt
+  compete; for the total a second *checker* forest says how likely the winner is right. On dev, ranking beat yes/no
+  scoring (86.6–87.9% → 88.3–89.1%) and a retrain takes about 10 s instead of minutes. `compare.py` has the comparison.
+  Only our own trained numbers ship; still no new app dependency.
+- **Shop:** same method over the top 12 rows. A name printed after "Penerima"/"Merchant" stands without the model. The
+  Malaysian training receipts call the legal company the shop and never print "PT", so a rule prefers the brand line
+  above "PT …"; that rule is only covered by hand-written tests. A single candidate is never "sure".
+- **Date:** no model. A scanner finds dates; an unclear day/month is settled only by evidence on the receipt (Indonesian
+  words, or the same day written unambiguously). Otherwise it stays empty.
+- **Photos:** also read with RapidOCR (Apache-2.0, dev tool only), nearer to ML Kit in quality than Tesseract.
+- **Research:** published receipt models we found (LayoutLMv3, BROS, Donut, SmolDocling) have over 100 million parameters;
+  no small published model was verified to beat candidate scoring here. The bigger gap is reading the photo.
+- **More limits:** SROIE repeats shop templates between its training and test receipts (arXiv 2304.14936), so its scores,
+  the shop's above all, flatter us: on dev the shop ranker got 74% for shops not in training and 89% for shops that
+  were. SROIE dates are scored as if the receipt were Indonesian ("date-id"). The total test split had been scored once
+  before, for 0.4.6; nothing was tuned on it.

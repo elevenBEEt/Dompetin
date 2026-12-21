@@ -1,6 +1,19 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.4.7 – 2026-12-21
+- The shop name is now picked by a small trained model too, and says "Check this" when it isn't sure. On receipts it
+  never trained on: right shop 65% → 88%, wrong shop without a "Check this" 458 → 57 of 1,483.
+- A better model for the amount: right total 71% → 90%, wrong without a "Check this" 46 → 16 of 1,968 (compared with the
+  hand-written rules).
+- Dates: reads dates glued to labels or times, and settles "03/04/26" as day first only when the receipt is clearly
+  Indonesian. Expiry and promo dates are no longer taken as the purchase date. Right date 72% → 91%; wrong without a
+  "Check this" went up too, 14 → 27 of 1,674, nearly all on badly read photos.
+- Amounts with misread letters ("Rn6.900", "2S7.500") are read, and repaired digits always ask you to check.
+- Transfers with an admin fee no longer warn about two different totals.
+- Receipt reader version 5. Tap "Try reading again" on receipts already in the Inbox.
+- Local debug build: installs over 0.4.6.
+
 ## 0.4.6 – 2026-12-21
 - The amount on a receipt is now picked by a small trained model that runs on the phone, instead of hand-written rules
   alone. On 1,362 test receipts it never trained on: right total 72.5% → 84.0%, wrong without a "Check this" 24 → 13.

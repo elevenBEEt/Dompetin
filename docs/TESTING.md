@@ -47,5 +47,5 @@ The data is downloaded into the work folder (default `$TMPDIR/dompetin-receipt-e
 reports total-field accuracy on the annotated words and, if `tesseract` (+ `ind`) is installed, on Tesseract OCR of
 the photos. Needs python3 with pyarrow. Run it after every parser change; a drop is a regression.
 
-`tools/receipt-model/run.sh` retrains the total model (ADR 0010); `run.sh --score` scores the committed parser, rules
+`tools/receipt-model/run.sh` retrains the total and shop models (ADR 0010); `run.sh --score` scores the committed parser, rules
 next to model, on the dev and test splits. Never tune on the test split.

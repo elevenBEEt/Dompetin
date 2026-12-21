@@ -206,3 +206,24 @@ lie between observed values). Shop and date still use rules. On-device accuracy:
 `scripts/check.sh` passes: Rust ffi 7, finance 37 + 28 (1 ignored), receipt 4 + 23; Gradle app 65, bridge 9, database 39,
 designsystem 2. APK 0.4.6 / 15 aapt2 + manifest gate OK. Native library (arm64) 615 KB → 745 KB. Retraining reproduces
 the committed model exactly.
+
+### 0.4.7 – trained shop scorer, better total, evidence-based dates, parser v5 (ADR 0010 update)
+Test split, scored once after the models were committed (7eb9451). Rules → app; "hidden" = wrong and not flagged.
+
+| Text from | Total right | hidden | Shop right | hidden | Date right* | hidden |
+|---|---|---|---|---|---|---|
+| CORD annotated (95) | 97.9 → 100.0% | 0 → 0 | – | – | – | – |
+| CORD photos, RapidOCR | 85.3 → 89.5% | 1 → 0 | – | – | – | – |
+| CORD photos, Tesseract | 28.4 → 31.6% | 8 → 1 | – | – | – | – |
+| SROIE annotated (361) | 70.1 → 98.3% | 3 → 0 | 60.1 → 90.0% | 129 → 9 | 64.2 → 98.3% | 3 → 4 |
+| SROIE photos, RapidOCR | 62.6 → 93.1% | 13 → 5 | 57.9 → 84.5% | 141 → 22 | 59.2 → 89.9% | 2 → 3 |
+| SROIE photos, Tesseract | 47.4 → 77.0% | 11 → 8 | 40.2 → 76.2% | 187 → 25 | 50.0 → 71.5% | 9 → 20 |
+| E-receipts, clean | 99.7 → 100.0% | 0 → 0 | 99.5 → 99.5% | 0 → 0 | 98.0 → 99.7% | 0 → 0 |
+| E-receipts, hard | 85.0 → 98.3% | 10 → 2 | 99.0 → 97.5% | 1 → 1 | 94.0 → 97.3% | 0 → 0 |
+| **All** | 71.4 → 90.1% | 46 → 16 | 65.3 → 87.6% | 458 → 57 | 71.5 → 90.9% | 14 → 27 |
+
+\* SROIE dates scored with Indonesian evidence added. Right and not flagged: total 733 → 722, shop 963 → 1,228, date
+1,197 → 1,521. Tests proven by breaking the code in 13 places; the two gaps found got their own tests, then all were
+caught. Retraining gives identical files. On-device accuracy with ML Kit: **unverified**.
+`scripts/check.sh` passes: Rust ffi 7, finance 37 + 28 (1 ignored), receipt 6 + 33; Gradle app 65, bridge 9, database 39,
+designsystem 2. APK 0.4.7 / 16 aapt2 + manifest gate OK.
