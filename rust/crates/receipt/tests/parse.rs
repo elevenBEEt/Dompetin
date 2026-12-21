@@ -1,7 +1,9 @@
 //! Synthetic receipts (invented stores and amounts; no real receipt data).
 
 use finance::days_from_civil;
-use receipt::{DateMatch, OcrLine, Tier, Warning, find_dates, parse_amount, parse_receipt};
+use receipt::{
+    DateMatch, OcrLine, Tier, Warning, find_dates, parse_amount, parse_receipt, parse_receipt_rules,
+};
 
 /// One line per entry; "A || B" puts B on the same row, to the right (as OCR splits label and price).
 fn lines(text: &str) -> Vec<OcrLine> {
@@ -551,5 +553,59 @@ fn shop_is_the_brand_on_top() {
     ] {
         let r = parse_receipt(&lines(text));
         assert_eq!(r.merchant.map(|m| m.value).as_deref(), Some(name));
+    }
+}
+
+/// Without a brand above it, the company is the only name there is; a greeting, bank header or address isn't a brand.
+#[test]
+fn company_name_stands_when_nothing_better_is_above() {
+    for above in ["SELAMAT DATANG", "BCA", "NPWP 01.234.567.8-901.000"] {
+        let r = parse_receipt(&lines(&format!(
+            "{above}\nPT INDOTOKO PRISMA TAMA\nJL. MELATI RAYA NO. 5, JAKARTA\n21.12.26 19:42\nTEH BOTOL || 5.000\nTOTAL || 5.000"
+        )));
+        assert_eq!(
+            r.merchant.map(|m| m.value).as_deref(),
+            Some("PT Indotoko Prisma Tama"),
+            "{above}"
+        );
+    }
+}
+
+/// One readable line has nothing to compete with: that must never look like certainty.
+#[test]
+fn a_lone_name_is_never_sure() {
+    let r = parse_receipt(&lines("Kedai Mie\n21.12.26"));
+    assert!(r.merchant.is_none_or(|m| m.tier == Tier::Low));
+}
+
+/// The model is sure of this one (tax and change add up), but a digit was put back: the user must still look.
+#[test]
+fn repaired_digits_always_ask() {
+    let r = parse_receipt(&lines(
+        "Kedai Mie\nMie Ayam || 25.000\nEs Teh || 5.000\nSubtotal || 30.000\nPajak 10% || 3.000\nGrand Total || 3E.000\nGRAND TOTAL || 33.0O0\nTunai || 50.000\nKembali || 17.000",
+    ));
+    assert_eq!(
+        r.total.map(|t| (t.value, t.tier)),
+        Some((33_000, Tier::Low))
+    );
+}
+
+/// Scribbles and stamps above the name: the rules take the first line, the model looks at what stands around it.
+#[test]
+fn model_finds_the_shop_below_stray_words() {
+    for stray in ["COPY", "tan ah kow", "lunas"] {
+        let text = lines(&format!(
+            "{stray}\nKEDAI KOPI MAWAR\nJL. KENANGA NO. 5 BANDUNG\nTELP 022-1234567\nEs Kopi || 18.000\nTOTAL || 18.000"
+        ));
+        assert_ne!(
+            parse_receipt_rules(&text).merchant.map(|m| m.row),
+            Some(1),
+            "{stray}"
+        );
+        assert_eq!(
+            parse_receipt(&text).merchant.map(|m| m.value).as_deref(),
+            Some("Kedai Kopi Mawar"),
+            "{stray}"
+        );
     }
 }

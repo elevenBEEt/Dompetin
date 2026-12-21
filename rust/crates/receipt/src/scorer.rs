@@ -1,15 +1,10 @@
-//! Runs the trained scorers (ADR 0010): boosted decision trees stored as flat arrays, no dependencies, no I/O.
-//! Probabilities only choose and grade a candidate; its value is always something read from the receipt.
+//! Runs the trained models (ADR 0010): boosted decision trees stored as flat arrays, no dependencies, no I/O.
+//! They only choose and grade a candidate; its value is always something read from the receipt.
 
 use crate::Tier;
 
-/// One trained model. A node with `left` = -1 is a leaf and keeps its value in `threshold`.
+/// One set of trees. A node with `left` = -1 is a leaf and keeps its value in `threshold`.
 pub struct Forest {
-    pub init: f64,
-    /// Confidence is the lead over the next different value (true) or the probability itself (false).
-    pub margin: bool,
-    pub high: f64,
-    pub medium: f64,
     pub trees: &'static [u32],
     pub feature: &'static [u8],
     pub threshold: &'static [f64],
@@ -17,10 +12,30 @@ pub struct Forest {
     pub right: &'static [i16],
 }
 
+/// What "how sure" is measured by; training picks the one that works best on the dev receipts.
+#[allow(dead_code)] // each model uses one of them
+pub enum Confidence {
+    /// The winner's share of all candidates' scores.
+    Share,
+    /// The winner's lead over the next different value.
+    Lead,
+    /// The checker's probability that the winner is right.
+    Checker,
+}
+
+/// A ranker that makes a receipt's candidates compete, and the cut-offs for how sure it is.
+pub struct Model {
+    pub ranker: Forest,
+    pub checker: Option<Forest>,
+    pub confidence: Confidence,
+    pub high: f64,
+    pub medium: f64,
+}
+
 impl Forest {
-    /// Probability that a candidate is the right one. `None` if the model data is malformed.
-    pub fn probability(&self, features: &[f32]) -> Option<f64> {
-        let mut score = self.init;
+    /// Sum over all trees. `None` if the model data is malformed.
+    pub fn score(&self, features: &[f32]) -> Option<f64> {
+        let mut score = 0.0;
         for root in self.trees {
             let mut node = usize::try_from(*root).ok()?;
             // Children always come after their parent, so this walk ends; the bound guards against bad data.
@@ -42,10 +57,12 @@ impl Forest {
                 steps = steps.checked_add(1)?;
             }
         }
-        Some(1.0 / (1.0 + (-score).exp()))
+        Some(score)
     }
+}
 
-    /// The most likely candidate and how sure the model is. The first one wins a tie.
+impl Model {
+    /// The best candidate and how sure the model is. The first one wins a tie.
     pub fn best<'a, C, V: PartialEq>(
         &self,
         candidates: &'a [C],
@@ -54,24 +71,40 @@ impl Forest {
     ) -> Option<(&'a C, Tier)> {
         let scored: Vec<(&C, f64)> = candidates
             .iter()
-            .filter_map(|c| self.probability(features(c)).map(|p| (c, p)))
+            .filter_map(|c| self.ranker.score(features(c)).map(|s| (c, s)))
             .collect();
         let mut best: Option<(&C, f64)> = None;
-        for (c, p) in &scored {
-            if best.is_none_or(|(_, b)| *p > b) {
-                best = Some((c, *p));
+        for (c, s) in &scored {
+            if best.is_none_or(|(_, b)| *s > b) {
+                best = Some((c, *s));
             }
         }
-        let (pick, p) = best?;
-        let confidence = if self.margin {
-            let other = scored
-                .iter()
-                .filter(|(c, _)| value(c) != value(pick))
-                .map(|(_, p)| *p)
-                .fold(0.0, f64::max);
-            p - other
-        } else {
-            p
+        let (pick, top) = best?;
+        let same = |c: &C| value(c) == value(pick);
+        let confidence = match self.confidence {
+            Confidence::Share => {
+                let share = |all: bool| -> f64 {
+                    scored
+                        .iter()
+                        .filter(|(c, _)| all || same(c))
+                        .map(|(_, s)| (s - top).exp())
+                        .sum()
+                };
+                share(false) / share(true)
+            }
+            Confidence::Lead => {
+                let next = scored
+                    .iter()
+                    .filter(|(c, _)| !same(c))
+                    .map(|(_, s)| *s)
+                    .reduce(f64::max)
+                    .unwrap_or(-20.0);
+                top - next
+            }
+            Confidence::Checker => {
+                let raw = self.checker.as_ref()?.score(features(pick))?;
+                1.0 / (1.0 + (-raw).exp())
+            }
         };
         let tier = if confidence >= self.high {
             Tier::High
@@ -86,18 +119,26 @@ impl Forest {
 
 #[cfg(test)]
 mod tests {
-    use super::Forest;
+    use super::Model;
     use crate::{features, shop, shop_model, total_model};
 
-    /// The app must compute what training measured: same features in the same order, same probability.
-    fn same_as_trainer<const N: usize>(model: &Forest, parity: &[([f32; N], f64)]) {
-        for (features, expected) in parity {
-            let got = model.probability(features).unwrap_or(f64::NAN);
-            assert!((got - expected).abs() < 1e-9, "{got} != {expected}");
+    /// The app must compute what training measured: same features in the same order, same scores.
+    fn same_as_trainer<const N: usize>(model: &Model, parity: &[([f32; N], f64, f64)]) {
+        for (features, rank, check) in parity {
+            let close = |got: Option<f64>, want: f64| {
+                assert!(
+                    got.is_some_and(|g| (g - want).abs() < 1e-9),
+                    "{got:?} != {want}"
+                );
+            };
+            close(model.ranker.score(features), *rank);
+            if let Some(checker) = &model.checker {
+                close(checker.score(features), *check);
+            }
         }
-        // Guards against a fixture that only holds easy zeros.
-        assert!(parity.iter().any(|(_, p)| *p > 0.8));
-        assert!(parity.iter().any(|(_, p)| *p < 0.1));
+        // Guards against a fixture that only holds easy losers.
+        assert!(parity.iter().any(|(_, r, _)| *r > 1.0));
+        assert!(parity.iter().any(|(_, r, _)| *r < -1.0));
     }
 
     #[test]

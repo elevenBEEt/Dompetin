@@ -23,7 +23,7 @@ pub use shop::{SHOP_FEATURE_NAMES, SHOP_FEATURES, ShopCandidate, shop_candidates
 use label::{Label, classify};
 
 /// Bumped whenever parsing behaviour changes; stored with every receipt for reproducibility.
-pub const PARSER_VERSION: u32 = 4;
+pub const PARSER_VERSION: u32 = 5;
 
 /// One OCR line with its bounding box in image pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,18 +109,24 @@ fn apply_total_model(out: &mut Extraction) {
         .filter(|c| c.value > 0)
         .collect();
     // Cash minus change is worked out, not printed: the model can only choose among printed amounts, so it stands.
-    if out
-        .total
-        .as_ref()
-        .is_some_and(|t| candidates.iter().all(|c| c.value != t.value))
-    {
+    // Not when that line's digits had to be repaired: then the rules read a stump ("2S7.500" as 2).
+    if out.total.as_ref().is_some_and(|t| {
+        candidates
+            .iter()
+            .all(|c| c.value != t.value && !(c.row == t.row && c.repaired))
+    }) {
         return;
     }
     let Some((pick, mut tier)) = total_model::MODEL.best(&candidates, |c| &c.features, |c| c.value)
     else {
         return;
     };
-    if out.total.is_none() && tier == Tier::Low {
+    // An unsure guess is only worth showing (as "Check this") when the receipt itself calls that line a total.
+    let labelled = || {
+        let row = out.rows.get(pick.row);
+        row.is_some_and(|r| matches!(classify(&r.text), Some(Label::TotalStrong | Label::Total)))
+    };
+    if out.total.is_none() && tier == Tier::Low && !labelled() {
         return;
     }
     let contradicted = out
@@ -152,15 +158,51 @@ fn apply_shop_model(out: &mut Extraction) {
     else {
         return;
     };
+    // With nothing to compare against, the winner's share says nothing.
+    let mut tier = if candidates.len() < 2 {
+        Tier::Low
+    } else {
+        tier
+    };
     if out.merchant.is_none() && tier == Tier::Low {
         return;
     }
+    let brand = brand_above(out, &candidates, pick);
+    if brand.is_some() {
+        tier = tier.min(Tier::Medium);
+    }
+    let pick = brand.unwrap_or(pick);
     out.warnings.retain(|w| *w != Warning::NoMerchant);
     out.merchant = Some(Field {
         value: pick.value.clone(),
         row: pick.row,
         tier,
     });
+}
+
+/// "INDOTOKO" over "PT INDOTOKO PRISMA TAMA": people know the brand, not the company. The public training receipts are
+/// Malaysian and never print "PT", so the model can't have learnt this.
+fn brand_above<'a>(
+    out: &Extraction,
+    candidates: &'a [ShopCandidate],
+    pick: &ShopCandidate,
+) -> Option<&'a ShopCandidate> {
+    let first = pick.value.split([' ', '.']).next()?.to_lowercase();
+    if !matches!(first.as_str(), "pt" | "cv") {
+        return None;
+    }
+    candidates
+        .iter()
+        .take_while(|c| c.row < pick.row)
+        .find(|c| out.rows.get(c.row).is_some_and(|r| could_be_brand(&r.text)))
+}
+
+fn could_be_brand(text: &str) -> bool {
+    !is_not_merchant(text)
+        && !is_app_header(text)
+        && classify(text).is_none()
+        && date::find_dates(text).is_empty()
+        && text.chars().filter(char::is_ascii_digit).count() < 4
 }
 
 /// The model's confidence, unless the receipt contradicts itself, digits had to be repaired, or the amount is under Rp 1.000 (almost always a

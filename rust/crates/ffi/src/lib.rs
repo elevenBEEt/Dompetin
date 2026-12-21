@@ -1056,7 +1056,7 @@ mod tests {
             line("TOTAL", 0, 80),
             line("25.000", 400, 82),
         ]);
-        assert_eq!(r.parser_version, 4);
+        assert_eq!(r.parser_version, 5);
         assert_eq!(r.merchant.map(|m| m.value).as_deref(), Some("Toko Contoh"));
         assert_eq!(r.total.map(|t| t.value), Some(idr(25_000)));
         assert!(r.date.is_some());
