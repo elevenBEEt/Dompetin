@@ -5,7 +5,7 @@ P = PRD §34 priority where stated (P0 reliability, P1, P2; blank = core scope).
 
 | ID | Requirement | PRD § | P | Status |
 |---|---|---|---|---|
-| FIN-001 | Money as checked integer minor units + currency; no floats; rounding defined once | 8.3, 37.3 | | NS |
+| FIN-001 | Money as checked integer minor units + currency; no floats; rounding defined once | 8.3, 37.3 | | IP (checked Money/Currency + proptests in M1; rounding rule M3a) |
 | FIN-002 | Safe-to-Spend = funds − obligations − reserve, negative shown, itemised breakdown | 5.2, 34 | P0 | NS |
 | FIN-003 | Suggested daily spend, no divide-by-zero | 5.3 | | NS |
 | FIN-004 | Transaction type effects table (9 types) | 8.1 | | NS |
@@ -29,11 +29,11 @@ P = PRD §34 priority where stated (P0 reliability, P1, P2; blank = core scope).
 | OCR-005 | Drafts don't affect balances; accept atomic + idempotent | 20.3 | P0 | NS |
 | OCR-006 | Failure/cancel/retry/manual entry preserve original | 7.2, 34 | P0 | NS |
 | OCR-007 | Evaluation harness, frozen set, measured report | 20.6, 37.4 | P0 | NS |
-| DB-001 | Room schema v1, UUIDs, indexes, versioned migrations preserving data | 19 | | NS |
+| DB-001 | Room schema v1, UUIDs, indexes, versioned migrations preserving data | 19 | | IP (v1 settings table + schema export done in M1; rest M3a) |
 | DB-002 | Failed/interrupted writes leave no partial records | 23.3, 27.12 | | NS |
 | BAK-001 | Full backup/restore with staging validation + safety backup | 22, 34 | P0 | NS |
 | BAK-002 | Optional password-encrypted backup; CSV clearly unencrypted | 34, 37.3 | P0 | NS |
-| PRV-001 | No INTERNET use, analytics, SMS/notification access, uploads, PII logs | 21 | | NS |
+| PRV-001 | No INTERNET use, analytics, SMS/notification access, uploads, PII logs | 21 | | IP (manifest gate passes on release APK; rest ongoing) |
 | UI-001 | Design tokens/components from mockup (blocked by C1) | 35 | | B |
 | UI-002 | 4-tab nav, header Settings, back/predictive-back, state preserved | 6 | | NS |
 | UI-003 | Home, Inbox, IOU, Stats, Settings screens incl. empty/loading/error | 7 | | NS |

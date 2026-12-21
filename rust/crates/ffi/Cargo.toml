@@ -1,0 +1,18 @@
+[package]
+name = "dompetin_ffi"
+description = "UniFFI surface for the Dompetin engine (no logic)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+finance = { path = "../finance" }
+uniffi = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

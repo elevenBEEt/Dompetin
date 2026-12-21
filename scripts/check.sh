@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# One-command verification: Rust (fmt, clippy, tests) -> native build + bindings -> Gradle tests/assemble -> privacy gate.
+# Instrumented (device/emulator) tests are compiled but NOT run here; see docs/TESTING.md.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; source "$ROOT/scripts/env.sh"
+cd "$ROOT/rust"
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+"$ROOT/scripts/build-native.sh" release
+cd "$ROOT/android"
+./gradlew --no-daemon :core:bridge:testDebugUnitTest :app:assembleDebug :app:assembleRelease :core:database:assembleDebugAndroidTest
+"$ROOT/scripts/check-manifest.sh"
+echo "ALL CHECKS PASSED (device/instrumented tests not executed)"

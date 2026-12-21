@@ -9,9 +9,8 @@ question: *how much can I safely spend?* No accounts, no cloud, no WebView.
 > UI strings, app id and all new docs. Proposed application id: `app.dompetin` (pending approval).
 
 ## Status
-Planning only. **No application code until the user approves `docs/IMPLEMENTATION_PLAN.md`.**
-Open decisions: `docs/IMPLEMENTATION_PLAN.md` §Open questions. Progress record (once coding starts):
-`docs/IMPLEMENTATION_STATUS.md`.
+Plan approved; **M1 (foundation) built, awaiting approval** – see `docs/IMPLEMENTATION_STATUS.md` (the progress
+record). Do not start M2 until the user approves M1. Decisions: `docs/decisions/`.
 
 ## Authority (in order)
 1. Financial correctness, privacy, data safety (PRD §5, §8, §12, §20–23, §37).
@@ -38,10 +37,10 @@ Scoped rules: `.claude/rules/{android,rust,ui,testing}.md`.
   Mock data only in clearly named fixtures/demo source sets. Mockup's "Simulate…"/"Reset Demo" never ship.
 - Don't add dependencies without an ADR (trade-offs: size, license, offline, privacy).
 
-## Commands (target; verified ones are marked in `docs/IMPLEMENTATION_STATUS.md` once they exist)
-- Rust: `cd rust && cargo test --workspace && cargo clippy --workspace -- -D warnings`
-- Android: `cd android && ./gradlew test` · `./gradlew assembleDebug` · `./gradlew connectedDebugAndroidTest`
-- Env here: JDK, Gradle, Cargo present; **no Android SDK/adb/emulator** → device/visual checks are *unverified* until run elsewhere.
+## Commands (details: `docs/TESTING.md`)
+- Everything runnable: `scripts/check.sh` (Rust fmt/clippy/tests → native libs + bindings → Gradle tests/APKs → privacy gate)
+- Rust: `cd rust && cargo test --workspace`; native: `scripts/build-native.sh`; Android: `cd android && ./gradlew …` (**wrapper only**, Gradle 9.9.4)
+- Env: `source scripts/env.sh` (SDK at /opt/android-sdk). No `/dev/kvm` → no emulator; device/visual checks are *unverified* until run on a device.
 
 ## UI verification (PRD §35)
 Per screen: read mockup → extract values into `docs/UI_SPEC.md` → build in Compose → render (emulator or

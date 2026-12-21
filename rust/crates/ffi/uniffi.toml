@@ -1,0 +1,6 @@
+[bindings.kotlin]
+package_name = "app.dompetin.bridge.nativeengine"
+cdylib_name = "dompetin_ffi"
+android = true
+java_8_compatible = true   # minSdk 26 < 28 (UniFFI manual, Kotlin configuration)
+generate_immutable_records = true

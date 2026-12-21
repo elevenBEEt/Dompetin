@@ -1,0 +1,9 @@
+android/core/bridge/src/main/jniLibs/
+android/core/bridge/src/main/generated-kotlin/
+android/.gradle/
+android/build/
+android/**/build/
+android/local.properties
+android/.kotlin/
+*.iml
+.idea/
