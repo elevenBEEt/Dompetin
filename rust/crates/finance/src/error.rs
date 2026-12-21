@@ -55,4 +55,7 @@ pub enum FinanceError {
     /// Text could not be understood as an amount.
     #[error("invalid amount text")]
     InvalidAmountText,
+    /// An IOU repayment is larger than what is still outstanding with that person (PRD §7.3).
+    #[error("repayment exceeds the outstanding amount")]
+    RepaymentExceedsOutstanding,
 }

@@ -29,9 +29,88 @@ data class LedgerTransaction(
     val accountId: String,
     val destinationAccountId: String?,
     val status: TxStatus,
+    /** Local calendar day (days since 1970-01-01, resolved in the user's time zone by the caller). */
+    val date: Long = 0,
+    /** Required for IOU kinds, forbidden otherwise (validated in Rust). */
+    val counterparty: String? = null,
+    /** Category label for reports (display only). */
+    val category: String? = null,
 )
 
 data class AccountBalance(val accountId: String, val balance: Money)
 
 /** What storing a new transaction should do (decided by Rust, executed by the caller in one DB transaction). */
 enum class PostPlan { Insert, AlreadyPosted }
+
+// ---------- M3b ----------
+
+enum class PeriodKind { Today, Week, Month }
+
+/** Inclusive range of day numbers. */
+data class Period(val startDay: Long, val endDay: Long)
+
+/** An unpaid/paid bill instance for Safe-to-Spend (PRD §5.2). */
+data class Obligation(val id: String, val amount: Money, val dueDay: Long, val paid: Boolean)
+
+data class SafeToSpend(
+    val available: Money,
+    /** [reservedBills] + [reservedDebts]. */
+    val reservedObligations: Money,
+    val reservedBills: Money,
+    val reservedDebts: Money,
+    val savingsReserve: Money,
+    val safe: Money,
+    val remainingDays: Long,
+    val daily: Money,
+)
+
+data class LabelledAmount(val label: String, val amount: Money)
+
+data class PeriodReport(
+    val income: Money,
+    val spent: Money,
+    val net: Money,
+    val lent: Money,
+    val transferred: Money,
+    val spendingByCategory: List<LabelledAmount>,
+    val incomeByCategory: List<LabelledAmount>,
+    val entries: Int,
+)
+
+enum class IouStatus { Outstanding, PartiallyRepaid, Settled }
+
+/** Lending and borrowing with one person are separate IOUs, never netted (ADR 0007). */
+data class IouBalance(
+    val counterparty: String,
+    val lent: Money,
+    val repaidToMe: Money,
+    val borrowed: Money,
+    val repaidByMe: Money,
+    val owedToMe: Money,
+    val iOwe: Money,
+    val lentStatus: IouStatus,
+    val borrowedStatus: IouStatus,
+    val lastDay: Long,
+)
+
+data class CategoryRule(val id: String, val merchantContains: String, val category: String, val enabled: Boolean)
+
+data class Dashboard(
+    val balances: List<AccountBalance>,
+    val totalBalance: Money,
+    val safe: SafeToSpend,
+    val safePeriod: Period,
+    val month: Period,
+    val monthReport: PeriodReport,
+    val iou: List<IouBalance>,
+    val owedToMe: Money,
+    val iOwe: Money,
+    val inclOwed: Money,
+    /** 0..1000, for the progress bar only. */
+    val safeSharePermille: Long,
+)
+
+data class QuickAdd(val amount: Money, val note: String, val isIncome: Boolean)
+
+/** [percent] of the whole (all sum to 100); [barPermille] relative to the largest (0..1000). */
+data class Share(val percent: Long, val barPermille: Long)

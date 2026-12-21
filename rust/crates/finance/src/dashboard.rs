@@ -47,10 +47,18 @@ pub fn build_dashboard(
     }
     let available = eligible_total(accounts, &bals, currency)?;
     let safe_period = period_containing(safe_kind, today)?;
-    let safe = safe_to_spend(available, obligations, savings_reserve, safe_period, today)?;
-    let month = period_containing(PeriodKind::Month, today)?;
     let iou = iou_balances(txs, currency)?;
     let owed_to_me = total_owed_to_me(&iou, currency)?;
+    let i_owe = total_i_owe(&iou, currency)?;
+    let safe = safe_to_spend(
+        available,
+        obligations,
+        i_owe,
+        savings_reserve,
+        safe_period,
+        today,
+    )?;
+    let month = period_containing(PeriodKind::Month, today)?;
     Ok(Dashboard {
         balances: bals,
         total_balance: total,
@@ -58,7 +66,7 @@ pub fn build_dashboard(
         safe_period,
         month,
         month_report: period_report(txs, currency, month)?,
-        i_owe: total_i_owe(&iou, currency)?,
+        i_owe,
         incl_owed: total.checked_add(owed_to_me)?,
         iou,
         owed_to_me,

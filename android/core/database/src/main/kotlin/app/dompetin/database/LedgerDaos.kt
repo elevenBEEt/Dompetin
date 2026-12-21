@@ -15,6 +15,9 @@ interface AccountDao {
 
     @Query("UPDATE accounts SET archived = :archived, updated_at = :now WHERE id = :id")
     suspend fun setArchived(id: String, archived: Boolean, now: Long): Int
+
+    @Query("UPDATE accounts SET name = :name, include_in_safe_to_spend = :include, updated_at = :now WHERE id = :id")
+    suspend fun update(id: String, name: String, include: Boolean, now: Long): Int
 }
 
 @Dao
@@ -24,6 +27,9 @@ interface CategoryDao {
 
     @Query("SELECT * FROM categories WHERE archived = 0 ORDER BY name")
     suspend fun active(): List<CategoryEntity>
+
+    @Query("SELECT * FROM categories")
+    suspend fun all(): List<CategoryEntity>
 }
 
 @Dao
@@ -44,6 +50,48 @@ interface TransactionDao {
     @Query("SELECT COUNT(*) FROM transactions")
     suspend fun count(): Int
 
+    /** Newest first, for the activity list. Voided rows are history, not activity. */
+    @Query("SELECT * FROM transactions WHERE status = 'Posted' ORDER BY transaction_date DESC, created_at DESC, id LIMIT :limit")
+    suspend fun recent(limit: Int): List<TransactionEntity>
+
+    /** Distinct people the user has had IOUs with, most recent first (for suggestions). */
+    @Query("SELECT counterparty FROM transactions WHERE counterparty IS NOT NULL AND status = 'Posted' GROUP BY counterparty ORDER BY MAX(transaction_date) DESC")
+    suspend fun counterparties(): List<String>
+
     @Query("UPDATE transactions SET status = 'Voided', deleted_at = :now, updated_at = :now WHERE id = :id AND status != 'Voided'")
     suspend fun markVoided(id: String, now: Long): Int
+}
+
+@Dao
+interface ObligationDao {
+    @Insert
+    suspend fun insert(o: ObligationEntity)
+
+    @Query("SELECT * FROM obligations WHERE id = :id")
+    suspend fun byId(id: String): ObligationEntity?
+
+    /** Active instances (paid or not), soonest first. */
+    @Query("SELECT * FROM obligations WHERE archived = 0 ORDER BY due_day, name")
+    suspend fun active(): List<ObligationEntity>
+
+    @Query("UPDATE obligations SET paid_transaction_id = :txId WHERE id = :id")
+    suspend fun setPaid(id: String, txId: String?): Int
+
+    @Query("UPDATE obligations SET archived = 1 WHERE series_id = :seriesId AND paid_transaction_id IS NULL")
+    suspend fun archiveUnpaidInSeries(seriesId: String): Int
+
+    @Query("UPDATE obligations SET archived = 1 WHERE id = :id")
+    suspend fun archive(id: String): Int
+}
+
+@Dao
+interface RuleDao {
+    @Upsert
+    suspend fun upsert(rule: RuleEntity)
+
+    @Query("SELECT * FROM rules ORDER BY created_at, id")
+    suspend fun all(): List<RuleEntity>
+
+    @Query("DELETE FROM rules WHERE id = :id")
+    suspend fun delete(id: String): Int
 }

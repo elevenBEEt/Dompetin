@@ -475,7 +475,7 @@ fn dated(mut t: Transaction, date: i64, who: Option<&str>, cat: Option<&str>) ->
 }
 
 #[test]
-fn iou_partial_full_and_overpayment() {
+fn iou_partial_full_and_no_overpayment() {
     let cur = idr(0).currency();
     let txs = vec![
         dated(
@@ -497,38 +497,95 @@ fn iou_partial_full_and_overpayment() {
             None,
         ),
         dated(
-            tx(4, TxKind::IouRepaymentReceived, 100_000, "cash", None),
+            tx(4, TxKind::IouRepaymentReceived, 85_000, "cash", None),
             13,
             Some("Budi"),
             None,
-        ), // overpaid by 15k
+        ),
         dated(
             tx(5, TxKind::MoneyBorrowed, 40_000, "cash", None),
             14,
             Some("Sari"),
             None,
         ),
+        // lending to someone I also borrowed from: two separate IOUs, never netted
+        dated(
+            tx(6, TxKind::MoneyLent, 10_000, "cash", None),
+            15,
+            Some("Sari"),
+            None,
+        ),
     ];
     let b = iou_balances(&txs, cur).unwrap();
-    let net = |n: &str| b.iter().find(|x| x.counterparty == n).unwrap().net.minor();
-    assert_eq!(net("Father"), 100_000);
+    let get = |n: &str| b.iter().find(|x| x.counterparty == n).unwrap().clone();
+    assert_eq!(get("Father").owed_to_me.minor(), 100_000);
+    assert_eq!(get("Father").lent_status(), IouStatus::PartiallyRepaid);
+    assert_eq!(get("Budi").owed_to_me.minor(), 0);
+    assert_eq!(get("Budi").lent_status(), IouStatus::Settled);
     assert_eq!(
-        net("Budi"),
-        -15_000,
-        "overpayment flips the sign and stays visible"
+        (get("Sari").i_owe.minor(), get("Sari").owed_to_me.minor()),
+        (40_000, 10_000)
     );
-    assert_eq!(net("Sari"), -40_000);
-    assert_eq!(total_owed_to_me(&b, cur).unwrap().minor(), 100_000);
-    assert_eq!(total_i_owe(&b, cur).unwrap().minor(), 55_000);
-    let father = b.iter().find(|x| x.counterparty == "Father").unwrap();
+    assert_eq!(get("Sari").borrowed_status(), IouStatus::Outstanding);
+    assert_eq!(total_owed_to_me(&b, cur).unwrap().minor(), 110_000);
+    assert_eq!(total_i_owe(&b, cur).unwrap().minor(), 40_000);
+    assert_eq!(get("Father").last_date, 12);
+
+    // PRD §7.3: a repayment may not exceed what is outstanding in that direction
+    let over = dated(
+        tx(7, TxKind::IouRepaymentReceived, 100_001, "cash", None),
+        16,
+        Some("Father"),
+        None,
+    );
+    assert_eq!(
+        check_repayment(&txs, &over),
+        Err(FinanceError::RepaymentExceedsOutstanding)
+    );
+    let exact = dated(
+        tx(8, TxKind::IouRepaymentReceived, 100_000, "cash", None),
+        16,
+        Some("Father"),
+        None,
+    );
+    assert_eq!(check_repayment(&txs, &exact), Ok(()));
+    let stranger = dated(
+        tx(9, TxKind::IouRepaymentPaid, 1, "cash", None),
+        16,
+        Some("Nobody"),
+        None,
+    );
+    assert_eq!(
+        check_repayment(&txs, &stranger),
+        Err(FinanceError::RepaymentExceedsOutstanding)
+    );
+    let pay_sari = dated(
+        tx(10, TxKind::IouRepaymentPaid, 40_000, "cash", None),
+        16,
+        Some("Sari"),
+        None,
+    );
+    assert_eq!(check_repayment(&txs, &pay_sari), Ok(()));
+    assert_eq!(
+        check_repayment(&txs, &tx(11, TxKind::Expense, 5, "cash", None)),
+        Ok(())
+    );
+}
+
+#[test]
+fn debts_are_reserved_in_safe_to_spend() {
+    let p = Period { start: 0, end: 30 };
+    let s = safe_to_spend(idr(1_000_000), &[], idr(400_000), idr(100_000), p, 0).unwrap();
     assert_eq!(
         (
-            father.lent.minor(),
-            father.repaid_to_me.minor(),
-            father.last_date
+            s.reserved_debts.minor(),
+            s.reserved_bills.minor(),
+            s.reserved_obligations.minor()
         ),
-        (150_000, 50_000, 12)
+        (400_000, 0, 400_000)
     );
+    assert_eq!(s.safe.minor(), 500_000);
+    assert!(safe_to_spend(idr(1), &[], idr(-1), idr(0), p, 0).is_err());
 }
 
 #[test]
@@ -650,6 +707,7 @@ fn safe_to_spend_follows_the_prd_example_and_never_clamps() {
     let s = safe_to_spend(
         idr(2_000_000),
         &[ob("a", 400_000, 10, false), ob("b", 250_000, 20, false)],
+        idr(0),
         idr(500_000),
         p,
         0,
@@ -670,20 +728,29 @@ fn safe_to_spend_follows_the_prd_example_and_never_clamps() {
             ob("overdue", 100_000, -3, false),
         ],
         idr(0),
+        idr(0),
         p,
         0,
     )
     .unwrap();
     assert_eq!(s.reserved_obligations.minor(), 100_000);
     // negative stays negative; final day divides by one
-    let s = safe_to_spend(idr(100_000), &[ob("x", 250_000, 30, false)], idr(0), p, 30).unwrap();
+    let s = safe_to_spend(
+        idr(100_000),
+        &[ob("x", 250_000, 30, false)],
+        idr(0),
+        idr(0),
+        p,
+        30,
+    )
+    .unwrap();
     assert_eq!(
         (s.safe.minor(), s.remaining_days, s.daily.minor()),
         (-150_000, 1, -150_000)
     );
     assert_eq!(s.available.currency(), cur);
-    assert!(safe_to_spend(idr(1), &[], idr(-1), p, 0).is_err());
-    assert!(safe_to_spend(idr(1), &[ob("z", 0, 1, false)], idr(0), p, 0).is_err());
+    assert!(safe_to_spend(idr(1), &[], idr(0), idr(-1), p, 0).is_err());
+    assert!(safe_to_spend(idr(1), &[ob("z", 0, 1, false)], idr(0), idr(0), p, 0).is_err());
 }
 
 #[test]
@@ -695,7 +762,7 @@ fn safe_to_spend_overflow_is_an_error() {
         due_date: 0,
         paid: false,
     };
-    assert!(safe_to_spend(idr(i64::MIN + 1), &[o], idr(5), p, 0).is_err());
+    assert!(safe_to_spend(idr(i64::MIN + 1), &[o], idr(0), idr(5), p, 0).is_err());
 }
 
 #[test]

@@ -26,7 +26,9 @@ pub use calendar::{
 pub use dashboard::{Dashboard, build_dashboard};
 pub use error::FinanceError;
 pub use format::{format_compact, format_money};
-pub use iou::{IouBalance, iou_balances, total_i_owe, total_owed_to_me};
+pub use iou::{
+    IouBalance, IouStatus, check_repayment, iou_balances, total_i_owe, total_owed_to_me,
+};
 pub use ledger::{
     Ledger, PeriodReport, PostPlan, balances, eligible_total, net_spending, period_report,
     plan_post,

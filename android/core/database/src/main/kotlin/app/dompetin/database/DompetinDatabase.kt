@@ -29,22 +29,28 @@ interface SettingsDao {
 }
 
 /**
+ * Schema v3 (M3b) adds bills (obligations), category rules and the IOU counterparty column; additive only.
  * Schema v2 (M3a) adds the ledger: accounts, categories, transactions. Schema v1 (settings only) upgrades
  * through a Room auto-migration that only creates tables, so existing settings are untouched. The migration is
  * covered by `MigrationFromV1Test` (JVM); an on-device test is not written yet. Schemas are exported to
  * `schemas/` and committed: never edit a released schema JSON.
  */
 @Database(
-    entities = [SettingEntity::class, AccountEntity::class, CategoryEntity::class, TransactionEntity::class],
-    version = 2,
+    entities = [
+        SettingEntity::class, AccountEntity::class, CategoryEntity::class, TransactionEntity::class,
+        ObligationEntity::class, RuleEntity::class,
+    ],
+    version = 3,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class DompetinDatabase : RoomDatabase() {
     abstract fun settings(): SettingsDao
     abstract fun accounts(): AccountDao
     abstract fun categories(): CategoryDao
     abstract fun transactions(): TransactionDao
+    abstract fun obligations(): ObligationDao
+    abstract fun rules(): RuleDao
 
     companion object {
         const val FILE_NAME = "dompetin.db"

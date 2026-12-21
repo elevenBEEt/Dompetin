@@ -54,6 +54,8 @@ pub enum EngineError {
     InvalidDate,
     #[error("invalid amount text")]
     InvalidAmountText,
+    #[error("repayment exceeds the outstanding amount")]
+    RepaymentExceedsOutstanding,
 }
 
 impl From<FinanceError> for EngineError {
@@ -77,6 +79,7 @@ impl From<FinanceError> for EngineError {
             FinanceError::InvalidCounterparty => EngineError::InvalidCounterparty,
             FinanceError::InvalidDate => EngineError::InvalidDate,
             FinanceError::InvalidAmountText => EngineError::InvalidAmountText,
+            FinanceError::RepaymentExceedsOutstanding => EngineError::RepaymentExceedsOutstanding,
         }
     }
 }
@@ -347,6 +350,8 @@ pub struct ObligationRecord {
 pub struct SafeToSpendRecord {
     pub available: MoneyRecord,
     pub reserved_obligations: MoneyRecord,
+    pub reserved_bills: MoneyRecord,
+    pub reserved_debts: MoneyRecord,
     pub savings_reserve: MoneyRecord,
     pub safe: MoneyRecord,
     pub remaining_days: i64,
@@ -378,8 +383,58 @@ pub struct IouBalanceRecord {
     pub repaid_to_me: MoneyRecord,
     pub borrowed: MoneyRecord,
     pub repaid_by_me: MoneyRecord,
-    pub net: MoneyRecord,
+    pub owed_to_me: MoneyRecord,
+    pub i_owe: MoneyRecord,
+    pub lent_status: IouStatusRecord,
+    pub borrowed_status: IouStatusRecord,
     pub last_day: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum IouStatusRecord {
+    Outstanding,
+    PartiallyRepaid,
+    Settled,
+}
+
+fn iou_status(s: finance::IouStatus) -> IouStatusRecord {
+    match s {
+        finance::IouStatus::Outstanding => IouStatusRecord::Outstanding,
+        finance::IouStatus::PartiallyRepaid => IouStatusRecord::PartiallyRepaid,
+        finance::IouStatus::Settled => IouStatusRecord::Settled,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RuleRecord {
+    pub id: String,
+    pub merchant_contains: String,
+    pub category: String,
+    pub enabled: bool,
+}
+
+/// The id of the rule that applies to `merchant`, if any (most specific pattern wins).
+#[uniffi::export]
+pub fn match_rule(rules: Vec<RuleRecord>, merchant: String) -> Option<String> {
+    let rs: Vec<finance::Rule> = rules
+        .into_iter()
+        .map(|r| finance::Rule {
+            id: r.id,
+            merchant_contains: r.merchant_contains,
+            category: r.category,
+            enabled: r.enabled,
+        })
+        .collect();
+    finance::match_rule(&rs, &merchant).map(|r| r.id.clone())
+}
+
+/// Rejects an IOU repayment larger than what is outstanding with that person (PRD §7.3).
+#[uniffi::export]
+pub fn check_repayment(
+    history: Vec<TransactionRecord>,
+    new: TransactionRecord,
+) -> Result<(), EngineError> {
+    Ok(finance::check_repayment(&to_txs(&history)?, &to_tx(&new)?)?)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -471,6 +526,8 @@ pub fn compute_dashboard(
         safe: SafeToSpendRecord {
             available: to_record(d.safe.available),
             reserved_obligations: to_record(d.safe.reserved_obligations),
+            reserved_bills: to_record(d.safe.reserved_bills),
+            reserved_debts: to_record(d.safe.reserved_debts),
             savings_reserve: to_record(d.safe.savings_reserve),
             safe: to_record(d.safe.safe),
             remaining_days: d.safe.remaining_days,
@@ -497,7 +554,10 @@ pub fn compute_dashboard(
                 repaid_to_me: to_record(b.repaid_to_me),
                 borrowed: to_record(b.borrowed),
                 repaid_by_me: to_record(b.repaid_by_me),
-                net: to_record(b.net),
+                owed_to_me: to_record(b.owed_to_me),
+                i_owe: to_record(b.i_owe),
+                lent_status: iou_status(b.lent_status()),
+                borrowed_status: iou_status(b.borrowed_status()),
                 last_day: b.last_date,
             })
             .collect(),
@@ -505,6 +565,39 @@ pub fn compute_dashboard(
         i_owe: to_record(d.i_owe),
         incl_owed: to_record(d.incl_owed),
     })
+}
+
+fn report_record(r: &finance::PeriodReport) -> PeriodReportRecord {
+    PeriodReportRecord {
+        income: to_record(r.income),
+        spent: to_record(r.spent),
+        net: to_record(r.net),
+        lent: to_record(r.lent),
+        transferred: to_record(r.transferred),
+        spending_by_category: labelled(r.spending_by_category.clone()),
+        income_by_category: labelled(r.income_by_category.clone()),
+        entries: u32::try_from(r.entries).unwrap_or(u32::MAX),
+    }
+}
+
+/// Income, net spending, transfers and category totals for any inclusive day range (Stats period selector).
+#[uniffi::export]
+pub fn compute_period_report(
+    transactions: Vec<TransactionRecord>,
+    currency_code: String,
+    scale: u8,
+    period: PeriodRecord,
+) -> Result<PeriodReportRecord, EngineError> {
+    let cur = Currency::new(&currency_code, scale)?;
+    let p = Period {
+        start: period.start_day,
+        end: period.end_day,
+    };
+    Ok(report_record(&finance::period_report(
+        &to_txs(&transactions)?,
+        cur,
+        p,
+    )?))
 }
 
 /// Parses text like "kopi 25k" / "gaji 1,5 juta" (IDR only in v1).

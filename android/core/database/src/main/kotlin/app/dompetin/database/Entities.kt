@@ -77,4 +77,37 @@ data class TransactionEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     @ColumnInfo(name = "deleted_at") val deletedAt: Long?,
+    /** v3: the other person for IOU kinds (PRD §19.5); null otherwise. */
+    val counterparty: String? = null,
+)
+
+/**
+ * v3, PRD §19.7. One row per bill *instance*. A monthly bill's next instance is created when this one is paid,
+ * keeping [dayOfMonth] so dates don't drift. Paid = a Posted expense exists ([paidTransactionId]).
+ */
+@Entity(tableName = "obligations", indices = [Index("due_day"), Index("series_id")])
+data class ObligationEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "series_id") val seriesId: String,
+    val name: String,
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    @ColumnInfo(name = "currency_code") val currencyCode: String,
+    @ColumnInfo(name = "currency_scale") val currencyScale: Int,
+    /** Local day number (days since 1970-01-01). */
+    @ColumnInfo(name = "due_day") val dueDay: Long,
+    @ColumnInfo(name = "day_of_month") val dayOfMonth: Int,
+    val recurring: Boolean,
+    @ColumnInfo(name = "paid_transaction_id") val paidTransactionId: String?,
+    val archived: Boolean,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+/** v3, PRD §14: merchant text → category. Matching is decided in Rust. */
+@Entity(tableName = "rules")
+data class RuleEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "merchant_contains") val merchantContains: String,
+    val category: String,
+    val enabled: Boolean,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
 )

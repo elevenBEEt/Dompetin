@@ -16,6 +16,24 @@ import app.dompetin.bridge.nativeengine.engineVersion
 import app.dompetin.bridge.nativeengine.planPost
 import app.dompetin.bridge.nativeengine.subtractMoney
 import app.dompetin.bridge.nativeengine.validateTransaction
+import app.dompetin.bridge.nativeengine.ObligationRecord
+import app.dompetin.bridge.nativeengine.PeriodKindRecord
+import app.dompetin.bridge.nativeengine.PeriodRecord
+import app.dompetin.bridge.nativeengine.computeDashboard
+import app.dompetin.bridge.nativeengine.computePeriodReport
+import app.dompetin.bridge.nativeengine.PeriodReportRecord
+import app.dompetin.bridge.nativeengine.computeShares
+import app.dompetin.bridge.nativeengine.dateFromDay as nativeDateFromDay
+import app.dompetin.bridge.nativeengine.dayFromDate as nativeDayFromDate
+import app.dompetin.bridge.nativeengine.formatCompact as nativeFormatCompact
+import app.dompetin.bridge.nativeengine.formatMoney
+import app.dompetin.bridge.nativeengine.nextMonthlyDue as nativeNextMonthlyDue
+import app.dompetin.bridge.nativeengine.parseQuickAdd as nativeParseQuickAdd
+import app.dompetin.bridge.nativeengine.periodFor
+import app.dompetin.bridge.nativeengine.IouStatusRecord
+import app.dompetin.bridge.nativeengine.RuleRecord
+import app.dompetin.bridge.nativeengine.checkRepayment as nativeCheckRepayment
+import app.dompetin.bridge.nativeengine.matchRule as nativeMatchRule
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -67,6 +85,46 @@ interface DompetinEngine {
     /** Net spending (expenses minus refunds) in the currency of [currency]; may be negative. */
     @Throws(EngineException::class)
     suspend fun netSpending(transactions: List<LedgerTransaction>, currency: Money): Money
+
+    /** One consistent snapshot for Home / Owed / Stats (Safe-to-Spend with breakdown, month report, IOUs). */
+    @Throws(EngineException::class)
+    suspend fun dashboard(
+        accounts: List<LedgerAccount>,
+        transactions: List<LedgerTransaction>,
+        obligations: List<Obligation>,
+        savingsReserve: Money,
+        todayDay: Long,
+        safePeriod: PeriodKind,
+    ): Dashboard
+
+    /** Income / spending / transfers / categories for an inclusive day range. */
+    @Throws(EngineException::class)
+    suspend fun periodReport(transactions: List<LedgerTransaction>, currency: Money, period: Period): PeriodReport
+
+    /** "kopi 25k" → 25.000 + "kopi". Throws `InvalidAmountText` when no amount is found. */
+    @Throws(EngineException::class)
+    suspend fun parseQuickAdd(text: String, currency: Money): QuickAdd
+
+    /** "Rp 1.234.567" (the only money formatter; Kotlin never formats amounts itself). */
+    fun format(amount: Money): String
+
+    /** "Rp 238k" / "Rp 2.1m". */
+    fun formatCompact(amount: Money): String
+
+    @Throws(EngineException::class)
+    suspend fun shares(amounts: List<Money>): List<Share>
+
+    fun dayFromDate(year: Int, month: Int, day: Int): Long
+    fun dateFromDay(day: Long): Triple<Int, Int, Int>
+    fun period(kind: PeriodKind, todayDay: Long): Period
+    fun nextMonthlyDue(prevDueDay: Long, dayOfMonth: Int): Long
+
+    /** Throws `RepaymentExceedsOutstanding` if [new] repays more than is owed (PRD §7.3). */
+    @Throws(EngineException::class)
+    suspend fun checkRepayment(history: List<LedgerTransaction>, new: LedgerTransaction)
+
+    /** Id of the rule that applies to [merchant], or null. */
+    fun matchRule(rules: List<CategoryRule>, merchant: String): String?
 }
 
 class NativeDompetinEngine(
@@ -115,7 +173,106 @@ class NativeDompetinEngine(
         withContext(dispatcher) {
             computeNetSpending(transactions.map { it.toRecord() }, currency.currencyCode, currency.scale.toUByte()).toMoney()
         }
+
+    override suspend fun dashboard(
+        accounts: List<LedgerAccount>,
+        transactions: List<LedgerTransaction>,
+        obligations: List<Obligation>,
+        savingsReserve: Money,
+        todayDay: Long,
+        safePeriod: PeriodKind,
+    ): Dashboard = withContext(dispatcher) {
+        val d = computeDashboard(
+            accounts.map { it.toRecord() },
+            transactions.map { it.toRecord() },
+            obligations.map { ObligationRecord(it.id, it.amount.toRecord(), it.dueDay, it.paid) },
+            savingsReserve.toRecord(), savingsReserve.currencyCode, savingsReserve.scale.toUByte(),
+            todayDay, safePeriod.toRecord(),
+        )
+        val r = d.monthReport
+        Dashboard(
+            balances = d.balances.map { AccountBalance(it.accountId, it.balance.toMoney()) },
+            totalBalance = d.totalBalance.toMoney(),
+            safe = SafeToSpend(
+                d.safe.available.toMoney(), d.safe.reservedObligations.toMoney(),
+                d.safe.reservedBills.toMoney(), d.safe.reservedDebts.toMoney(), d.safe.savingsReserve.toMoney(),
+                d.safe.safe.toMoney(), d.safe.remainingDays, d.safe.daily.toMoney(),
+            ),
+            safePeriod = d.safePeriod.toPeriod(),
+            month = d.month.toPeriod(),
+            monthReport = r.toReport(),
+            iou = d.iou.map {
+                IouBalance(
+                    it.counterparty, it.lent.toMoney(), it.repaidToMe.toMoney(), it.borrowed.toMoney(),
+                    it.repaidByMe.toMoney(), it.owedToMe.toMoney(), it.iOwe.toMoney(),
+                    it.lentStatus.toStatus(), it.borrowedStatus.toStatus(), it.lastDay,
+                )
+            },
+            owedToMe = d.owedToMe.toMoney(),
+            iOwe = d.iOwe.toMoney(),
+            inclOwed = d.inclOwed.toMoney(),
+            safeSharePermille = d.safeSharePermille,
+        )
+    }
+
+    override suspend fun periodReport(transactions: List<LedgerTransaction>, currency: Money, period: Period): PeriodReport =
+        withContext(dispatcher) {
+            computePeriodReport(
+                transactions.map { it.toRecord() }, currency.currencyCode, currency.scale.toUByte(),
+                PeriodRecord(period.startDay, period.endDay),
+            ).toReport()
+        }
+
+    override suspend fun parseQuickAdd(text: String, currency: Money): QuickAdd = withContext(dispatcher) {
+        val q = nativeParseQuickAdd(text, currency.currencyCode, currency.scale.toUByte())
+        QuickAdd(q.amount.toMoney(), q.note, q.isIncome)
+    }
+
+    override fun format(amount: Money): String = formatMoney(amount.toRecord())
+
+    override fun formatCompact(amount: Money): String = nativeFormatCompact(amount.toRecord())
+
+    override suspend fun shares(amounts: List<Money>): List<Share> = withContext(dispatcher) {
+        computeShares(amounts.map { it.toRecord() }).map { Share(it.percent, it.barPermille) }
+    }
+
+    override fun dayFromDate(year: Int, month: Int, day: Int): Long = nativeDayFromDate(year.toLong(), month.toUInt(), day.toUInt())
+
+    override fun dateFromDay(day: Long): Triple<Int, Int, Int> =
+        nativeDateFromDay(day).let { Triple(it[0].toInt(), it[1].toInt(), it[2].toInt()) }
+
+    override fun period(kind: PeriodKind, todayDay: Long): Period = periodFor(kind.toRecord(), todayDay).toPeriod()
+
+    override fun nextMonthlyDue(prevDueDay: Long, dayOfMonth: Int): Long = nativeNextMonthlyDue(prevDueDay, dayOfMonth.toUInt())
+
+    override suspend fun checkRepayment(history: List<LedgerTransaction>, new: LedgerTransaction) =
+        withContext(dispatcher) { nativeCheckRepayment(history.map { it.toRecord() }, new.toRecord()) }
+
+    override fun matchRule(rules: List<CategoryRule>, merchant: String): String? =
+        nativeMatchRule(rules.map { RuleRecord(it.id, it.merchantContains, it.category, it.enabled) }, merchant)
 }
+
+private fun IouStatusRecord.toStatus() = when (this) {
+    IouStatusRecord.OUTSTANDING -> IouStatus.Outstanding
+    IouStatusRecord.PARTIALLY_REPAID -> IouStatus.PartiallyRepaid
+    IouStatusRecord.SETTLED -> IouStatus.Settled
+}
+
+// The calls below are tiny and synchronous; the heavy ones above hop to [dispatcher].
+private fun PeriodKind.toRecord() = when (this) {
+    PeriodKind.Today -> PeriodKindRecord.TODAY
+    PeriodKind.Week -> PeriodKindRecord.WEEK
+    PeriodKind.Month -> PeriodKindRecord.MONTH
+}
+
+private fun PeriodReportRecord.toReport() = PeriodReport(
+    income.toMoney(), spent.toMoney(), net.toMoney(), lent.toMoney(), transferred.toMoney(),
+    spendingByCategory.map { LabelledAmount(it.label, it.amount.toMoney()) },
+    incomeByCategory.map { LabelledAmount(it.label, it.amount.toMoney()) },
+    entries.toInt(),
+)
+
+private fun PeriodRecord.toPeriod() = Period(startDay, endDay)
 
 private fun LedgerAccount.toRecord() = AccountRecord(
     id, kind.toRecord(), openingBalance.toRecord(), includeInSafeToSpend, archived,
@@ -123,6 +280,7 @@ private fun LedgerAccount.toRecord() = AccountRecord(
 
 private fun LedgerTransaction.toRecord() = TransactionRecord(
     id, idempotencyKey, kind.toRecord(), amount.toRecord(), accountId, destinationAccountId, status.toRecord(),
+    date, counterparty, category,
 )
 
 // Explicit mappings: the compiler enforces exhaustiveness if either side gains a case.

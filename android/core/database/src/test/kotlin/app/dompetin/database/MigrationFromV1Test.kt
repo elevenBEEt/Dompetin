@@ -32,23 +32,30 @@ class MigrationFromV1Test {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val name = "migrate-v1.db"
 
-    private fun schemaV1(): JSONObject =
-        JSONObject(File("schemas/app.dompetin.database.DompetinDatabase/1.json").readText()).getJSONObject("database")
+    private fun schema(v: Int): JSONObject =
+        JSONObject(File("schemas/app.dompetin.database.DompetinDatabase/$v.json").readText()).getJSONObject("database")
 
-    private fun createV1(file: File) {
+    private fun createV1(file: File) = create(file, 1) {}
+
+    private fun create(file: File, version: Int, data: (SQLiteDatabase) -> Unit) {
         file.parentFile?.mkdirs()
-        val schema = schemaV1()
+        val schema = schema(version)
         SQLiteDatabase.openOrCreateDatabase(file, null).use { sql ->
             val entities = schema.getJSONArray("entities")
             for (i in 0 until entities.length()) {
                 val e = entities.getJSONObject(i)
                 sql.execSQL(e.getString("createSql").replace("\${TABLE_NAME}", e.getString("tableName")))
+                val indices = e.optJSONArray("indices")
+                if (indices != null) for (j in 0 until indices.length()) {
+                    sql.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", e.getString("tableName")))
+                }
             }
             val setup = schema.getJSONArray("setupQueries")
             for (i in 0 until setup.length()) sql.execSQL(setup.getString(i))
             sql.execSQL("INSERT INTO settings (`key`, `value`) VALUES ('currency', 'IDR')")
             sql.execSQL("INSERT INTO settings (`key`, `value`) VALUES ('theme', 'dark')")
-            sql.version = 1
+            data(sql)
+            sql.version = version
         }
     }
 
@@ -68,6 +75,8 @@ class MigrationFromV1Test {
                 // v2 tables exist and are empty
                 assertTrue(db.accounts().all().isEmpty())
                 assertEquals(0, db.transactions().count())
+                assertTrue(db.obligations().active().isEmpty())
+                assertTrue(db.rules().all().isEmpty())
                 // and the new ledger is usable on the migrated database
                 val repo = LedgerRepository(db, NativeDompetinEngine())
                 repo.createAccount(NewAccount("cash", "Cash", AccountKind.Cash, Money.idr(100)))
@@ -84,5 +93,27 @@ class MigrationFromV1Test {
             context.deleteDatabase(name)
         }
         assertEquals(2, 1 + 1) // guard: this file really ran (see test report counts)
+    }
+
+    @Test
+    fun v2LedgerSurvivesTheUpgradeToV3() {
+        context.deleteDatabase(name)
+        val file = context.getDatabasePath(name)
+        create(file, 2) { sql ->
+            sql.execSQL("INSERT INTO accounts (id, name, type, currency_code, currency_scale, opening_balance_minor, include_in_safe_to_spend, archived, created_at, updated_at) VALUES ('cash','Cash','Cash','IDR',0,100,1,0,1,1)")
+            sql.execSQL("INSERT INTO transactions (id, idempotency_key, type, amount_minor, currency_code, currency_scale, account_id, destination_account_id, category_id, merchant, description, transaction_date, status, created_at, updated_at, deleted_at) VALUES ('t1','k1','Expense',30,'IDR',0,'cash',NULL,NULL,NULL,NULL,1,'Posted',1,1,NULL)")
+        }
+        val db = Room.databaseBuilder<DompetinDatabase>(context, name).setDriver(AndroidSQLiteDriver()).build()
+        try {
+            runBlocking {
+                val repo = LedgerRepository(db, NativeDompetinEngine())
+                assertEquals(70L, repo.balances().single().balance.minor)
+                assertEquals(null, db.transactions().byId("t1")?.counterparty)
+                assertTrue(repo.bills().isEmpty())
+            }
+        } finally {
+            db.close()
+            context.deleteDatabase(name)
+        }
     }
 }

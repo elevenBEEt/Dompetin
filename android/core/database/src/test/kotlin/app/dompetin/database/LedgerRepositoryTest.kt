@@ -45,7 +45,7 @@ class LedgerRepositoryTest {
     fun setUp() {
         context.deleteDatabase(name)
         db = open()
-        repo = LedgerRepository(db, NativeDompetinEngine()) { now++ }
+        repo = LedgerRepository(db, NativeDompetinEngine(), clock = { now++ }, zone = { java.time.ZoneOffset.UTC })
         runBlocking {
             repo.createAccount(NewAccount("cash", "Cash", AccountKind.Cash, Money.idr(1_000_000)))
             repo.createAccount(NewAccount("wallet", "E-wallet", AccountKind.EWallet, Money.idr(0)))
@@ -206,9 +206,92 @@ class LedgerRepositoryTest {
         repo.post(input("1", TxKind.Transfer, 250_000, "cash", "wallet"))
         db.close()
         db = open()
-        repo = LedgerRepository(db, NativeDompetinEngine()) { now++ }
+        repo = LedgerRepository(db, NativeDompetinEngine(), clock = { now++ }, zone = { java.time.ZoneOffset.UTC })
         assertEquals(750_000L, balance("cash"))
         assertEquals(250_000L, balance("wallet"))
         assertEquals(PostResult.AlreadyPosted, repo.post(input("1", TxKind.Transfer, 250_000, "cash", "wallet")))
+    }
+
+    // ---------- M3b ----------
+
+    private fun iou(id: String, kind: TxKind, amount: Long, person: String = "Budi") = TransactionInput(
+        LedgerTransaction(id, "key-$id", kind, Money.idr(amount), "cash", null, TxStatus.Posted, counterparty = person),
+        occurredAt = 5_000L,
+    )
+
+    @Test
+    fun repaymentBeyondWhatIsOwedIsRejectedAndNothingIsWritten() = runBlocking {
+        repo.post(iou("l1", TxKind.MoneyLent, 100_000))
+        repo.post(iou("r1", TxKind.IouRepaymentReceived, 40_000))
+        val before = rows()
+        try {
+            repo.post(iou("r2", TxKind.IouRepaymentReceived, 60_001))
+            fail("over-repayment must be rejected")
+        } catch (e: EngineException.RepaymentExceedsOutstanding) {
+        }
+        assertEquals(before, rows())
+        repo.post(iou("r3", TxKind.IouRepaymentReceived, 60_000))
+        val d = repo.dashboard()
+        assertEquals(0L, d.owedToMe.minor)
+        assertEquals(app.dompetin.bridge.IouStatus.Settled, d.iou.single().lentStatus)
+    }
+
+    @Test
+    fun payingABillPostsOnceAndCreatesTheNextMonth() = runBlocking {
+        val jan20 = 19_742L // 2024-01-20
+        repo.addBill("rent", "Rent", Money.idr(200_000), jan20, recurring = true)
+        val tx = repo.payBill("rent", "cash", "pay-1", null)
+        assertEquals("pay-1", repo.payBill("rent", "cash", "pay-2", null)) // already paid: same expense, no second post
+        assertEquals(800_000L, balance("cash"))
+        val bills = repo.bills()
+        assertEquals(2, bills.size)
+        val next = bills.single { it.paidTransactionId == null }
+        assertEquals(jan20 + 31, next.dueDay) // 2024-02-20, same day of month
+        assertEquals(tx, bills.single { it.id == "rent" }.paidTransactionId)
+
+        repo.unpayBill("rent")
+        assertEquals(1_000_000L, balance("cash"))
+        assertEquals(listOf("rent"), repo.bills().map { it.id })
+        // paying again after undo works with a fresh expense id
+        repo.payBill("rent", "cash", "pay-3", null)
+        assertEquals(800_000L, balance("cash"))
+    }
+
+    @Test
+    fun dashboardReservesBillsDebtsAndTheSavingsReserve() = runBlocking {
+        now = 19_742L * 86_400_000L // 2024-01-20 UTC
+        repo.setSavingsReserve(Money.idr(100_000))
+        repo.addBill("net", "Internet", Money.idr(50_000), 19_750L, recurring = false)
+        repo.post(iou("b1", TxKind.MoneyBorrowed, 30_000))
+        val d = repo.dashboard()
+        // available = cash 1,030,000 + wallet 0 (savings excluded)
+        assertEquals(1_030_000L, d.safe.available.minor)
+        assertEquals(50_000L, d.safe.reservedBills.minor)
+        assertEquals(30_000L, d.safe.reservedDebts.minor)
+        assertEquals(1_030_000L - 50_000 - 30_000 - 100_000, d.safe.safe.minor)
+        assertEquals(12L, d.safe.remainingDays) // Jan 20..31
+    }
+
+    @Test
+    fun categoriesSeedOnceAndRulesSuggest() = runBlocking {
+        repo.seedCategories()
+        repo.seedCategories()
+        assertEquals(LedgerRepository.DEFAULT_CATEGORIES.size, repo.categories().size)
+        repo.saveRule(RuleEntity("r1", "indomaret", "Groceries", true, 0))
+        repo.saveRule(RuleEntity("r2", "indomaret point", "Food", true, 0))
+        assertEquals("Food", repo.suggestCategory("Indomaret Point Sudirman"))
+        assertEquals("Groceries", repo.suggestCategory("INDOMARET 123"))
+        assertNull(repo.suggestCategory("Alfamart"))
+    }
+
+    @Test
+    fun reportForAPeriodUsesCategoryNames() = runBlocking {
+        repo.seedCategories()
+        repo.post(input("e1", TxKind.Expense, 25_000, "cash").copy(categoryId = "cat-food"))
+        repo.post(input("i1", TxKind.Income, 500_000, "cash").copy(categoryId = "cat-salary"))
+        val r = repo.report(app.dompetin.bridge.Period(0, 0))
+        assertEquals(25_000L, r.spent.minor)
+        assertEquals(500_000L, r.income.minor)
+        assertEquals("Food", r.spendingByCategory.single().label)
     }
 }

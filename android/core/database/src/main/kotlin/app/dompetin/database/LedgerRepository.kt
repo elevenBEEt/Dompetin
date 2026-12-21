@@ -10,6 +10,14 @@ import app.dompetin.bridge.Money
 import app.dompetin.bridge.PostPlan
 import app.dompetin.bridge.TxKind
 import app.dompetin.bridge.TxStatus
+import app.dompetin.bridge.CategoryRule
+import app.dompetin.bridge.Dashboard
+import app.dompetin.bridge.Obligation
+import app.dompetin.bridge.Period
+import app.dompetin.bridge.PeriodKind
+import app.dompetin.bridge.PeriodReport
+import java.time.Instant
+import java.time.ZoneId
 
 data class NewAccount(
     val id: String,
@@ -41,7 +49,28 @@ class LedgerRepository(
     private val db: DompetinDatabase,
     private val engine: DompetinEngine,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
 ) {
+    /** Local day number for an instant (the engine works in days; the time zone is resolved here). */
+    fun dayOf(epochMillis: Long): Long = Instant.ofEpochMilli(epochMillis).atZone(zone()).toLocalDate().toEpochDay()
+
+    fun today(): Long = dayOf(clock())
+
+    private suspend fun categoryNames(): Map<String, String> = db.categories().all().associate { it.id to it.name }
+
+    private suspend fun postedLedger(): List<LedgerTransaction> {
+        val names = categoryNames()
+        return db.transactions().posted().map { it.toLedger(names, dayOf(it.transactionDate)) }
+    }
+
+    /** The money-relevant view of [input], with date / category / person taken from the stored fields so a
+     *  retried post compares equal to the stored row. */
+    private suspend fun normalised(input: TransactionInput): LedgerTransaction = input.ledger.copy(
+        status = TxStatus.Posted,
+        date = dayOf(input.occurredAt),
+        category = input.categoryId?.let { categoryNames()[it] },
+    )
+
     suspend fun createAccount(account: NewAccount) {
         val now = clock()
         db.accounts().insert(
@@ -64,11 +93,12 @@ class LedgerRepository(
      */
     suspend fun post(input: TransactionInput): PostResult = db.withWriteTransaction {
         val accounts = db.accounts().all().map { it.toLedger() }
-        val existing = db.transactions().byKey(input.ledger.idempotencyKey)?.toLedger()
-        val posted = input.ledger.copy(status = TxStatus.Posted)
+        val existing = db.transactions().byKey(input.ledger.idempotencyKey)?.let { it.toLedger(categoryNames(), dayOf(it.transactionDate)) }
+        val posted = normalised(input)
         when (engine.planPost(accounts, existing, posted)) {
             PostPlan.AlreadyPosted -> PostResult.AlreadyPosted
             PostPlan.Insert -> {
+                engine.checkRepayment(postedLedger(), posted)
                 db.transactions().insert(posted.toEntity(input, clock()))
                 verifyLedger() // overflow etc. throws here and rolls the insert back
                 PostResult.Posted
@@ -91,10 +121,11 @@ class LedgerRepository(
         db.withWriteTransaction {
             db.transactions().byId(oldId) ?: throw NoSuchElementException("unknown transaction")
             val accounts = db.accounts().all().map { it.toLedger() }
-            val new = input.ledger.copy(status = TxStatus.Posted)
+            val new = normalised(input)
             engine.validate(accounts, new)
             check(db.transactions().byKey(new.idempotencyKey) == null) { "idempotency key already used" }
             db.transactions().markVoided(oldId, clock())
+            engine.checkRepayment(postedLedger(), new)
             db.transactions().insert(new.toEntity(input, clock()))
             verifyLedger()
         }
@@ -103,20 +134,150 @@ class LedgerRepository(
     /** Balances derived by the engine from posted rows: never stored, never computed in Kotlin. */
     suspend fun balances(): List<AccountBalance> {
         val accounts = db.accounts().all().map { it.toLedger() }
-        return engine.balances(accounts, db.transactions().posted().map { it.toLedger() })
+        return engine.balances(accounts, postedLedger())
     }
 
     suspend fun eligibleTotal(currency: Money): Money {
         val accounts = db.accounts().all().map { it.toLedger() }
-        return engine.eligibleTotal(accounts, db.transactions().posted().map { it.toLedger() }, currency)
+        return engine.eligibleTotal(accounts, postedLedger(), currency)
     }
 
     suspend fun netSpending(currency: Money): Money =
-        engine.netSpending(db.transactions().posted().map { it.toLedger() }, currency)
+        engine.netSpending(postedLedger(), currency)
 
     private suspend fun verifyLedger() {
         val accounts = db.accounts().all().map { it.toLedger() }
-        engine.balances(accounts, db.transactions().posted().map { it.toLedger() })
+        engine.balances(accounts, postedLedger())
+    }
+
+    // ---------- M3b: settings, categories, bills, rules, dashboard ----------
+
+    suspend fun accounts(): List<AccountEntity> = db.accounts().all()
+
+    suspend fun updateAccount(id: String, name: String, includeInSafeToSpend: Boolean): Boolean =
+        db.accounts().update(id, name, includeInSafeToSpend, clock()) > 0
+
+    suspend fun setting(key: String): String? = db.settings().get(key)
+
+    suspend fun putSetting(key: String, value: String) = db.settings().put(SettingEntity(key, value))
+
+    suspend fun savingsReserve(): Money = Money.idr(setting(KEY_RESERVE)?.toLongOrNull() ?: 0L)
+
+    /** Must be ≥ 0; the engine rejects a negative reserve when computing Safe-to-Spend. */
+    suspend fun setSavingsReserve(amount: Money) {
+        require(amount.minor >= 0) { "reserve must not be negative" }
+        putSetting(KEY_RESERVE, amount.minor.toString())
+    }
+
+    suspend fun safePeriod(): PeriodKind =
+        setting(KEY_PERIOD)?.let { runCatching { PeriodKind.valueOf(it) }.getOrNull() } ?: PeriodKind.Month
+
+    suspend fun setSafePeriod(kind: PeriodKind) = putSetting(KEY_PERIOD, kind.name)
+
+    /** Inserts the default categories once (ids are stable so re-running is harmless). */
+    suspend fun seedCategories() {
+        val existing = db.categories().all().map { it.id }.toSet()
+        DEFAULT_CATEGORIES.filter { it.id !in existing }.forEach { db.categories().upsert(it) }
+    }
+
+    suspend fun categories(): List<CategoryEntity> = db.categories().active()
+
+    suspend fun recent(limit: Int): List<TransactionEntity> = db.transactions().recent(limit)
+
+    suspend fun transaction(id: String): TransactionEntity? = db.transactions().byId(id)
+
+    suspend fun people(): List<String> = db.transactions().counterparties()
+
+    suspend fun bills(): List<ObligationEntity> = db.obligations().active()
+
+    suspend fun addBill(id: String, name: String, amount: Money, dueDay: Long, recurring: Boolean) {
+        require(amount.minor > 0) { "bill amount must be positive" }
+        require(name.isNotBlank()) { "bill needs a name" }
+        val dom = engine.dateFromDay(dueDay).third
+        db.obligations().insert(
+            ObligationEntity(id, id, name.trim(), amount.minor, amount.currencyCode, amount.scale, dueDay, dom, recurring, null, false, clock()),
+        )
+    }
+
+    /** Removes a bill series (unpaid instances); paid history stays. */
+    suspend fun removeBill(id: String): Unit = db.withWriteTransaction<Unit> {
+        val o = db.obligations().byId(id) ?: return@withWriteTransaction
+        db.obligations().archiveUnpaidInSeries(o.seriesId)
+    }
+
+    /**
+     * Pays a bill in one write transaction: posts the expense, marks this instance paid and, for a monthly bill,
+     * creates the next instance (deterministic id, so a retry cannot create two). Returns the expense id.
+     */
+    suspend fun payBill(billId: String, accountId: String, txId: String, categoryId: String?): String = db.withWriteTransaction {
+        val o = db.obligations().byId(billId) ?: throw NoSuchElementException("unknown bill")
+        if (o.paidTransactionId != null) return@withWriteTransaction o.paidTransactionId
+        val now = clock()
+        val input = TransactionInput(
+            LedgerTransaction(txId, "bill:${o.id}:$txId", TxKind.Expense, Money(o.amountMinor, o.currencyCode, o.currencyScale), accountId, null, TxStatus.Posted),
+            occurredAt = now, categoryId = categoryId, merchant = o.name,
+        )
+        post(input)
+        db.obligations().setPaid(o.id, txId)
+        if (o.recurring) {
+            val next = engine.nextMonthlyDue(o.dueDay, o.dayOfMonth)
+            val nextId = "${o.seriesId}@$next"
+            if (db.obligations().byId(nextId) == null) {
+                db.obligations().insert(o.copy(id = nextId, dueDay = next, paidTransactionId = null, createdAt = now))
+            }
+        }
+        txId
+    }
+
+    /** Undo of [payBill]: voids the expense, reopens the instance, removes the not-yet-paid next instance. */
+    suspend fun unpayBill(billId: String): Unit = db.withWriteTransaction<Unit> {
+        val o = db.obligations().byId(billId) ?: return@withWriteTransaction
+        val tx = o.paidTransactionId ?: return@withWriteTransaction
+        db.transactions().markVoided(tx, clock())
+        db.obligations().setPaid(o.id, null)
+        if (o.recurring) {
+            val nextId = "${o.seriesId}@${engine.nextMonthlyDue(o.dueDay, o.dayOfMonth)}"
+            db.obligations().byId(nextId)?.takeIf { it.paidTransactionId == null }?.let { db.obligations().archive(it.id) }
+        }
+    }
+
+    suspend fun rules(): List<RuleEntity> = db.rules().all()
+
+    suspend fun saveRule(rule: RuleEntity) = db.rules().upsert(rule)
+
+    suspend fun deleteRule(id: String) = db.rules().delete(id)
+
+    /** Category suggested by the user's rules for [merchant] (decided in Rust), or null. */
+    suspend fun suggestCategory(merchant: String): String? {
+        val rules = db.rules().all()
+        val id = engine.matchRule(rules.map { CategoryRule(it.id, it.merchantContains, it.category, it.enabled) }, merchant)
+        return rules.firstOrNull { it.id == id }?.category
+    }
+
+    /** One consistent snapshot for the screens. Bills paid or archived never reduce Safe-to-Spend twice. */
+    suspend fun dashboard(): Dashboard {
+        val accounts = db.accounts().all().map { it.toLedger() }
+        val bills = db.obligations().active().map {
+            Obligation(it.id, Money(it.amountMinor, it.currencyCode, it.currencyScale), it.dueDay, it.paidTransactionId != null)
+        }
+        return engine.dashboard(accounts, postedLedger(), bills, savingsReserve(), today(), safePeriod())
+    }
+
+    /** Period report for any range (Stats period selector). */
+    suspend fun report(period: Period): PeriodReport = engine.periodReport(postedLedger(), Money.idr(0), period)
+
+    companion object {
+        const val KEY_RESERVE = "savings_reserve_minor"
+        const val KEY_PERIOD = "safe_period"
+        const val KEY_SETUP_DONE = "setup_done"
+        const val KEY_DEFAULT_ACCOUNT = "default_account_id"
+
+        val DEFAULT_CATEGORIES = listOf(
+            "Food", "Groceries", "Transport", "Bills", "Shopping", "Health", "Entertainment", "Education", "Gift", "Other",
+        ).map { CategoryEntity("cat-${it.lowercase()}", it, null, null, null, "Expense", false) } +
+            listOf("Salary", "Freelance", "Other Income").map {
+                CategoryEntity("cat-${it.lowercase().replace(' ', '-')}", it, null, null, null, "Income", false)
+            }
     }
 }
 
@@ -128,7 +289,7 @@ private fun AccountEntity.toLedger() = LedgerAccount(
     archived = archived,
 )
 
-private fun TransactionEntity.toLedger() = LedgerTransaction(
+private fun TransactionEntity.toLedger(categoryNames: Map<String, String>, day: Long) = LedgerTransaction(
     id = id,
     idempotencyKey = idempotencyKey,
     kind = TxKind.valueOf(type),
@@ -136,6 +297,9 @@ private fun TransactionEntity.toLedger() = LedgerTransaction(
     accountId = accountId,
     destinationAccountId = destinationAccountId,
     status = TxStatus.valueOf(status),
+    date = day,
+    counterparty = counterparty,
+    category = categoryId?.let { categoryNames[it] },
 )
 
 private fun LedgerTransaction.toEntity(input: TransactionInput, now: Long) = TransactionEntity(
@@ -144,5 +308,5 @@ private fun LedgerTransaction.toEntity(input: TransactionInput, now: Long) = Tra
     accountId = accountId, destinationAccountId = destinationAccountId,
     categoryId = input.categoryId, merchant = input.merchant, description = input.description,
     transactionDate = input.occurredAt, status = status.name,
-    createdAt = now, updatedAt = now, deletedAt = null,
+    createdAt = now, updatedAt = now, deletedAt = null, counterparty = counterparty,
 )
