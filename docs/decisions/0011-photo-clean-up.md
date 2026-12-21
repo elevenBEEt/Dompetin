@@ -34,6 +34,17 @@ Wrong and not flagged: 0 → 1 with RapidOCR, 2 → 0 with Tesseract.
 | Learned chooser between the copies | 344 against 335 of 424 dev readings for the simple rule. **Next version** |
 | Screenshots (96 drawn ones, light, dark, coloured) | Amount and shop right on all, either way |
 
+### Test photos (never used for training or choices), scored once after freezing (5d02c5a), RapidOCR
+| | Original only | Both |
+|---|---|---|
+| Amount right, CORD phone photos | 85 of 95 | 88 of 95 |
+| Amount right, SROIE flat scans | 336 of 361 | 335 of 361 |
+| Amount wrong and not flagged | 5 | 2 |
+| Date right / wrong and not flagged (SROIE, 358) | 212 / 2 | 218 / 2 |
+| Shop right / wrong and not flagged (SROIE, 361) | 305 / 22 | 307 / 23 |
+
+A small gain, few enough photos that chance plays a part. The practice photos had promised a little more.
+
 The app's native code gives the same pixels as the measured Python version (12 photos, at most 1 of 255 apart).
 
 ## Known limits

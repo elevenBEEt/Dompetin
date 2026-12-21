@@ -1,6 +1,16 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.4.8 – 2026-12-21
+- Receipt photos are read twice: as they are, and with shadows removed and faded print lifted (OpenCV, on the phone).
+  If the two disagree on the amount or date, it says "Check this". The original photo is kept unchanged.
+- On photos it had never seen: right amounts 85 → 88 of 95 phone photos, 336 → 335 of 361 flat scans; wrong amounts
+  without a "Check this" 5 → 2 in total.
+- Large photos keep more detail before reading.
+- Known: the app is still too unsure about some Indonesian shop names, so some clear receipts have no quick accept button.
+- Receipt reader version 6. Tap "Try reading again" on receipts already in the Inbox.
+- Local debug build: installs over 0.4.7.
+
 ## 0.4.7 – 2026-12-21
 - The shop name is now picked by a small trained model too, and says "Check this" when it isn't sure. On receipts it
   never trained on: right shop 65% → 88%, wrong shop without a "Check this" 458 → 57 of 1,483.
