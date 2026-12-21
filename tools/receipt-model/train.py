@@ -1,11 +1,11 @@
-"""Trains the total scorer. Dev tool, never shipped (needs numpy + scikit-learn; the app only gets the exported trees).
+"""Trains one scorer (total or shop). Dev tool, never shipped (needs numpy + scikit-learn; the app only gets the exported trees).
 
-    python3 -I train.py <features.csv> <out.rs> [--test]
+    python3 -I train.py total|shop <features.csv> <out.rs>
 
 Protocol (ADR 0010):
   * fit on split=train only;
   * pick the model and the confidence thresholds on split=dev only;
-  * --test scores split=test once, after the choice is frozen, next to the hand-written rules on the same receipts.
+  * the test split is never read here; `run.sh --score` scores the app on it after the model is committed.
 A receipt counts as right when the highest-scoring candidate has the true total's value.
 """
 import collections, csv, math, sys
@@ -14,18 +14,17 @@ from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
-src, out_rs = sys.argv[1], sys.argv[2]
-SHOW_TEST = '--test' in sys.argv
+TARGET, src, out_rs = sys.argv[1:4]
 
 with open(src, newline='') as fh:
     reader = csv.reader(fh)
     header = next(reader)
-    rows = list(reader)
+    rows = [r for r in reader if r[1] != 'test']
 names = header[6:]
 ids = np.array([r[0] for r in rows])
 split = np.array([r[1] for r in rows])
 source = np.array([r[2] for r in rows])
-value = np.array([int(r[3]) for r in rows])
+value = np.array([r[3] for r in rows])
 y = np.array([int(r[5]) for r in rows])
 X = np.array([[float(v) for v in r[6:]] for r in rows], dtype=np.float32)
 rules_pick = X[:, names.index('rules_pick')] > 0.5
@@ -56,14 +55,29 @@ def accuracy(res):
     return sum(r[2] for r in res) / max(len(res), 1)
 
 
+def balanced(res):
+    """Mean accuracy of the families, so easy generated receipts can't decide which model wins."""
+    by = collections.defaultdict(list)
+    for r in res:
+        by[family(r[1])].append(r)
+    return sum(map(accuracy, by.values())) / len(by)
+
+
 tr = split == 'train'
-# Each receipt weighs the same, however many numbers it prints; each source weighs the same in total.
+# Each receipt weighs the same, however many numbers it prints. CORD and SROIE weigh 3 each, all generated layouts
+# together 2: real receipts lead.
+def family(src_):
+    return src_.split('-')[0] if src_.startswith(('cord', 'sroie')) else 'generated'
+
+
+sources_in = collections.Counter(family(s_) for s_ in set(source[tr]))
+FAMILY = {'cord': 3000.0, 'sroie': 3000.0, 'generated': 2000.0}
 w = np.zeros(len(y))
 receipts_per_source = collections.Counter(source[idx[0]] for idx in groups.values() if split[idx[0]] == 'train')
 for rid, idx in groups.items():
     if split[idx[0]] == 'train':
         for i in idx:
-            w[i] = 1000.0 / len(idx) / receipts_per_source[source[i]]
+            w[i] = FAMILY[family(source[i])] / sources_in[family(source[i])] / len(idx) / receipts_per_source[source[i]]
 
 candidates = []
 scaler = StandardScaler().fit(X[tr])
@@ -71,24 +85,32 @@ for c in (0.1, 1.0, 10.0):
     m = LogisticRegression(C=c, max_iter=5000).fit(scaler.transform(X[tr]), y[tr], sample_weight=w[tr])
     s = m.predict_proba(scaler.transform(X))[:, 1]
     candidates.append(('logreg C=%g' % c, None, s))
-for n, d in ((100, 3), (200, 3), (150, 4), (300, 4)):
-    m = GradientBoostingClassifier(n_estimators=n, max_depth=d, learning_rate=0.1, subsample=0.8,
-                                   random_state=0).fit(X[tr], y[tr], sample_weight=w[tr])
-    s = m.predict_proba(X)[:, 1]
-    candidates.append(('trees n=%d depth=%d' % (n, d), m, s))
 
-print('dev accuracy (receipts whose true total is the top candidate)')
+
+def fit(shape):
+    n, d, leaf = shape
+    return GradientBoostingClassifier(n_estimators=n, max_depth=d, learning_rate=0.1, subsample=0.8, max_features=0.5,
+                                      min_samples_leaf=leaf, random_state=0).fit(X[tr], y[tr], sample_weight=w[tr])
+
+
+shapes = [(150, 3, 5), (150, 4, 5), (300, 3, 5), (300, 4, 5), (300, 4, 20), (300, 5, 20)]
+from concurrent.futures import ThreadPoolExecutor
+with ThreadPoolExecutor(4) as ex:
+    for shape, m in zip(shapes, ex.map(fit, shapes)):
+        candidates.append(('trees n=%d depth=%d leaf=%d' % shape, m, m.predict_proba(X)[:, 1]))
+
+print('dev accuracy, mean of cord / sroie / generated, then per source')
 for name, m, s in candidates:
     dev = picks(s, 'dev')
     by = collections.defaultdict(list)
     for r in dev:
         by[r[1]].append(r)
-    print('  %-22s %.3f   ' % (name, accuracy(dev)) + '  '.join('%s %.3f' % (k, accuracy(v)) for k, v in sorted(by.items())))
+    print('  %-28s %.3f   ' % (name, balanced(dev)) + '  '.join('%s %.3f' % (k, accuracy(v)) for k, v in sorted(by.items())))
 # Only tree models are exported (pure lookups in Rust); the linear ones are a baseline. Rule fixed in advance:
 # the smallest tree model within 0.5 points of the best dev accuracy.
 trees = [c for c in candidates if c[1] is not None]
-best_acc = max(accuracy(picks(c[2], 'dev')) for c in trees)
-name, model, scores = min((c for c in trees if accuracy(picks(c[2], 'dev')) >= best_acc - 0.005),
+best_acc = max(balanced(picks(c[2], 'dev')) for c in trees)
+name, model, scores = min((c for c in trees if balanced(picks(c[2], 'dev')) >= best_acc - 0.005),
                           key=lambda c: sum(e.tree_.node_count for e in c[1].estimators_[:, 0]))
 print('chosen on dev:', name)
 
@@ -111,9 +133,12 @@ def rules_results(which):
 
 
 rules_dev = rules_results('dev')
-budget = sum(1 for _, ok, t in rules_dev if not ok and t in ('High', 'Medium'))
+rules_wrong = sum(1 for _, ok, t in rules_dev if not ok and t in ('High', 'Medium'))
+# A wrong amount must never slip through more often than with the rules. Shop rules call nearly everything sure, so
+# there the bar is absolute: right at least 95% of the time when not flagged.
+budget = rules_wrong
 print('rules on dev: right and not flagged %d, wrong and not flagged %d'
-      % (sum(1 for _, ok, t in rules_dev if ok and t in ('High', 'Medium')), budget))
+      % (sum(1 for _, ok, t in rules_dev if ok and t in ('High', 'Medium')), rules_wrong))
 
 
 def high_cut(res, k):
@@ -129,6 +154,13 @@ def high_cut(res, k):
 def medium_cut(res, k):
     ordered = sorted(res, key=lambda r: -r[k])
     best, wrong = float('inf'), 0
+    if TARGET == 'shop':
+        right = 0
+        for n, r in enumerate(ordered, 1):
+            right += r[2]
+            if right / n >= 0.95:
+                best = r[k]
+        return best
     for r in ordered:
         wrong += not r[2]
         if wrong > budget:
@@ -175,8 +207,6 @@ def report(which):
 
 
 report('dev')
-if SHOW_TEST:
-    report('test')
 
 importances = sorted(zip(model.feature_importances_, names), reverse=True)[:12]
 print('top features:', ', '.join('%s %.3f' % (n, v) for v, n in importances))
@@ -212,17 +242,18 @@ def f64(x):
 with open(out_rs, 'w') as o:
     o.write('// @generated by tools/receipt-model/train.py from public receipt sets; do not edit by hand.\n')
     o.write('// Model: %s, %d features, trained on the train split, thresholds from the dev split.\n' % (name, len(names)))
-    o.write('#![allow(clippy::unreadable_literal, clippy::excessive_precision)]\n\n')
+    o.write('#![allow(clippy::unreadable_literal, clippy::excessive_precision)]\n\nuse crate::scorer::Forest;\n\n')
     o.write('#[cfg(test)]\npub const FEATURE_NAMES: [&str; %d] = [%s];\n' % (len(names), ', '.join('"%s"' % n for n in names)))
-    o.write('pub const INIT: f64 = %s;\n' % f64(init))
-    o.write('/// Confidence measure: %s.\npub const MARGIN: bool = %s;\n' % (measure_name, 'true' if measure == 4 else 'false'))
-    o.write('pub const HIGH: f64 = %s;\npub const MEDIUM: f64 = %s;\n' % (f64(t_high), f64(t_med)))
-    o.write('pub static TREES: [u32; %d] = [%s];\n' % (len(starts), ', '.join(map(str, starts))))
-    o.write('pub static FEATURE: [u8; %d] = [%s];\n' % (len(feat), ', '.join(map(str, feat))))
-    o.write('pub static THRESHOLD: [f64; %d] = [%s];\n' % (len(thr), ', '.join(map(f64, thr))))
-    o.write('pub static LEFT: [i16; %d] = [%s];\n' % (len(left), ', '.join(map(str, left))))
-    o.write('pub static RIGHT: [i16; %d] = [%s];\n' % (len(right), ', '.join(map(str, right))))
-    o.write('\n#[cfg(test)]\npub const PARITY: [([f32; %d], f64); %d] = [\n' % (len(names), len(fix)))
+    arr = lambda label, kind, vals: o.write('static %s: [%s; %d] = [%s];\n' % (label, kind, len(vals), ', '.join(vals)))
+    arr('TREES', 'u32', list(map(str, starts)))
+    arr('FEATURE', 'u8', list(map(str, feat)))
+    arr('THRESHOLD', 'f64', list(map(f64, thr)))
+    arr('LEFT', 'i16', list(map(str, left)))
+    arr('RIGHT', 'i16', list(map(str, right)))
+    o.write('/// Confidence measure: %s.\npub static MODEL: Forest = Forest { init: %s, margin: %s, high: %s, medium: %s, '
+            'trees: &TREES, feature: &FEATURE, threshold: &THRESHOLD, left: &LEFT, right: &RIGHT };\n'
+            % (measure_name, f64(init), 'true' if measure == 4 else 'false', f64(t_high), f64(t_med)))
+    o.write('\n#[cfg(test)]\npub static PARITY: [([f32; %d], f64); %d] = [\n' % (len(names), len(fix)))
     for i, p in zip(fix, fix_p):
         o.write('    ([%s], %s),\n' % (', '.join(f64(v) for v in X[i]), f64(p)))
     o.write('];\n')

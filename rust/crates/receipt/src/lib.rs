@@ -10,11 +10,15 @@ mod date;
 mod features;
 mod label;
 mod scorer;
+mod shop;
+mod shop_model;
 mod total_model;
 
 pub use amount::parse_amount;
 pub use date::{DateMatch, find_dates};
 pub use features::{Candidate, FEATURE_NAMES, FEATURES, total_candidates};
+
+pub use shop::{SHOP_FEATURE_NAMES, SHOP_FEATURES, ShopCandidate, shop_candidates};
 
 use label::{Label, classify};
 
@@ -93,6 +97,7 @@ pub struct Extraction {
 pub fn parse_receipt(lines: &[OcrLine]) -> Extraction {
     let mut out = parse_receipt_rules(lines);
     apply_total_model(&mut out);
+    apply_shop_model(&mut out);
     out
 }
 
@@ -111,7 +116,8 @@ fn apply_total_model(out: &mut Extraction) {
     {
         return;
     }
-    let Some((pick, mut tier)) = scorer::best_total(&candidates) else {
+    let Some((pick, mut tier)) = total_model::MODEL.best(&candidates, |c| &c.features, |c| c.value)
+    else {
         return;
     };
     if out.total.is_none() && tier == Tier::Low {
@@ -121,7 +127,7 @@ fn apply_total_model(out: &mut Extraction) {
         .warnings
         .iter()
         .any(|w| matches!(w, Warning::TotalsDisagree | Warning::CashChangeMismatch));
-    tier = guarded(tier, contradicted, pick.value);
+    tier = guarded(tier, contradicted || pick.repaired, pick.value);
     out.warnings.retain(|w| match w {
         Warning::NoTotal => false,
         Warning::NoTotalLabel => tier == Tier::Low,
@@ -134,7 +140,30 @@ fn apply_total_model(out: &mut Extraction) {
     });
 }
 
-/// The model's confidence, unless the receipt contradicts itself or the amount is under Rp 1.000 (almost always a
+/// Lets the model choose the shop among the top rows. A name printed after "Penerima" or "Merchant" stands: nothing
+/// is stronger evidence than the receipt saying so.
+fn apply_shop_model(out: &mut Extraction) {
+    if labelled_merchant(out).is_some() {
+        return;
+    }
+    let candidates = shop_candidates(out);
+    let Some((pick, tier)) =
+        shop_model::MODEL.best(&candidates, |c| &c.features, |c| c.value.clone())
+    else {
+        return;
+    };
+    if out.merchant.is_none() && tier == Tier::Low {
+        return;
+    }
+    out.warnings.retain(|w| *w != Warning::NoMerchant);
+    out.merchant = Some(Field {
+        value: pick.value.clone(),
+        row: pick.row,
+        tier,
+    });
+}
+
+/// The model's confidence, unless the receipt contradicts itself, digits had to be repaired, or the amount is under Rp 1.000 (almost always a
 /// cut-off amount): those always ask.
 fn guarded(tier: Tier, contradicted: bool, value: i64) -> Tier {
     if contradicted || value < 1_000 {
@@ -268,6 +297,7 @@ fn find_total(out: &mut Extraction) {
     let mut plain: Vec<(i64, usize)> = Vec::new();
     let mut tender: Option<i64> = None;
     let mut discount: Option<i64> = None;
+    let mut extras: Vec<i64> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         let Some(label) = classify(&row.text) else {
             continue;
@@ -275,6 +305,11 @@ fn find_total(out: &mut Extraction) {
         let Some((amount, at)) = row_amount(rows, i) else {
             continue;
         };
+        if matches!(label, Label::Tax | Label::Discount)
+            || (label == Label::Ignore && is_fee(&row.text))
+        {
+            extras.push(amount);
+        }
         match label {
             Label::TotalStrong if amount > 0 => strong.push((amount, at)),
             Label::Total if amount > 0 => plain.push((amount, at)),
@@ -302,7 +337,13 @@ fn find_total(out: &mut Extraction) {
     };
     let total = if let Some(&(last, row)) = group.last() {
         let mut tier = base;
-        if group.iter().any(|(a, _)| *a != last) {
+        // "Nominal 25.000, Biaya Admin 2.500, Total 27.500": the printed fee explains the difference.
+        let all_extras = extras.iter().try_fold(0i64, |s, e| s.checked_add(*e));
+        let explained = |a: i64| {
+            let diff = last.checked_sub(a).and_then(i64::checked_abs);
+            diff.is_some() && (diff == all_extras || extras.iter().any(|e| Some(*e) == diff))
+        };
+        if group.iter().any(|(a, _)| *a != last && !explained(*a)) {
             out.warnings.push(Warning::TotalsDisagree);
             tier = Tier::Low;
         }
@@ -380,6 +421,17 @@ fn find_total(out: &mut Extraction) {
     out.total = total;
 }
 
+fn is_fee(text: &str) -> bool {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphabetic())
+        .any(|w| {
+            matches!(
+                w,
+                "biaya" | "admin" | "fee" | "layanan" | "ongkir" | "ongkos"
+            )
+        })
+}
+
 /// No total line (bank, QRIS and e-wallet receipts): an amount printed with "Rp"/"IDR" wins; long bare digit runs
 /// (account, card and reference numbers) are never amounts.
 fn last_resort(out: &mut Extraction) -> Option<Field<i64>> {
@@ -436,28 +488,122 @@ fn long_digit_run(text: &str) -> bool {
     false
 }
 
-fn find_date(out: &mut Extraction) {
-    let mut ambiguous: Option<String> = None;
-    for (i, row) in out.rows.iter().enumerate() {
-        for m in date::find_dates(&row.text) {
-            match m {
-                DateMatch::Exact { day, named } => {
-                    out.date = Some(Field {
-                        value: day,
-                        row: i,
-                        tier: if named { Tier::High } else { Tier::Medium },
-                    });
-                    return;
-                }
-                DateMatch::Ambiguous(text) => {
-                    ambiguous.get_or_insert(text);
-                }
+/// Words and marks only an Indonesian receipt prints; Indonesia writes dates day first.
+const INDONESIAN: &[&str] = &[
+    "rp",
+    "idr",
+    "tunai",
+    "kembali",
+    "kembalian",
+    "jumlah",
+    "tgl",
+    "tanggal",
+    "waktu",
+    "wib",
+    "wita",
+    "wit",
+    "npwp",
+    "ppn",
+    "kasir",
+    "belanja",
+    "bayar",
+    "pembayaran",
+    "transaksi",
+    "berhasil",
+    "penerima",
+    "rekening",
+    "biaya",
+    "diskon",
+    "harga",
+    "struk",
+    "terima",
+    "kec",
+    "kel",
+    "jl",
+    "jln",
+    "telp",
+];
+
+/// At least two different Indonesian words ("Rp" and "Tunai"): one alone could be a misread or a neighbour's language.
+fn looks_indonesian(rows: &[Row]) -> bool {
+    let mut seen: Vec<&str> = Vec::new();
+    for row in rows {
+        let lower = row.text.to_lowercase();
+        for w in lower.split(|c: char| !c.is_alphabetic()) {
+            if let Some(k) = INDONESIAN.iter().find(|k| **k == w)
+                && !seen.contains(k)
+            {
+                seen.push(k);
             }
         }
     }
-    out.warnings.push(match ambiguous {
-        Some(text) => Warning::AmbiguousDate(text),
-        None => Warning::NoDate,
+    seen.len() >= 2
+}
+
+/// Dates that aren't the day of purchase: expiry, promo and return periods, due dates, print forms.
+const OTHER_DATE: &[&str] = &[
+    "exp",
+    "expired",
+    "expiry",
+    "kadaluarsa",
+    "berlaku",
+    "valid",
+    "until",
+    "sampai",
+    "tempo",
+    "due",
+    "promo",
+    "periode",
+    "lahir",
+    "birth",
+    "member",
+    "since",
+];
+
+fn find_date(out: &mut Extraction) {
+    let day_first = looks_indonesian(&out.rows);
+    let mut found: Vec<(usize, DateMatch, bool)> = Vec::new();
+    for (i, row) in out.rows.iter().enumerate() {
+        let lower = row.text.to_lowercase();
+        let other = lower
+            .split(|c: char| !c.is_alphabetic())
+            .any(|w| OTHER_DATE.contains(&w));
+        found.extend(
+            date::find_dates(&row.text)
+                .into_iter()
+                .map(|m| (i, m, other)),
+        );
+    }
+    // Purchase dates first; an expiry-style date only if it is all there is, and then it asks.
+    found.sort_by_key(|(i, _, other)| (*other, *i));
+    let exact_days: Vec<i64> = found
+        .iter()
+        .filter_map(|(_, m, _)| match m {
+            DateMatch::Exact { day, .. } => Some(*day),
+            DateMatch::Ambiguous(_) => None,
+        })
+        .collect();
+    let Some((row, first, other)) = found.into_iter().next() else {
+        out.warnings.push(Warning::NoDate);
+        return;
+    };
+    let (value, tier) = match first {
+        DateMatch::Exact { day, named: true } => (day, Tier::High),
+        DateMatch::Exact { day, .. } => (day, Tier::Medium),
+        DateMatch::Ambiguous(text) => {
+            // Settled by the receipt itself: Indonesian text, or the same day written unambiguously elsewhere.
+            let settled = date::day_first(&text).filter(|d| day_first || exact_days.contains(d));
+            let Some(day) = settled else {
+                out.warnings.push(Warning::AmbiguousDate(text));
+                return;
+            };
+            (day, Tier::Medium)
+        }
+    };
+    out.date = Some(Field {
+        value,
+        row,
+        tier: if other { Tier::Low } else { tier },
     });
 }
 
@@ -578,6 +724,33 @@ fn labelled_merchant(out: &Extraction) -> Option<(usize, String)> {
     })
 }
 
+fn header_words(lower: &str) -> Vec<&str> {
+    lower
+        .split(|c: char| c.is_whitespace() || c == ':' || c == ',')
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// Addresses, phone numbers, greetings and the like.
+fn is_not_merchant(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let words = header_words(&lower);
+    NOT_MERCHANT.iter().any(|k| {
+        if k.len() <= 3 && !k.contains('.') {
+            words.contains(k)
+        } else {
+            lower.contains(k)
+        }
+    })
+}
+
+/// "BCA", "Transaksi Berhasil": a bank or e-wallet's own header.
+fn is_app_header(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let words = header_words(&lower);
+    words.len() <= 3 && words.iter().any(|w| APP_HEADERS.contains(w))
+}
+
 fn find_merchant(out: &mut Extraction) {
     if let Some((row, value)) = labelled_merchant(out) {
         out.merchant = Some(Field {
@@ -589,21 +762,9 @@ fn find_merchant(out: &mut Extraction) {
     }
     let found = out.rows.iter().enumerate().take(6).find_map(|(i, row)| {
         let text = row.text.trim();
-        let lower = text.to_lowercase();
         let letters = text.chars().filter(|c| c.is_alphabetic()).count();
         let digits = text.chars().filter(|c| c.is_ascii_digit()).count();
-        let words: Vec<&str> = lower
-            .split(|c: char| c.is_whitespace() || c == ':' || c == ',')
-            .collect();
-        let bad = NOT_MERCHANT.iter().any(|k| {
-            if k.len() <= 3 && !k.contains('.') {
-                words.contains(k)
-            } else {
-                lower.contains(k)
-            }
-        });
-        let header = words.iter().any(|w| APP_HEADERS.contains(w))
-            && words.iter().filter(|w| !w.is_empty()).count() <= 3;
+        let (bad, header) = (is_not_merchant(text), is_app_header(text));
         let ok = letters >= 3
             && !header
             && digits.saturating_mul(2) < letters

@@ -306,11 +306,58 @@ LAYOUTS = {
     'test': [brimo, dana, grab],
 }
 
+
+
+def hard(lines):
+    """The mistakes phone OCR really makes on such screenshots, all at once and often."""
+    out = [list(l) for l in lines]
+    is_price = lambda t: 'Rp' in t or 'IDR' in t
+    # Two lines above each other come back as one ("Rp 6.900 21 Des 2026").
+    for i in range(len(out) - 1):
+        a, d = out[i], out[i + 1]
+        centred = abs((a[1] + a[3]) - (d[1] + d[3])) < 60
+        if is_price(a[0]) and centred and not is_price(d[0]) and rng.random() < 0.5:
+            out[i] = [a[0] + ' ' + d[0], min(a[1], d[1]), a[2], max(a[3], d[3]), d[4]]
+            del out[i + 1]
+            break
+    for l in out:
+        if not is_price(l[0]):
+            continue
+        r = rng.random()
+        if r < 0.2:
+            l[0] = l[0].replace('Rp', rng.choice(['Rn', 'Ro', 'Ap', 'RP', 'Bp']), 1)
+        elif r < 0.35 and '.' in l[0]:
+            l[0] = l[0].replace('.', rng.choice(['. ', ', ', ' ']), 1)
+        elif r < 0.45:
+            at = [k for k, c in enumerate(l[0]) if c in '0158']
+            if at:
+                k = rng.choice(at)
+                l[0] = l[0][:k] + {'0': 'O', '1': 'l', '5': 'S', '8': 'B'}[l[0][k]] + l[0][k + 1:]
+        elif r < 0.55:
+            l[0] = l[0].replace('Rp ', 'Rp').replace('Rp', '')
+    if rng.random() < 0.3:
+        k = rng.randrange(len(out))
+        if not is_price(out[k][0]):
+            del out[k]
+    if rng.random() < 0.25:
+        slope = rng.uniform(-0.03, 0.03)
+        for l in out:
+            dy = int((l[1] + l[3]) / 2 * slope)
+            l[2] += dy
+            l[4] += dy
+    return out
+
+
 with open(OUT, 'w') as out:
-    for split, fns in LAYOUTS.items():
-        for fn in fns:
-            for i in range(PER):
-                page, total, day, shop = fn()
-                out.write('### synth-%s-%04d\t%s\tsynth-%s\t%d\t%d\t%s\n' % (fn.__name__, i, split, fn.__name__, total, day, shop))
-                for t, l, tp, r, b in noisy(page.lines):
-                    out.write('%s\t%d\t%d\t%d\t%d\n' % (t, l, tp, r, b))
+    for style in ('synth', 'hard'):
+        for split, fns in LAYOUTS.items():
+            for fn in fns:
+                for i in range(PER):
+                    page, total, day, shop = fn()
+                    lines = noisy(page.lines) if style == 'synth' else hard(page.lines)
+                    # Gojek / Grab receipts don't print a shop to find.
+                    name = '-' if fn in (gojek, grab) else shop
+                    out.write('### %s-%s-%04d\t%s\t%s-%s\t%d\t%d\t%s\n'
+                              % (style, fn.__name__, i, split, style, fn.__name__, total, day, name))
+                    for t, l, tp, r, b in lines:
+                        out.write('%s\t%d\t%d\t%d\t%d\n' % (t, l, tp, r, b))

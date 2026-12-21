@@ -156,4 +156,13 @@ with open(os.path.join(W, 'receipts.tsv'), 'w') as out:
             results = list(ex.map(lambda j: tesseract_lines(j[0], j[1]), jobs))
         for (png, cache, h), lines in zip(jobs, results):
             write(out, h[0] + '-tess', h[1], h[2], h[3], h[4], h[5], lines)
-print('jobs', len(jobs), file=sys.stderr)
+    # RapidOCR readings, if ocr_rapid.py has been run: the closest thing to a phone's text reader.
+    n = 0
+    for png, _, h in jobs:
+        f = os.path.join(W, 'rapid', h[0] + '.tsv')
+        if os.path.exists(f):
+            lines = [l.rstrip('\n').split('\t') for l in open(f)]
+            lines = [(l[0], *map(int, l[1:])) for l in lines if len(l) == 5]
+            write(out, h[0] + '-rapid', h[1], h[2].replace('tess', 'rapid'), h[3], h[4], h[5], lines)
+            n += 1
+print('photos', len(jobs), 'read by RapidOCR', n, file=sys.stderr)

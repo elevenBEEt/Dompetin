@@ -419,3 +419,137 @@ fn model_never_hides_a_contradiction() {
         assert!(r.warnings.contains(&warning), "{text}");
     }
 }
+
+/// OCR drops the space between a label, a date and a time.
+#[test]
+fn dates_glued_to_labels_and_times() {
+    let exact = |d: i64, named: bool| vec![DateMatch::Exact { day: d, named }];
+    let d = day(2026, 12, 21);
+    for text in [
+        "Tgl:21/12/2026",
+        "Tgl21/12/2026 19:42",
+        "21/12/202619:42",
+        "21/12/2619:42:10",
+        "21 / 12 / 2026",
+        "21.12.26",
+    ] {
+        assert_eq!(find_dates(text), exact(d, false), "{text}");
+    }
+    for text in [
+        "21Des2026",
+        "21 Des, 2026 19:42",
+        "21-Des-2026",
+        "2026-12-2119:42",
+    ] {
+        assert_eq!(find_dates(text), exact(d, true), "{text}");
+    }
+    // Document, phone and tax numbers, prices, impossible days and years.
+    for text in [
+        "INV 12-03-18-0045",
+        "1-12-03-18",
+        "0812/12/2026",
+        "01.234.567.8-901.000",
+        "23-11-88",
+        "12.500",
+        "32/12/2026",
+        "21/12/2026/7",
+    ] {
+        assert!(find_dates(text).is_empty(), "{text}");
+    }
+}
+
+/// 09/03 is 9 March on an Indonesian receipt; without such evidence it stays blank and asks (PRD §20.4).
+#[test]
+fn unclear_dates_need_evidence_from_the_receipt() {
+    let date = |text: &str| {
+        let r = parse_receipt(&lines(text));
+        (r.date.map(|d| (d.value, d.tier)), r.warnings)
+    };
+    let ambiguous = Warning::AmbiguousDate("09/03/2026".into());
+
+    let (d, w) = date("TOKO CONTOH\n09/03/2026\nTOTAL || Rp 25.000\nTunai || Rp 50.000");
+    assert_eq!(d, Some((day(2026, 3, 9), Tier::Medium)));
+    assert!(!w.contains(&ambiguous));
+
+    // The same day written out elsewhere settles it too, in either order.
+    let (d, _) = date("SHOP\n09/03/2026\nTOTAL || 25.00\nPrinted 3 Sep 2026");
+    assert_eq!(d, None, "3 September isn't 9 March");
+    let (d, _) = date("SHOP\n09/03/2026\nTOTAL || 25.00\nPrinted 9 Mar 2026");
+    assert_eq!(d.map(|d| d.0), Some(day(2026, 3, 9)));
+
+    for text in [
+        "SHOP\n09/03/2026\nTOTAL || 25.00",
+        "SHOP\n09/03/2026\nTOTAL || Rp 25.000",
+        "SHOP\n09/03/2026\nTerima kasih",
+    ] {
+        let (d, w) = date(text);
+        assert_eq!(d, None, "{text}");
+        assert!(w.contains(&ambiguous), "{text}");
+    }
+}
+
+#[test]
+fn expiry_and_promo_dates_are_not_the_purchase_date() {
+    let r = parse_receipt(&lines(
+        "TOKO CONTOH\nPromo berlaku s/d 31/12/2026\n21/11/2026 19:42\nTOTAL || 25.000",
+    ));
+    assert_eq!(r.date.map(|d| d.value), Some(day(2026, 11, 21)));
+    let only = parse_receipt(&lines("TOKO CONTOH\nEXP 31/12/2026\nTOTAL || 25.000"));
+    assert_eq!(only.date.map(|d| d.tier), Some(Tier::Low));
+}
+
+/// Nominal + admin fee = total isn't two totals that disagree; an unexplained difference still is.
+#[test]
+fn a_printed_fee_explains_two_totals() {
+    let transfer = |fee: &str| {
+        parse_receipt(&lines(&format!(
+            "Transfer Berhasil\nPenerima || SITI RAHAYU\nNominal Transfer || Rp 250.000\nBiaya Admin || Rp {fee}\nTotal Transaksi || Rp 252.500\nNomor Referensi || 12345678901234"
+        )))
+    };
+    let r = transfer("2.500");
+    assert_eq!(r.total.as_ref().map(|t| t.value), Some(252_500));
+    assert!(r.total.is_some_and(|t| t.tier >= Tier::Medium));
+    assert!(!r.warnings.contains(&Warning::TotalsDisagree));
+    let r = transfer("1.000");
+    assert_eq!(r.total.map(|t| t.tier), Some(Tier::Low));
+    assert!(r.warnings.contains(&Warning::TotalsDisagree));
+}
+
+/// "Rn6.900" and "2S7.500" are still amounts; when digits had to be put back, it always asks.
+#[test]
+fn misread_rupiah_marks_and_digits() {
+    let read = |amount: &str| {
+        parse_receipt(&lines(&format!(
+            "Transaksi Berhasil\nPenerima || TOKO SERBA ADA\nTotal Bayar || {amount}\nMetode || Saldo\nNo. Referensi || 123456789012"
+        )))
+        .total
+        .map(|t| (t.value, t.tier))
+    };
+    for text in ["Rp 6.900", "Rn6.900", "Ap 6.900"] {
+        assert_eq!(read(text).map(|t| t.0), Some(6_900), "{text}");
+    }
+    assert_eq!(read("Rp 2S7.500"), Some((257_500, Tier::Low)));
+    assert_eq!(read("Rp 1O.000"), Some((10_000, Tier::Low)));
+}
+
+/// The name people know, not the company behind it and not the address.
+#[test]
+fn shop_is_the_brand_on_top() {
+    for (text, name) in [
+        (
+            "INDOTOKO\nPT INDOTOKO PRISMA TAMA\nJL. MELATI RAYA NO. 5, JAKARTA\nNPWP 01.234.567.8-901.000\n21.12.26 19:42\nTEH BOTOL || 5.000\nTOTAL || 5.000",
+            "Indotoko",
+        ),
+        (
+            "Warung Bu Sri\nJl. Kenanga No. 12 Bandung\nTelp 022-1234567\nNasi Ayam || 20.000\nTotal || 20.000\nTunai || 20.000",
+            "Warung Bu Sri",
+        ),
+        (
+            "SELAMAT DATANG\nKOPI NUSANTARA\nJL. SUDIRMAN KAV 5\nEs Kopi || 18.000\nTOTAL || 18.000",
+            "Kopi Nusantara",
+        ),
+    ] {
+        let r = parse_receipt(&lines(text));
+        assert_eq!(r.merchant.map(|m| m.value).as_deref(), Some(name));
+    }
+}

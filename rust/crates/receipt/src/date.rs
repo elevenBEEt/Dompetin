@@ -75,84 +75,172 @@ fn exact(y: i64, m: u32, d: u32, named: bool) -> Option<DateMatch> {
         .map(|day| DateMatch::Exact { day, named })
 }
 
-fn numeric(token: &str) -> Option<DateMatch> {
-    let sep = token.chars().find(|c| matches!(c, '/' | '-' | '.'))?;
-    let parts: Vec<&str> = token.split(sep).collect();
-    if parts.len() != 3
-        || parts
-            .iter()
-            .any(|p| p.is_empty() || !p.chars().all(|c| c.is_ascii_digit()))
-    {
-        return None;
-    }
-    let (a, b, c) = (*parts.first()?, *parts.get(1)?, *parts.get(2)?);
-    if a.len() == 4 {
-        // yyyy-mm-dd: unambiguous.
-        let y = year(a)?;
-        return exact(y, b.parse().ok()?, c.parse().ok()?, true);
-    }
-    if a.len() > 2 || b.len() > 2 {
-        return None;
-    }
-    let y = year(c)?;
-    let (x, z): (u32, u32) = (a.parse().ok()?, b.parse().ok()?);
-    let as_dm = exact(y, z, x, false);
-    let as_md = exact(y, x, z, false);
+/// Two-digit years on receipts are 2012–2039; anything else ("12-03-88") is some other number.
+fn year_digits(text: &str) -> Option<i64> {
+    let y = year(text)?;
+    (text.len() == 4 || (2012..=2039).contains(&y)).then_some(y)
+}
+
+fn day_month(text: &str, y: i64, a: u32, b: u32) -> Option<DateMatch> {
+    let as_dm = exact(y, b, a, false);
+    let as_md = exact(y, a, b, false);
     match (as_dm, as_md) {
-        (Some(dm), Some(_)) if x == z => Some(dm),
-        (Some(_), Some(_)) => Some(DateMatch::Ambiguous(token.to_string())),
+        (Some(dm), Some(_)) if a == b => Some(dm),
+        (Some(_), Some(_)) => Some(DateMatch::Ambiguous(text.to_string())),
         (Some(dm), None) => Some(dm),
-        (None, Some(md)) => Some(md),
-        (None, None) => None,
+        (None, md) => md,
+    }
+}
+
+/// The day an [`DateMatch::Ambiguous`] text means when the receipt itself shows it is written day first.
+pub fn day_first(text: &str) -> Option<i64> {
+    let mut parts = text.split(['/', '-', '.']).map(str::trim);
+    let (d, m, y) = (parts.next()?, parts.next()?, parts.next()?);
+    days_from_civil(year(y)?, m.parse().ok()?, d.parse().ok()?).ok()
+}
+
+/// Reads characters left to right; OCR glues dates to their label and time ("Tgl:09/03/201821:26"), so words can't be
+/// relied on.
+struct Scan<'a> {
+    chars: &'a [char],
+}
+
+impl Scan<'_> {
+    fn at(&self, i: usize) -> Option<char> {
+        self.chars.get(i).copied()
+    }
+
+    /// Up to one space.
+    fn skip_space(&self, i: usize) -> usize {
+        if self.at(i) == Some(' ') {
+            i.saturating_add(1)
+        } else {
+            i
+        }
+    }
+
+    fn run(&self, i: usize, ok: fn(char) -> bool) -> (String, usize) {
+        let text: String = self.chars.iter().skip(i).take_while(|c| ok(**c)).collect();
+        let end = i.saturating_add(text.chars().count());
+        (text, end)
+    }
+
+    fn digits(&self, i: usize) -> (String, usize) {
+        self.run(i, |c| c.is_ascii_digit())
+    }
+
+    /// The year at `i`, without the hour a missing space glued to it: "201821:26" → 2018, "1814:37" → 18.
+    fn year_at(&self, i: usize) -> Option<(i64, usize)> {
+        let (run, end) = self.digits(i);
+        let time_follows = self.at(end) == Some(':')
+            && self
+                .at(end.saturating_add(1))
+                .is_some_and(|c| c.is_ascii_digit());
+        let len = match (time_follows, run.len()) {
+            (true, 5 | 6) => 4,
+            (true, 3 | 4) => 2,
+            (false, n @ (2 | 4)) => n,
+            _ => return None,
+        };
+        let y = year_digits(run.get(..len)?)?;
+        let stop = i.saturating_add(len);
+        // "12-03-18-0045" is a document number.
+        let continues = !time_follows
+            && matches!(self.at(stop), Some('/' | '-' | '.'))
+            && self
+                .at(stop.saturating_add(1))
+                .is_some_and(|c| c.is_ascii_digit());
+        (!continues).then_some((y, stop))
+    }
+
+    /// A date starting exactly at `i` and where it ends.
+    fn date_at(&self, i: usize) -> Option<(DateMatch, usize)> {
+        let before = i.checked_sub(1).and_then(|b| self.at(b));
+        let before2 = i.checked_sub(2).and_then(|b| self.at(b));
+        if before.is_some_and(|c| c.is_ascii_digit())
+            || (matches!(before, Some('/' | '-' | '.'))
+                && before2.is_some_and(|c| c.is_ascii_digit()))
+        {
+            return None;
+        }
+        let (first, end) = self.digits(i);
+        // "21 Des 2026", "21-Des-26", "21Des2026", "21 Des, 2026"
+        if (1..=2).contains(&first.len()) {
+            let gap = |c: char| matches!(c, ' ' | '-' | '/' | '.' | ',' | '\'');
+            let (_, word_at) = self.run(end, gap);
+            let (word, word_end) = self.run(word_at, char::is_alphabetic);
+            if let Some(m) = month(&word) {
+                let (_, year_at) = self.run(word_end, gap);
+                let (y, stop) = self.year_at(year_at)?;
+                return Some((exact(y, m, first.parse().ok()?, true)?, stop));
+            }
+        }
+        // "21/12/2026", "21 / 12 / 26", "2026-12-21"
+        let sep_at = self.skip_space(end);
+        let sep = self.at(sep_at).filter(|c| matches!(c, '/' | '-' | '.'))?;
+        let spaced = sep_at != end;
+        let (second, end) = self.digits(self.skip_space(sep_at.saturating_add(1)));
+        let sep_at = if spaced { self.skip_space(end) } else { end };
+        if !(1..=2).contains(&second.len()) || self.at(sep_at) != Some(sep) {
+            return None;
+        }
+        let third_at = if spaced {
+            self.skip_space(sep_at.saturating_add(1))
+        } else {
+            sep_at.saturating_add(1)
+        };
+        if first.len() == 4 {
+            let (run, end) = self.digits(third_at);
+            // The hour may be glued on: "2026-12-2119:42".
+            let len = if self.at(end) == Some(':') && run.len() > 2 {
+                2
+            } else {
+                run.len()
+            };
+            if !(1..=2).contains(&len) {
+                return None;
+            }
+            let d = exact(
+                year(&first)?,
+                second.parse().ok()?,
+                run.get(..len)?.parse().ok()?,
+                true,
+            )?;
+            return Some((d, third_at.saturating_add(len)));
+        }
+        if first.len() > 2 {
+            return None;
+        }
+        let (y, stop) = self.year_at(third_at)?;
+        let text: String = self
+            .chars
+            .get(i..stop)?
+            .iter()
+            .filter(|c| **c != ' ')
+            .collect();
+        let d = day_month(&text, y, first.parse().ok()?, second.parse().ok()?)?;
+        Some((d, stop))
     }
 }
 
 /// All dates on a row, in reading order.
 pub fn find_dates(text: &str) -> Vec<DateMatch> {
-    let tokens: Vec<&str> = text
-        .split(|c: char| c.is_whitespace() || c == ',')
-        .map(|t| t.trim_matches(|c: char| !c.is_alphanumeric()))
-        .filter(|t| !t.is_empty())
-        .collect();
+    let chars: Vec<char> = text.chars().collect();
+    let scan = Scan { chars: &chars };
     let mut out = Vec::new();
     let mut i = 0usize;
-    while i < tokens.len() {
-        let t = tokens.get(i).copied().unwrap_or_default();
-        // "12-Jan-2024", "12/Jan/24"
-        if let Some(found) = dashed_named(t) {
-            out.push(found);
-            i = i.saturating_add(1);
-            continue;
-        }
-        if let Some(found) = numeric(t) {
-            out.push(found);
-            i = i.saturating_add(1);
-            continue;
-        }
-        // "12 Januari 2024", "12 Jan 24"
-        if let Some(found) = spaced_named(&tokens, i) {
-            out.push(found);
-            i = i.saturating_add(3);
-            continue;
-        }
-        i = i.saturating_add(1);
+    while i < chars.len() {
+        let found = scan
+            .at(i)
+            .filter(char::is_ascii_digit)
+            .and_then(|_| scan.date_at(i));
+        i = match found {
+            Some((d, end)) => {
+                out.push(d);
+                end.max(i.saturating_add(1))
+            }
+            None => i.saturating_add(1),
+        };
     }
     out
-}
-
-fn dashed_named(t: &str) -> Option<DateMatch> {
-    let parts: Vec<&str> = t.split(['-', '/', '.']).collect();
-    if parts.len() != 3 {
-        return None;
-    }
-    let d = parts.first()?.parse::<u32>().ok()?;
-    let m = month(parts.get(1)?)?;
-    exact(year(parts.get(2)?)?, m, d, true)
-}
-
-fn spaced_named(tokens: &[&str], i: usize) -> Option<DateMatch> {
-    let d = tokens.get(i)?.parse::<u32>().ok()?;
-    let m = month(tokens.get(i.checked_add(1)?)?)?;
-    let y = year(tokens.get(i.checked_add(2)?)?)?;
-    exact(y, m, d, true)
 }
