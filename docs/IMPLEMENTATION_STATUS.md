@@ -21,7 +21,7 @@ Decisions in force: ADR 0001 (name), 0002 (planning decisions), 0003 (M1 toolcha
 - **Nothing has run on a device/emulator** (no `/dev/kvm`): the app shell launching, Room persistence on-device (instrumented test only compiled), JNA/UniFFI loading on-device, and **R8 release minification with JNA/UniFFI keep rules** (release APK builds, runtime behaviour unknown – needs a device run).
 - The regression test for the scale bug was written together with the fix; I did not run it against the unfixed code.
 - Context7 was used for UniFFI/Room 3/AGP 9 API facts; versions were read from Maven/crates.io. No third-party Claude plugins/skills were installed (the plugin catalog entries are community/privileged; Anthropic's `rust-analyzer-lsp` and `kotlin-lsp` exist if you want them).
-- Migration tests: harness dependencies present, but a real test needs schema v2 (M3a).
+- Migration v1→v2 is tested on the JVM only (Robolectric, real SQLite); no on-device MigrationTestHelper test yet.
 - Debug `app-debug.apk` size is not a size metric (debug, all ABIs).
 
 ### Known issues / limits
@@ -74,4 +74,11 @@ Settings screen, Inbox empty state, contrast fixes (see UI_SPEC "Contrast fixes"
 Settings screen (Appearance, Privacy statement, Version) and the Inbox empty state were designed in mockup style by me.
 
 ### Next
-M3a – financial engine (Rust `finance`, schema v2, migrations). Waiting for M2 approval.
+### M3a – financial engine: implemented, awaiting approval
+Rust `finance` ledger (balances, eligible total, net spending, post plan, idempotency, validation), UniFFI bridge,
+Room schema v2 (accounts, categories, transactions; auto-migration 1→2), `LedgerRepository`. Rules: ADR 0006 (pending approval).
+Tests run: `cargo test --workspace` (finance 10 unit + 17 integration incl. 5 property tests; ffi 5), clippy `-D warnings`,
+bridge JVM 8, database JVM 12 (real SQLite via Robolectric + real Rust via JNA, incl. overflow rollback and v1→v2 migration),
+`scripts/check.sh` ALL CHECKS PASSED. Host benchmark: recompute of 10k transactions ≈0.45 ms release (not a phone measurement; FFI marshalling cost unmeasured).
+Not done / unverified: on-device runs, UI wiring (M5), IOU/splits/Safe-to-Spend/quick-add/rules (M3b).
+Next: M3b, after approval.

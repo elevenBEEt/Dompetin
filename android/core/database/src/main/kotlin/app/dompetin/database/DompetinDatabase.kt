@@ -2,6 +2,7 @@ package app.dompetin.database
 
 import android.content.Context
 import androidx.room3.Dao
+import androidx.room3.AutoMigration
 import androidx.room3.Database
 import androidx.room3.Entity
 import androidx.room3.PrimaryKey
@@ -28,12 +29,22 @@ interface SettingsDao {
 }
 
 /**
- * Schema v1 is intentionally minimal (milestone 1 foundation). The ledger, accounts, receipts
- * and IOU tables from PRD §19 arrive in milestone 3a as explicit, migration-tested versions.
+ * Schema v2 (M3a) adds the ledger: accounts, categories, transactions. Schema v1 (settings only) upgrades
+ * through a Room auto-migration that only creates tables, so existing settings are untouched. The migration is
+ * covered by `MigrationFromV1Test` (JVM); an on-device test is not written yet. Schemas are exported to
+ * `schemas/` and committed: never edit a released schema JSON.
  */
-@Database(entities = [SettingEntity::class], version = 1, exportSchema = true)
+@Database(
+    entities = [SettingEntity::class, AccountEntity::class, CategoryEntity::class, TransactionEntity::class],
+    version = 2,
+    exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class DompetinDatabase : RoomDatabase() {
     abstract fun settings(): SettingsDao
+    abstract fun accounts(): AccountDao
+    abstract fun categories(): CategoryDao
+    abstract fun transactions(): TransactionDao
 
     companion object {
         const val FILE_NAME = "dompetin.db"

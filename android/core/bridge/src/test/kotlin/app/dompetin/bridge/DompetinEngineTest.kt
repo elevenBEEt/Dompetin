@@ -54,3 +54,57 @@ class DompetinEngineTest {
         }
     }
 }
+
+/** Ledger calls through the real Rust engine (host build via JNA): no mocks. */
+class LedgerBridgeTest {
+    private val engine = NativeDompetinEngine()
+    private val idr0 = Money.idr(0)
+
+    private fun acct(id: String, opening: Long, eligible: Boolean = true, archived: Boolean = false) =
+        LedgerAccount(id, AccountKind.EWallet, Money.idr(opening), eligible, archived)
+
+    private fun tx(id: String, kind: TxKind, amount: Long, from: String, to: String? = null, status: TxStatus = TxStatus.Posted) =
+        LedgerTransaction(id, "key-$id", kind, Money.idr(amount), from, to, status)
+
+    @Test
+    fun balancesIgnoreDraftsAndVoidedAndFollowTransfers() = kotlinx.coroutines.test.runTest {
+        val accounts = listOf(acct("cash", 1_000), acct("wallet", 0), acct("savings", 500, eligible = false))
+        val txs = listOf(
+            tx("1", TxKind.Expense, 100, "cash"),
+            tx("2", TxKind.Transfer, 300, "cash", "wallet"),
+            tx("3", TxKind.Expense, 999, "cash", status = TxStatus.Pending),
+            tx("4", TxKind.Expense, 999, "cash", status = TxStatus.Voided),
+            tx("5", TxKind.Refund, 40, "cash"),
+        )
+        val b = engine.balances(accounts, txs).associate { it.accountId to it.balance.minor }
+        assertEquals(mapOf("cash" to 640L, "wallet" to 300L, "savings" to 500L), b)
+        assertEquals(Money.idr(940), engine.eligibleTotal(accounts, txs, idr0))
+        assertEquals(Money.idr(60), engine.netSpending(txs, idr0))
+    }
+
+    @Test
+    fun postPlanIsIdempotentAndRejectsKeyReuse() = kotlinx.coroutines.test.runTest {
+        val accounts = listOf(acct("cash", 0))
+        val t = tx("1", TxKind.Expense, 5, "cash")
+        assertEquals(PostPlan.Insert, engine.planPost(accounts, null, t))
+        assertEquals(PostPlan.AlreadyPosted, engine.planPost(accounts, t, t))
+        try {
+            engine.planPost(accounts, t, t.copy(amount = Money.idr(6)))
+            fail("expected IdempotencyConflict")
+        } catch (e: EngineException) {
+            assertTrue(e is EngineException.IdempotencyConflict)
+        }
+    }
+
+    @Test
+    fun validationErrorsAreTyped() = kotlinx.coroutines.test.runTest {
+        val accounts = listOf(acct("cash", 0), acct("old", 0, archived = true))
+        suspend fun reason(t: LedgerTransaction): EngineException? =
+            try { engine.validate(accounts, t); null } catch (e: EngineException) { e }
+        assertTrue(reason(tx("a", TxKind.Expense, 0, "cash")) is EngineException.InvalidAmount)
+        assertTrue(reason(tx("b", TxKind.Expense, 5, "ghost")) is EngineException.UnknownAccount)
+        assertTrue(reason(tx("c", TxKind.Transfer, 5, "cash", "cash")) is EngineException.TransferSameAccount)
+        assertTrue(reason(tx("d", TxKind.Expense, 5, "old")) is EngineException.ArchivedAccount)
+        assertTrue(reason(tx("e", TxKind.Expense, 5, "cash")) == null)
+    }
+}

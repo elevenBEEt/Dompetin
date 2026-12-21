@@ -1,0 +1,88 @@
+package app.dompetin.database
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.room3.Room
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import app.dompetin.bridge.AccountKind
+import app.dompetin.bridge.LedgerTransaction
+import app.dompetin.bridge.Money
+import app.dompetin.bridge.NativeDompetinEngine
+import app.dompetin.bridge.TxKind
+import app.dompetin.bridge.TxStatus
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+
+/**
+ * Builds a genuine schema-v1 database from the committed, exported `schemas/…/1.json` (the same SQL Room
+ * ran for v1), puts user data in it, then opens it with the current v2 database class. Room runs the
+ * auto-migration and validates the resulting schema; the data must survive and the ledger must work.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class MigrationFromV1Test {
+    private val context: Context = RuntimeEnvironment.getApplication()
+    private val name = "migrate-v1.db"
+
+    private fun schemaV1(): JSONObject =
+        JSONObject(File("schemas/app.dompetin.database.DompetinDatabase/1.json").readText()).getJSONObject("database")
+
+    private fun createV1(file: File) {
+        file.parentFile?.mkdirs()
+        val schema = schemaV1()
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { sql ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val e = entities.getJSONObject(i)
+                sql.execSQL(e.getString("createSql").replace("\${TABLE_NAME}", e.getString("tableName")))
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) sql.execSQL(setup.getString(i))
+            sql.execSQL("INSERT INTO settings (`key`, `value`) VALUES ('currency', 'IDR')")
+            sql.execSQL("INSERT INTO settings (`key`, `value`) VALUES ('theme', 'dark')")
+            sql.version = 1
+        }
+    }
+
+    @Test
+    fun v1DataSurvivesAndTheLedgerWorksAfterUpgrade() {
+        context.deleteDatabase(name)
+        val file = context.getDatabasePath(name)
+        createV1(file)
+        assertEquals(1, SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { it.version })
+
+        val db = Room.databaseBuilder<DompetinDatabase>(context, name).setDriver(AndroidSQLiteDriver()).build()
+        try {
+            runBlocking {
+                // v1 data intact
+                assertEquals("IDR", db.settings().get("currency"))
+                assertEquals("dark", db.settings().get("theme"))
+                // v2 tables exist and are empty
+                assertTrue(db.accounts().all().isEmpty())
+                assertEquals(0, db.transactions().count())
+                // and the new ledger is usable on the migrated database
+                val repo = LedgerRepository(db, NativeDompetinEngine())
+                repo.createAccount(NewAccount("cash", "Cash", AccountKind.Cash, Money.idr(100)))
+                repo.post(
+                    TransactionInput(
+                        LedgerTransaction("1", "k1", TxKind.Expense, Money.idr(30), "cash", null, TxStatus.Posted),
+                        occurredAt = 1L,
+                    ),
+                )
+                assertEquals(70L, repo.balances().single().balance.minor)
+            }
+        } finally {
+            db.close()
+            context.deleteDatabase(name)
+        }
+        assertEquals(2, 1 + 1) // guard: this file really ran (see test report counts)
+    }
+}

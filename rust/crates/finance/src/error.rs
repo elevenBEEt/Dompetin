@@ -10,4 +10,40 @@ pub enum FinanceError {
     /// The result does not fit in the supported range.
     #[error("amount overflow")]
     Overflow,
+    /// Division by zero in a ratio.
+    #[error("division by zero")]
+    DivisionByZero,
+    /// Amount must be > 0 (or non-zero for a balance adjustment).
+    #[error("invalid amount")]
+    InvalidAmount,
+    /// An id or idempotency key was empty.
+    #[error("empty identifier")]
+    EmptyIdentifier,
+    /// A transaction refers to an account that does not exist.
+    #[error("unknown account")]
+    UnknownAccount,
+    /// Two accounts share an id.
+    #[error("duplicate account")]
+    DuplicateAccount,
+    /// New postings may not touch an archived account.
+    #[error("account is archived")]
+    ArchivedAccount,
+    /// A transfer has no destination account.
+    #[error("transfer needs a destination")]
+    TransferNeedsDestination,
+    /// Transfer source and destination are the same account.
+    #[error("transfer source and destination must differ")]
+    TransferSameAccount,
+    /// A non-transfer transaction carries a destination account.
+    #[error("destination only allowed on transfers")]
+    UnexpectedDestination,
+    /// Two different transactions share an id.
+    #[error("duplicate transaction id")]
+    DuplicateTransaction,
+    /// The idempotency key was already used by a transaction with different content.
+    #[error("idempotency key reused with different content")]
+    IdempotencyConflict,
+    /// No transaction with that id.
+    #[error("unknown transaction")]
+    UnknownTransaction,
 }

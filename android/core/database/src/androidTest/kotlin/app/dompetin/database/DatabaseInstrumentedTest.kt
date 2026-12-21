@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 
 /**
  * Instrumented (needs a device/emulator): persistence across a close/reopen cycle.
- * Migration tests (MigrationTestHelper + exported schemas) are added with schema v2 in M3a.
+ * The v1→v2 migration is covered on the JVM by MigrationFromV1Test; an on-device MigrationTestHelper test is not written yet.
  */
 @RunWith(AndroidJUnit4::class)
 class DatabaseInstrumentedTest {

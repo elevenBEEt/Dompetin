@@ -79,6 +79,39 @@ impl Money {
         Ok(Money { minor, ..self })
     }
 
+    pub fn is_zero(&self) -> bool {
+        self.minor == 0
+    }
+
+    pub fn is_positive(&self) -> bool {
+        self.minor > 0
+    }
+
+    /// `self * num / den`, the engine's **only** rounding rule: round half away from zero,
+    /// exact `i128` intermediate, checked `i64` result (PRD §37.3, ADR 0006).
+    pub fn mul_div_round(self, num: i64, den: i64) -> Result<Money, FinanceError> {
+        if den == 0 {
+            return Err(FinanceError::DivisionByZero);
+        }
+        let n = i128::from(self.minor)
+            .checked_mul(i128::from(num))
+            .ok_or(FinanceError::Overflow)?;
+        let d = i128::from(den);
+        let q = n.checked_div(d).ok_or(FinanceError::Overflow)?;
+        let r = n.checked_rem(d).ok_or(FinanceError::Overflow)?;
+        let twice = r.checked_abs().and_then(|a| a.checked_mul(2));
+        let half_or_more = twice.ok_or(FinanceError::Overflow)?
+            >= d.checked_abs().ok_or(FinanceError::Overflow)?;
+        let q = if half_or_more {
+            let away = if (n < 0) == (d < 0) { 1 } else { -1 };
+            q.checked_add(away).ok_or(FinanceError::Overflow)?
+        } else {
+            q
+        };
+        let minor = i64::try_from(q).map_err(|_| FinanceError::Overflow)?;
+        Ok(Money { minor, ..self })
+    }
+
     fn same_currency(&self, other: Money) -> Result<(), FinanceError> {
         if self.currency == other.currency {
             Ok(())
@@ -151,7 +184,28 @@ mod tests {
         assert_eq!(Currency::IDR.code(), "IDR");
     }
 
+    #[test]
+    fn rounds_half_away_from_zero_exactly() {
+        let r = |m: i64, n: i64, d: i64| idr(m).mul_div_round(n, d).map(|x| x.minor());
+        assert_eq!(r(1, 1, 2), Ok(1)); // 0.5 -> 1
+        assert_eq!(r(-1, 1, 2), Ok(-1)); // -0.5 -> -1
+        assert_eq!(r(1, -1, 2), Ok(-1));
+        assert_eq!(r(10, 1, 3), Ok(3)); // 3.33 -> 3
+        assert_eq!(r(20, 1, 3), Ok(7)); // 6.67 -> 7
+        assert_eq!(r(100, 15, 100), Ok(15));
+        assert_eq!(r(5, 1, 0), Err(FinanceError::DivisionByZero));
+        assert_eq!(r(i64::MAX, 2, 1), Err(FinanceError::Overflow));
+        // i64::MAX * i64::MAX fits in i128 and divides back exactly.
+        assert_eq!(r(i64::MAX, i64::MAX, i64::MAX), Ok(i64::MAX));
+    }
+
     proptest! {
+        #[test]
+        fn ratio_one_is_identity(a in any::<i64>(), d in 1i64..1_000_000) {
+            prop_assert_eq!(idr(a).mul_div_round(d, d), Ok(idr(a)));
+        }
+
+
         #[test]
         fn add_is_commutative(a in any::<i64>(), b in any::<i64>()) {
             prop_assert_eq!(idr(a).checked_add(idr(b)), idr(b).checked_add(idr(a)));
