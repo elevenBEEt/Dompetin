@@ -86,14 +86,14 @@ fun ChoiceRow(label: String, choices: List<ChoiceUi>, selected: String?, onSelec
 }
 
 @Composable
-private fun SheetHeader(title: String, subtitle: String? = null) {
+internal fun SheetHeader(title: String, subtitle: String? = null) {
     val c = DompetinTheme.colors
     Txt(title, DompetinType.sheetTitle, c.label)
     if (subtitle != null) Txt(subtitle, DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 2.dp))
 }
 
 @Composable
-private fun ErrorLine(error: String?) {
+internal fun ErrorLine(error: String?) {
     if (error != null) Txt(error, DompetinType.body, DompetinTheme.colors.errorText)
 }
 

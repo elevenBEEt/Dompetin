@@ -44,6 +44,19 @@ import app.dompetin.ui.StatsMode
 import app.dompetin.ui.StatsSegmentUi
 import app.dompetin.ui.StatsUi
 import app.dompetin.ui.TxDetailUi
+import app.dompetin.bridge.Confidence
+import app.dompetin.bridge.ReceiptWarning
+import app.dompetin.database.ReceiptEntity
+import app.dompetin.database.ReceiptRepository
+import app.dompetin.database.ReceiptStatus
+import app.dompetin.ui.ReceiptActions
+import app.dompetin.ui.ReceiptCardUi
+import app.dompetin.ui.ReceiptDraft
+import app.dompetin.ui.ReceiptFieldUi
+import app.dompetin.ui.ReceiptReviewUi
+import app.dompetin.ui.ReceiptState
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -76,7 +89,11 @@ class AppController(
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val backups: BackupStore? = null,
     private val place: BackupPlace? = null,
-) : LedgerActions {
+    private val receipts: ReceiptRepository? = null,
+    private val receiptFiles: ReceiptFiles? = null,
+    private val ocr: ReceiptOcr? = null,
+    private val background: CoroutineDispatcher = Dispatchers.Default,
+) : LedgerActions, ReceiptActions {
     private val _state = MutableStateFlow<AppUi?>(null)
     val state: StateFlow<AppUi?> = _state
     /** Serialises every read-modify-refresh; actions start undispatched so they queue in call order. */
@@ -88,8 +105,13 @@ class AppController(
     fun start() = scope.launch(start = CoroutineStart.UNDISPATCHED) {
         mutex.withLock {
             runCatching { repo.seedCategories() }
+            receipts?.let { r ->
+                runCatching { r.resetInterrupted() }
+                runCatching { receiptFiles?.keepOnly(r.fileNames()) }
+            }
             refresh()
         }
+        processReceipts()
     }
 
     fun refreshAsync() = scope.launch(start = CoroutineStart.UNDISPATCHED) { mutex.withLock { refresh() } }
@@ -264,7 +286,8 @@ class AppController(
             defaultAccountId = defaultAccount,
         )
 
-        _state.value = AppUi(home, emptyList(), owed, stats(d), emptyList(), settings, form, details)
+        val cards = receipts?.let { receiptCards(it, catNames, defaultAccount) }
+        _state.value = AppUi(home, emptyList(), owed, stats(d), emptyList(), settings, form, details, receipts = cards)
     }
 
     private fun row(t: TransactionEntity, cats: Map<String, String>, accounts: Map<String, String>): ActivityRowUi {
@@ -624,6 +647,7 @@ class AppController(
                 val e = try {
                     val bytes = read(source)
                     store().restore(bytes, passwordFor(password))
+                    receipts?.let { r -> runCatching { receiptFiles?.keepOnly(r.fileNames()) } }
                     place?.lastFingerprint = null
                     null
                 } catch (t: Throwable) {
@@ -661,6 +685,208 @@ class AppController(
         is java.io.IOException, is SecurityException -> "Couldn't read or write that file. Nothing was changed."
         is UserError -> t.message ?: "Couldn't do that."
         else -> "The backup couldn't be restored. Your data wasn't changed."
+    }
+
+    // ---------- receipts (PRD §7.2, §20) ----------
+
+    private fun receiptRepo() = receipts ?: throw UserError("Receipts aren't available here.")
+    private val dayFormat = DateTimeFormatter.ofPattern("dd/MM/uuuu", Locale.ENGLISH)
+    private val dayParse = DateTimeFormatter.ofPattern("d/M/uuuu", Locale.ENGLISH).withResolverStyle(java.time.format.ResolverStyle.STRICT)
+
+    private suspend fun receiptCards(r: ReceiptRepository, catNames: Map<String, String>, defaultAccount: String?): List<ReceiptCardUi> =
+        r.open().map { row ->
+            val state = stateOf(row)
+            val conf = ReceiptRepository.decodeConfidence(row.confidence)
+            val warnings = ReceiptRepository.decodeWarnings(row.warnings)
+            val name = row.merchant?.let { m -> runCatching { r.alias(m)?.name }.getOrNull() ?: m }
+            val category = if (state == ReceiptState.Review) r.suggestCategory(name, row.merchant, row.categoryHint)?.let { catNames[it] } else null
+            val dup = state == ReceiptState.Review && r.duplicates(row.id, row.extractedAmountMinor, row.currencyCode, row.extractedDate).any
+            val needsCheck = row.extractedAmountMinor == null || conf["total"] == Confidence.Low || row.extractedDate == null ||
+                conf["date"] == Confidence.Low || warnings.any { it !is ReceiptWarning.NoMerchant } || dup
+            ReceiptCardUi(
+                id = row.id,
+                title = name ?: if (state == ReceiptState.Waiting || state == ReceiptState.Reading) "New receipt" else "Receipt",
+                amount = row.extractedAmountMinor?.let { fmt(Money(it, row.currencyCode, row.currencyScale)) },
+                meta = when (state) {
+                    ReceiptState.Waiting, ReceiptState.Reading -> "Reading the text on this phone…"
+                    ReceiptState.Failed -> "Couldn't read it. Retry or type it in."
+                    ReceiptState.Review -> listOfNotNull(row.extractedDate?.let { dayText(it) } ?: "No date", category).joinToString(" · ")
+                },
+                state = state,
+                badge = when {
+                    state == ReceiptState.Failed -> BadgeUi("Failed", Tone.Error)
+                    state != ReceiptState.Review -> BadgeUi("Reading", Tone.Neutral)
+                    dup -> BadgeUi("Duplicate?", Tone.Error)
+                    needsCheck -> BadgeUi("Check", Tone.Review)
+                    else -> BadgeUi("Ready", Tone.Safe)
+                },
+                imagePath = receiptFiles?.path(row.localFileReference),
+                quickAccept = state == ReceiptState.Review && !needsCheck && name != null && conf["merchant"] != Confidence.Low && defaultAccount != null,
+            )
+        }
+
+    private fun stateOf(r: ReceiptEntity) = when (r.processingStatus) {
+        ReceiptStatus.Imported.name -> ReceiptState.Waiting
+        ReceiptStatus.Processing.name -> ReceiptState.Reading
+        ReceiptStatus.Failed.name -> ReceiptState.Failed
+        else -> ReceiptState.Review
+    }
+
+    private fun warningText(w: ReceiptWarning): String? = when (w) {
+        ReceiptWarning.NoTotal -> "No total found. Enter the amount from the receipt."
+        ReceiptWarning.NoTotalLabel -> "There's no “Total” line, so the amount is a best guess. Check it."
+        ReceiptWarning.TotalsDisagree -> "The receipt shows more than one total. Check the amount."
+        ReceiptWarning.CashChangeMismatch -> "Cash minus change doesn't match the total. Check the amount."
+        is ReceiptWarning.AmbiguousDate -> "The date “${w.text}” can be read two ways. Enter the right one."
+        ReceiptWarning.NoDate -> "No date found. It's saved as today unless you change it."
+        ReceiptWarning.NoMerchant -> null // the empty field already says so
+    }
+
+    private suspend fun review(id: String): ReceiptReviewUi? {
+        val r = receipts ?: return null
+        val row = r.get(id) ?: return null
+        val state = stateOf(row)
+        val conf = ReceiptRepository.decodeConfidence(row.confidence)
+        val name = row.merchant?.let { m -> r.alias(m)?.name ?: m }
+        val accounts = repo.accounts().filter { !it.archived }
+        val defaultAccount = repo.setting(LedgerRepository.KEY_DEFAULT_ACCOUNT)?.takeIf { a -> accounts.any { it.id == a } }
+            ?: accounts.firstOrNull { it.includeInSafeToSpend }?.id ?: accounts.firstOrNull()?.id
+        val cats = repo.categories().filter { it.transactionType == "Expense" }
+        val suggested = r.suggestCategory(name, row.merchant, row.categoryHint)
+        val ordered = cats.sortedBy { if (it.id == suggested) 0 else 1 }.map { ChoiceUi(it.id, it.name) }
+        val dups = r.duplicates(id, row.extractedAmountMinor, row.currencyCode, row.extractedDate)
+        val duplicate = when {
+            dups.sameImage.isNotEmpty() -> "You've added this photo before. Saving it again would record the spending twice."
+            dups.similarEntries.isNotEmpty() -> dups.similarEntries.first().let { t ->
+                "There's already an entry for ${fmt(Money(t.amountMinor, t.currencyCode, t.currencyScale))} on ${localDate(t.transactionDate).format(monthDay)}" +
+                    (t.merchant?.let { " ($it)" } ?: "") + ". Check it isn't the same purchase."
+            }
+            else -> null
+        }
+        return ReceiptReviewUi(
+            id = id,
+            imagePath = receiptFiles?.path(row.localFileReference),
+            state = state,
+            merchant = ReceiptFieldUi(name.orEmpty(), name == null || conf["merchant"] == Confidence.Low),
+            amount = ReceiptFieldUi(row.extractedAmountMinor?.toString().orEmpty(), row.extractedAmountMinor == null || conf["total"] == Confidence.Low),
+            date = ReceiptFieldUi(row.extractedDate?.let { LocalDate.ofEpochDay(it).format(dayFormat) }.orEmpty(), row.extractedDate == null || conf["date"] == Confidence.Low),
+            categoryId = suggested,
+            categories = ordered,
+            accounts = accounts.map { ChoiceUi(it.id, it.name) },
+            accountId = defaultAccount,
+            warnings = ReceiptRepository.decodeWarnings(row.warnings).mapNotNull(::warningText),
+            duplicate = duplicate,
+            ocrRows = row.extractedText.orEmpty().lines().filter { it.isNotBlank() },
+            failure = if (state == ReceiptState.Failed) when (row.failureReason) {
+                "no-text" -> "No text was found in this photo. Retake it in good light, or type the details in."
+                "missing" -> "This photo isn't on this phone (backups don't include photos yet). Type the details in."
+                else -> "This photo couldn't be read. Retry, or type the details in."
+            } else null,
+        )
+    }
+
+    override fun importReceipt(read: suspend () -> ByteArray, done: (String?) -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val err = try {
+                val r = receiptRepo()
+                val files = receiptFiles ?: throw UserError("Receipts aren't available here.")
+                val bytes = withContext(Dispatchers.IO) { read() }
+                val id = UUID.randomUUID().toString()
+                val stored = files.store(id, bytes)
+                mutex.withLock { r.add(id, stored.fileName, stored.fingerprint); runCatching { refresh() } }
+                null
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                when (t) {
+                    is ImageRejected -> t.message
+                    is UserError -> t.message
+                    is java.io.IOException, is SecurityException -> "That file couldn't be opened."
+                    else -> "Couldn't add that receipt."
+                }
+            }
+            done(err)
+            if (err == null) processReceipts()
+        }
+    }
+
+    private var worker: Job? = null
+    @Volatile private var again = false
+
+    /** Reads waiting receipts one at a time, off the main thread and outside the state lock (OCR can take seconds). */
+    fun processReceipts() {
+        val r = receipts ?: return
+        val reader = ocr ?: return
+        val files = receiptFiles ?: return
+        again = true
+        if (worker?.isActive == true) return
+        worker = scope.launch(background) {
+            while (again) {
+                again = false
+                val waiting = runCatching { r.open().filter { it.processingStatus == ReceiptStatus.Imported.name } }.getOrDefault(emptyList())
+                for (row in waiting.sortedBy { it.createdAt }) {
+                    if (!r.start(row.id)) continue
+                    refreshAsync()
+                    try {
+                        val path = files.path(row.localFileReference) ?: throw OcrFailed("missing")
+                        val extraction = engine.parseReceipt(reader.read(path))
+                        r.saveExtraction(row.id, extraction.rows.joinToString("\n"), extraction)
+                    } catch (t: Throwable) {
+                        if (t is kotlinx.coroutines.CancellationException) { runCatching { r.resetInterrupted() }; throw t }
+                        r.fail(row.id, (t as? OcrFailed)?.reason ?: "error")
+                    }
+                    refreshAsync()
+                }
+            }
+        }
+    }
+
+    override fun openReceipt(id: String, done: (ReceiptReviewUi?) -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { done(mutex.withLock { runCatching { review(id) }.getOrNull() }) }
+    }
+
+    private fun day(text: String): Long? {
+        val t = text.trim().replace('-', '/').replace('.', '/')
+        if (t.isEmpty()) return null
+        val d = runCatching { LocalDate.parse(t, dayParse) }.getOrNull() ?: throw UserError("Enter the date as day/month/year, like 21/12/2026.")
+        if (d.toEpochDay() > repo.today()) throw UserError("That date is in the future.")
+        return d.toEpochDay()
+    }
+
+    private suspend fun postReceipt(id: String, draft: ReceiptDraft) {
+        val r = receiptRepo()
+        val money = amount(draft.amountText)
+        val account = draft.accountId ?: throw UserError("Choose an account.")
+        val row = r.get(id) ?: throw UserError("That receipt is no longer in the Inbox.")
+        val txId = UUID.randomUUID().toString()
+        val input = TransactionInput(
+            LedgerTransaction(txId, ReceiptRepository.keyFor(id, txId), TxKind.Expense, money, account, null, TxStatus.Posted),
+            occurredAt = r.occurredAt(day(draft.dateText)),
+            categoryId = draft.categoryId?.takeIf { c -> repo.categories().any { it.id == c && it.transactionType == "Expense" } },
+            merchant = draft.merchant.trim().ifEmpty { null },
+        )
+        try { r.accept(id, input, row.merchant) } catch (e: IllegalStateException) { throw UserError("That receipt was discarded.") }
+        repo.putSetting(LedgerRepository.KEY_DEFAULT_ACCOUNT, account)
+    }
+
+    override fun acceptReceipt(id: String, draft: ReceiptDraft, done: (String?) -> Unit) = run(done) { postReceipt(id, draft) }
+
+    override fun quickAcceptReceipt(id: String, done: (String?) -> Unit) = run(done) {
+        val v = review(id) ?: throw UserError("That receipt is no longer in the Inbox.")
+        if (v.amount.check || v.date.check || v.duplicate != null) throw UserError("Open the receipt to check it first.")
+        postReceipt(id, ReceiptDraft(v.merchant.text, v.amount.text, v.date.text, v.categoryId, v.accountId))
+    }
+
+    override fun undoAcceptReceipt(id: String) = run({}) { receiptRepo().unaccept(id) }
+
+    override fun discardReceipt(id: String, done: (String?) -> Unit) = run(done) {
+        val r = receiptRepo()
+        val row = r.get(id)
+        if (!r.discard(id)) throw UserError("That receipt can't be discarded.")
+        row?.let { receiptFiles?.delete(it.localFileReference) }
+    }
+
+    override fun retryReceipt(id: String) {
+        run({ processReceipts() }) { receiptRepo().requeue(id) }
     }
 
     private fun message(t: Throwable): String = when (t) {

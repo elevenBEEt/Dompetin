@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.elevenbeet.dompetin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.3.1"
+        versionCode = 9
+        versionName = "0.4.0"
     }
     // Shared test-build key so updates install over the previous build (Android rejects a different signer).
     // The keystore is never in git: CI/local export these variables. Without them the normal debug key is used.
@@ -59,6 +59,7 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.mlkit.text.recognition)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

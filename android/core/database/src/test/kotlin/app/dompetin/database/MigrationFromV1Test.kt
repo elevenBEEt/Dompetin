@@ -116,4 +116,29 @@ class MigrationFromV1Test {
             context.deleteDatabase(name)
         }
     }
+
+    @Test
+    fun v3LedgerSurvivesTheUpgradeToV4() {
+        context.deleteDatabase(name)
+        val file = context.getDatabasePath(name)
+        create(file, 3) { sql ->
+            sql.execSQL("INSERT INTO accounts (id, name, type, currency_code, currency_scale, opening_balance_minor, include_in_safe_to_spend, archived, created_at, updated_at) VALUES ('cash','Cash','Cash','IDR',0,100,1,0,1,1)")
+            sql.execSQL("INSERT INTO transactions (id, idempotency_key, type, amount_minor, currency_code, currency_scale, account_id, destination_account_id, category_id, merchant, description, transaction_date, status, created_at, updated_at, deleted_at, counterparty) VALUES ('t1','k1','MoneyLent',30,'IDR',0,'cash',NULL,NULL,NULL,NULL,1,'Posted',1,1,NULL,'Sam')")
+        }
+        val db = Room.databaseBuilder<DompetinDatabase>(context, name).setDriver(AndroidSQLiteDriver()).build()
+        try {
+            runBlocking {
+                val repo = LedgerRepository(db, NativeDompetinEngine())
+                assertEquals(70L, repo.balances().single().balance.minor)
+                assertEquals("Sam", db.transactions().byId("t1")?.counterparty)
+                val receipts = ReceiptRepository(db, repo)
+                assertTrue(receipts.open().isEmpty())
+                receipts.add("r1", "r1.jpg", "abc")
+                assertEquals(1, receipts.open().size)
+            }
+        } finally {
+            db.close()
+            context.deleteDatabase(name)
+        }
+    }
 }

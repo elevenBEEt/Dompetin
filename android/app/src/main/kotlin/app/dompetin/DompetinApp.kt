@@ -5,6 +5,9 @@ import app.dompetin.bridge.DompetinEngine
 import app.dompetin.bridge.NativeDompetinEngine
 import app.dompetin.data.AndroidBackupPlace
 import app.dompetin.data.AppController
+import app.dompetin.data.AndroidReceiptFiles
+import app.dompetin.data.MlKitReceiptOcr
+import app.dompetin.database.ReceiptRepository
 import app.dompetin.database.BackupStore
 import app.dompetin.database.DompetinDatabase
 import app.dompetin.database.LedgerRepository
@@ -20,6 +23,10 @@ class DompetinApp : Application() {
     /** Safety copies made before a restore stay in app-private storage (never exported, excluded from Android backup). */
     val backups: BackupStore by lazy { BackupStore(database, repository, File(filesDir, "backups")) }
 
+    /** Receipt drafts: photos in app-private storage, text read on this phone (ML Kit, ADR 0009). */
+    val receipts: ReceiptRepository by lazy { ReceiptRepository(database, repository) }
+
     /** Lives as long as the process, so screen state survives rotation; the ledger itself is in Room. */
-    val controller: AppController by lazy { AppController(repository, engine, MainScope(), backups = backups, place = AndroidBackupPlace(this)).also { it.start() } }
+    val controller: AppController by lazy { AppController(repository, engine, MainScope(), backups = backups, place = AndroidBackupPlace(this),
+            receipts = receipts, receiptFiles = AndroidReceiptFiles(this), ocr = MlKitReceiptOcr()).also { it.start() } }
 }

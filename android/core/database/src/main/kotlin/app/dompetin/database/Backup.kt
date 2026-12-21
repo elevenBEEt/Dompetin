@@ -31,6 +31,9 @@ data class BackupSnapshot(
     val transactions: List<TransactionEntity>,
     val obligations: List<ObligationEntity>,
     val rules: List<RuleEntity>,
+    /** v4. Receipt rows only: the images themselves are not in the backup yet (the app says so). */
+    val receipts: List<ReceiptEntity> = emptyList(),
+    val aliases: List<MerchantAliasEntity> = emptyList(),
 )
 
 /** Why a file can't be restored, in terms the UI turns into one plain sentence. */
@@ -168,6 +171,23 @@ internal object BackupJson {
             JSONObject().put("id", it.id).put("merchant_contains", it.merchantContains).put("category", it.category)
                 .put("enabled", it.enabled).put("created_at", it.createdAt)
         })
+        put("receipts", arr(s.receipts) {
+            JSONObject().put("id", it.id).put("local_file_reference", it.localFileReference)
+                .put("image_fingerprint", it.imageFingerprint).put("merchant", it.merchant ?: JSONObject.NULL)
+                .put("extracted_text", it.extractedText ?: JSONObject.NULL)
+                .put("extracted_amount_minor", it.extractedAmountMinor ?: JSONObject.NULL)
+                .put("currency_code", it.currencyCode).put("currency_scale", it.currencyScale)
+                .put("extracted_date", it.extractedDate ?: JSONObject.NULL).put("confidence", it.confidence ?: JSONObject.NULL)
+                .put("warnings", it.warnings ?: JSONObject.NULL).put("category_hint", it.categoryHint ?: JSONObject.NULL)
+                .put("parser_version", it.parserVersion ?: JSONObject.NULL).put("processing_status", it.processingStatus)
+                .put("failure_reason", it.failureReason ?: JSONObject.NULL)
+                .put("linked_transaction_id", it.linkedTransactionId ?: JSONObject.NULL)
+                .put("created_at", it.createdAt).put("updated_at", it.updatedAt)
+        })
+        put("merchant_aliases", arr(s.aliases) {
+            JSONObject().put("id", it.id).put("raw_key", it.rawKey).put("name", it.name)
+                .put("category_id", it.categoryId ?: JSONObject.NULL).put("created_at", it.createdAt).put("updated_at", it.updatedAt)
+        })
     }.toString()
 
     fun read(text: String): BackupSnapshot = try {
@@ -215,12 +235,29 @@ internal object BackupJson {
             rules = list(o, "rules") {
                 RuleEntity(it.getString("id"), it.getString("merchant_contains"), it.getString("category"), it.getBoolean("enabled"), it.getLong("created_at"))
             },
+            receipts = list(o, "receipts") {
+                ReceiptEntity(
+                    id = it.getString("id"), localFileReference = it.getString("local_file_reference"),
+                    imageFingerprint = it.getString("image_fingerprint"), merchant = it.str("merchant"),
+                    extractedText = it.str("extracted_text"), extractedAmountMinor = it.long("extracted_amount_minor"),
+                    currencyCode = it.getString("currency_code"), currencyScale = it.getInt("currency_scale"),
+                    extractedDate = it.long("extracted_date"), confidence = it.str("confidence"), warnings = it.str("warnings"),
+                    categoryHint = it.str("category_hint"), parserVersion = it.long("parser_version")?.toInt(),
+                    processingStatus = it.getString("processing_status"), failureReason = it.str("failure_reason"),
+                    linkedTransactionId = it.str("linked_transaction_id"),
+                    createdAt = it.getLong("created_at"), updatedAt = it.getLong("updated_at"),
+                )
+            },
+            aliases = list(o, "merchant_aliases") {
+                MerchantAliasEntity(it.getString("id"), it.getString("raw_key"), it.getString("name"), it.str("category_id"), it.getLong("created_at"), it.getLong("updated_at"))
+            },
         )
     } catch (e: org.json.JSONException) {
         throw BackupException.Damaged("json")
     }
 
     private fun JSONObject.str(name: String): String? = if (isNull(name)) null else getString(name)
+    private fun JSONObject.long(name: String): Long? = if (isNull(name)) null else getLong(name)
     private fun <T> arr(items: List<T>, f: (T) -> JSONObject) = JSONArray().also { a -> items.forEach { a.put(f(it)) } }
     /** Missing array = table didn't exist in that schema (e.g. no bills before v3). */
     private fun <T> list(o: JSONObject, name: String, f: (JSONObject) -> T): List<T> {
@@ -243,7 +280,7 @@ class BackupStore(
     suspend fun snapshot(): BackupSnapshot = db.withWriteTransaction {
         // A write transaction gives a consistent read of every table at once.
         val d = db.backup()
-        BackupSnapshot(DompetinDatabase.SCHEMA_VERSION, clock(), d.settings(), d.accounts(), d.categories(), d.transactions(), d.obligations(), d.rules())
+        BackupSnapshot(DompetinDatabase.SCHEMA_VERSION, clock(), d.settings(), d.accounts(), d.categories(), d.transactions(), d.obligations(), d.rules(), d.receipts(), d.aliases())
     }
 
     suspend fun export(password: String?): ByteArray = BackupFormat.encode(snapshot(), password)
@@ -276,6 +313,7 @@ class BackupStore(
         writeSafetyCopy()
         db.withWriteTransaction<Unit> {
             val d = db.backup()
+            d.clearAliases(); d.clearReceipts()
             d.clearObligations(); d.clearTransactions(); d.clearRules(); d.clearCategories(); d.clearAccounts(); d.clearSettings()
             d.insertSettings(incoming.settings)
             d.insertAccounts(incoming.accounts)
@@ -283,6 +321,8 @@ class BackupStore(
             d.insertTransactions(incoming.transactions)
             d.insertObligations(incoming.obligations)
             d.insertRules(incoming.rules)
+            d.insertReceipts(incoming.receipts)
+            d.insertAliases(incoming.aliases)
             repository.verifyLedger() // the engine must accept the restored ledger, or everything rolls back
         }
     }
@@ -322,6 +362,15 @@ class BackupStore(
             if (it.categoryId != null && it.categoryId !in categories) fail("entry category")
         }
         s.obligations.forEach { if (it.paidTransactionId != null && it.paidTransactionId !in txIds) fail("bill payment") }
+        unique(s.receipts, { it.id }, "receipt"); unique(s.aliases, { it.rawKey }, "merchant name")
+        val receiptStates = ReceiptStatus.entries.map { it.name }.toSet()
+        s.receipts.forEach {
+            if (it.processingStatus !in receiptStates) fail("receipt state")
+            if (it.linkedTransactionId != null && it.linkedTransactionId !in txIds) fail("receipt entry")
+            // Only a plain file name inside the receipts folder, never a path.
+            if (it.localFileReference.isEmpty() || it.localFileReference.contains('/') || it.localFileReference.contains('\\') || it.localFileReference.startsWith(".")) fail("receipt file")
+        }
+        s.aliases.forEach { if (it.categoryId != null && it.categoryId !in categories) fail("merchant category") }
     }
 
     companion object {

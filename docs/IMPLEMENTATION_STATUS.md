@@ -132,3 +132,18 @@ only (no filtered/account/IOU exports). Unverified on device: the file picker, G
 
 Unverified on device (no emulator): the folder picker and persisted permission (incl. Google Drive), AndroidKeyStore
 sealing (Robolectric has no keystore, tests use an in-memory place), backup on leaving the app before Android kills it.
+
+## M4 Receipt scanning – built, shipped as 0.4.0 (local debug build, awaiting your test)
+Rules in ADR 0009.
+| Item | State | Evidence |
+|---|---|---|
+| Rust `receipt` parser (merchant, total, date with ambiguity, subtotal/tax/cash/change, hints, tiers, warnings) + FFI | Built | `cargo test --workspace` (receipt 11, ffi 7 incl. boundary test); clippy clean |
+| Room v4: `receipts`, `merchant_aliases` (AutoMigration 3→4), backup includes both | Built | `MigrationFromV1Test` 4/4, `BackupTest` 10/10, `ReceiptRepositoryTest` 11/11 |
+| Storage (size/type/space checks, SHA-256), ML Kit OCR (bounded decode, EXIF), background queue, requeue on start | Built | `ReceiptFlowTest` 6/6 with fake OCR/files; real ML Kit unverified (needs a device) |
+| Inbox cards, one-tap Accept when sure, review sheet (Check this, warnings, duplicate, zoom, OCR text), Retry, Discard, undo | Built | `ReceiptFlowTest`; renders inspected: real-receipt-inbox, real-receipt-inbox-empty (dark), real-receipt-review |
+| Camera (system app + FileProvider, no CAMERA permission), photo picker | Built | Unverified on device |
+| Manifest: ML Kit INTERNET / NETWORK_STATE / datatransport service removed | Built | merged manifest inspected; `scripts/check-manifest.sh` on the APK |
+
+Deviations: receipts post as Expense only (no split/transfer from a receipt yet); the photo isn't highlighted per field
+(OCR text listed instead); Inbox filters (All / Needs Review / IOU / Transfer) not built; photos not in backups.
+Visual QA vs mockup: Inbox card follows the mockup card; the review sheet is a new screen in mockup style (pending your look).

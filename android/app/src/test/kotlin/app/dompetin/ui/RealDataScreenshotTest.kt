@@ -150,4 +150,27 @@ class RealDataScreenshotTest {
         val ui = c.state.value!!
         shot("detail") { DetailSheet(ui.details.values.first { it.title == "Kopi Kenangan" }, {}, {}, {}) }
     }
+
+    private val cards = listOf(
+        ReceiptCardUi("r1", "Toko Maju Jaya", "Rp 25.000", "20/01/2024 · Groceries", ReceiptState.Review, BadgeUi("Ready", app.dompetin.designsystem.Tone.Safe), null, quickAccept = true),
+        ReceiptCardUi("r2", "Warung Bu Sri", "Rp 20.000", "No date · Food", ReceiptState.Review, BadgeUi("Check", app.dompetin.designsystem.Tone.Review), null, quickAccept = false),
+        ReceiptCardUi("r3", "New receipt", null, "Reading the text on this phone…", ReceiptState.Reading, BadgeUi("Reading", app.dompetin.designsystem.Tone.Neutral), null, quickAccept = false),
+        ReceiptCardUi("r4", "Receipt", null, "Couldn't read it. Retry or type it in.", ReceiptState.Failed, BadgeUi("Failed", app.dompetin.designsystem.Tone.Error), null, quickAccept = false),
+    )
+    @Test fun receiptInbox() = shot("receipt-inbox") { ReceiptInboxScreen(cards, {}, {}, {}, {}) }
+    @Test fun receiptInboxEmptyDark() = shot("receipt-inbox-empty", dark = true) { ReceiptInboxScreen(emptyList(), {}, {}, {}, {}) }
+    @Test @Config(qualifiers = "w390dp-h1400dp-xxhdpi") fun receiptReview() = shot("receipt-review") {
+        ReceiptReviewSheet(
+            ReceiptReviewUi(
+                id = "r2", imagePath = null, state = ReceiptState.Review,
+                merchant = ReceiptFieldUi("Warung Bu Sri", false), amount = ReceiptFieldUi("20000", true), date = ReceiptFieldUi("", true),
+                categoryId = "cat-food", categories = listOf(ChoiceUi("cat-food", "Food"), ChoiceUi("cat-groceries", "Groceries"), ChoiceUi("cat-other", "Other")),
+                accounts = listOf(ChoiceUi("a", "Cash"), ChoiceUi("b", "GoPay")), accountId = "a",
+                warnings = listOf("The date “12/08/2023” can be read two ways. Enter the right one.", "There's no “Total” line, so the amount is a best guess. Check it."),
+                duplicate = "There's already an entry for Rp 20.000 on 19 Jan. Check it isn't the same purchase.",
+                ocrRows = listOf("WARUNG BU SRI", "12/08/2023", "Nasi 20.000", "20.000"), failure = null,
+            ),
+            {}, { _, _ -> }, {}, {},
+        )
+    }
 }

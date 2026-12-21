@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only path shared with other apps: the one-shot camera capture file (deleted after import). -->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>

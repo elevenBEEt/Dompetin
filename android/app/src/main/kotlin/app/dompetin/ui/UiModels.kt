@@ -224,3 +224,70 @@ interface LedgerActions {
     fun restoreBackup(source: BackupSource, password: String?, done: (String?) -> Unit)
     fun exportCsv(write: suspend (ByteArray) -> Unit, done: (String?) -> Unit)
 }
+
+// ---------- Receipts (PRD §7.2, §20) ----------
+
+enum class ReceiptState { Waiting, Reading, Review, Failed }
+
+/** One receipt in the Inbox queue. [imagePath] null = the image isn't on this phone (restored from a backup). */
+data class ReceiptCardUi(
+    val id: String,
+    val title: String,
+    /** Preformatted, or null when no amount was read. */
+    val amount: String?,
+    val meta: String,
+    val state: ReceiptState,
+    val badge: BadgeUi,
+    val imagePath: String?,
+    /** True when the card may offer a one-tap Accept: amount, date and merchant read with confidence, no warnings. */
+    val quickAccept: Boolean,
+)
+
+/** One reviewed field: the text to edit and whether it needs a look ("Check this"). */
+data class ReceiptFieldUi(val text: String, val check: Boolean)
+
+data class ReceiptReviewUi(
+    val id: String,
+    val imagePath: String?,
+    val state: ReceiptState,
+    val merchant: ReceiptFieldUi,
+    /** Whole rupiah as digits ("25000"), empty when OCR found none. */
+    val amount: ReceiptFieldUi,
+    /** "dd/mm/yyyy"; empty when no date could be read for sure. */
+    val date: ReceiptFieldUi,
+    val categoryId: String?,
+    /** The suggested category first, then the rest. */
+    val categories: List<ChoiceUi>,
+    val accounts: List<ChoiceUi>,
+    val accountId: String?,
+    /** Plain sentences: what to check and why. */
+    val warnings: List<String>,
+    /** Set when this may already be recorded (same photo, or an entry with the same amount and date). */
+    val duplicate: String?,
+    /** The text as read, one row per line (for checking against the photo). */
+    val ocrRows: List<String>,
+    /** Set when reading failed; the receipt can still be typed in by hand. */
+    val failure: String?,
+)
+
+/** What the user confirms. Amount stays text until Rust parses it. */
+data class ReceiptDraft(
+    val merchant: String,
+    val amountText: String,
+    val dateText: String,
+    val categoryId: String?,
+    val accountId: String?,
+)
+
+/** Receipt queue actions. All money decisions and posting happen behind this interface. */
+interface ReceiptActions {
+    /** Stores the image, then reads it in the background. [done] gets an error sentence, or null once it's queued. */
+    fun importReceipt(read: suspend () -> ByteArray, done: (String?) -> Unit)
+    fun openReceipt(id: String, done: (ReceiptReviewUi?) -> Unit)
+    fun acceptReceipt(id: String, draft: ReceiptDraft, done: (String?) -> Unit)
+    /** One-tap accept from the Inbox card with the suggested values. */
+    fun quickAcceptReceipt(id: String, done: (String?) -> Unit)
+    fun undoAcceptReceipt(id: String)
+    fun discardReceipt(id: String, done: (String?) -> Unit)
+    fun retryReceipt(id: String)
+}

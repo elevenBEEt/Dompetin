@@ -47,6 +47,10 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE status = 'Posted' ORDER BY transaction_date, id")
     suspend fun posted(): List<TransactionEntity>
 
+    /** Possible duplicates of a receipt: posted entries with exactly this amount, dated within [from, to] (epoch ms). */
+    @Query("SELECT * FROM transactions WHERE status = 'Posted' AND amount_minor = :minor AND currency_code = :currency AND transaction_date BETWEEN :from AND :to ORDER BY transaction_date DESC LIMIT 5")
+    suspend fun postedLike(minor: Long, currency: String, from: Long, to: Long): List<TransactionEntity>
+
     @Query("SELECT COUNT(*) FROM transactions")
     suspend fun count(): Int
 
@@ -108,7 +112,11 @@ interface BackupDao {
     @Query("SELECT * FROM transactions ORDER BY created_at, id") suspend fun transactions(): List<TransactionEntity>
     @Query("SELECT * FROM obligations ORDER BY created_at, id") suspend fun obligations(): List<ObligationEntity>
     @Query("SELECT * FROM rules ORDER BY created_at, id") suspend fun rules(): List<RuleEntity>
+    @Query("SELECT * FROM receipts ORDER BY created_at, id") suspend fun receipts(): List<ReceiptEntity>
+    @Query("SELECT * FROM merchant_aliases ORDER BY created_at, id") suspend fun aliases(): List<MerchantAliasEntity>
 
+    @Query("DELETE FROM merchant_aliases") suspend fun clearAliases()
+    @Query("DELETE FROM receipts") suspend fun clearReceipts()
     @Query("DELETE FROM obligations") suspend fun clearObligations()
     @Query("DELETE FROM transactions") suspend fun clearTransactions()
     @Query("DELETE FROM rules") suspend fun clearRules()
@@ -122,4 +130,6 @@ interface BackupDao {
     @Insert suspend fun insertTransactions(rows: List<TransactionEntity>)
     @Insert suspend fun insertObligations(rows: List<ObligationEntity>)
     @Insert suspend fun insertRules(rows: List<RuleEntity>)
+    @Insert suspend fun insertReceipts(rows: List<ReceiptEntity>)
+    @Insert suspend fun insertAliases(rows: List<MerchantAliasEntity>)
 }

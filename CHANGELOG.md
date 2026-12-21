@@ -1,6 +1,19 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.4.0 – 2026-12-21
+- Receipt scanning: tap the scan button (top right) or Inbox → Scan receipt to take a photo, or Upload to pick one.
+  The text is read on the phone (no internet, ADR 0009) and the receipt waits in the Inbox.
+- Inbox shows each receipt with its photo, shop, total and date. "Ready" receipts can be accepted in one tap; the rest
+  open a check sheet: fields the app wasn't sure about are marked "Check this", with notes when the date can be read
+  two ways, there's no Total line, or totals disagree.
+- Duplicates: the same photo twice, or an entry with the same amount within a day, is flagged (never removed).
+- Accept saves one expense (undo puts the receipt back); Discard removes it and its photo. If a photo can't be read:
+  Try reading again, or type the details in.
+- The app remembers the shop name and category you chose for next time.
+- Backups now include receipts and remembered shops, but not the photos yet.
+- Local debug build: installs over 0.3.1.
+
 ## 0.3.1 – 2026-12-21
 - Backup folder: choose it once (Settings → Backup → Backup folder). "Back up now" saves straight into it, no picker.
 - Back up every day: when you leave the app, if anything changed and you haven't backed up today. Keeps the last 7

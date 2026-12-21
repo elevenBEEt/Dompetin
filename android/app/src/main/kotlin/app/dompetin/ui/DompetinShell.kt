@@ -54,6 +54,8 @@ data class AppUi(
     val settings: SettingsUi? = null,
     val form: EntryFormUi? = null,
     val details: Map<String, TxDetailUi> = emptyMap(),
+    /** The real receipt queue; null in the demo (which shows [inbox]). */
+    val receipts: List<ReceiptCardUi>? = null,
 )
 
 /** Events out of the UI. The data layer owns all state changes and financial effects. */
@@ -68,6 +70,8 @@ data class AppActions(
     val onMarkRepaid: (OwedPersonUi) -> Unit,
     /** Real ledger; when set, quick add / rows / Owed / Settings open the real forms. */
     val ledger: LedgerActions? = null,
+    /** Real receipt queue (camera, gallery, review); null in the demo. */
+    val receipts: ReceiptActions? = null,
 )
 
 private val draftSaver = listSaver<EntryDraft?, String?>(
@@ -168,6 +172,42 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     }
     BackHandler(fileSheet != null) { closeFileSheet() }
 
+    // Receipts (PRD §7.2). The camera writes into an app-private cache file shared only with the camera app for that
+    // one capture; its path is saved so a capture survives the app being killed while the camera is open.
+    val receiptActions = actions.receipts
+    val context = LocalContext.current
+    var cameraFile by rememberSaveable { mutableStateOf<String?>(null) }
+    var receiptId by rememberSaveable { mutableStateOf<String?>(null) }
+    var receiptReview by remember { mutableStateOf<ReceiptReviewUi?>(null) }
+    fun importDone(err: String?) { toast = ToastUi(err ?: "Added to Inbox. Reading it now…", null); if (err == null) { tab = TAB_INBOX; settingsOpen = false } }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val path = cameraFile
+        cameraFile = null
+        if (path != null) {
+            val file = java.io.File(path)
+            if (ok && receiptActions != null) receiptActions.importReceipt({ try { file.readBytes() } finally { file.delete() } }, ::importDone) else file.delete()
+        }
+    }
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && receiptActions != null) receiptActions.importReceipt({ (resolver.openInputStream(uri) ?: throw IOException("no stream")).use { it.readBytes() } }, ::importDone)
+    }
+    fun scan() {
+        val file = runCatching { ReceiptCamera.newFile(context) }.getOrNull() ?: run { toast = ToastUi("Not enough space for a photo.", null); return }
+        cameraFile = file.absolutePath
+        val launched = runCatching { takePicture.launch(ReceiptCamera.uriFor(context, file)) }.isSuccess
+        if (!launched) { cameraFile = null; file.delete(); toast = ToastUi("No camera app found. Upload a photo instead.", null) }
+    }
+    fun upload() = pickImage.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    val onScan: (() -> Unit)? = if (receiptActions != null) ::scan else actions.onScan
+    val onUpload: (() -> Unit)? = if (receiptActions != null) ::upload else actions.onUpload
+    // The open receipt is re-read whenever the queue changes (e.g. it finished reading while the sheet was open).
+    LaunchedEffect(receiptId, ui.receipts) {
+        val id = receiptId
+        if (id == null || receiptActions == null) receiptReview = null
+        else receiptActions.openReceipt(id) { r -> receiptReview = r; if (r == null) receiptId = null }
+    }
+    BackHandler(receiptId != null) { receiptId = null }
+
     val reviewItem = ui.inbox.firstOrNull { it.id == reviewId }
     val sheetVisible = reviewItem != null && route == null
     BackHandler(sheetVisible) { reviewId = null }
@@ -187,7 +227,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 StoredLocallyPill()
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    actions.onScan?.let { CircleIconButton(IconKind.Scan, "Scan a receipt", it) }
+                    onScan?.let { CircleIconButton(IconKind.Scan, "Scan a receipt", it) }
                     CircleIconButton(IconKind.Settings, "Settings", { settingsOpen = true })
                 }
             }
@@ -236,7 +276,17 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                                 onRow = if (ledger != null) { row -> if (ui.details.containsKey(row.id)) route = "detail:${row.id}" } else null,
                                 onSetup = if (ledger != null) { { route = "account" } } else null,
                             )
-                            TAB_INBOX -> InboxScreen(ui.inbox, onReview = { reviewId = it.id; category = null; ownTransfer = false; alwaysAsk = it.chip.label == "Always Ask" }, onAccept = ::accept, onUpload = actions.onUpload)
+                            TAB_INBOX -> if (receiptActions != null && ui.receipts != null) ReceiptInboxScreen(
+                                ui.receipts,
+                                onOpen = { receiptId = it.id },
+                                onQuickAccept = { card ->
+                                    receiptActions.quickAcceptReceipt(card.id) { err ->
+                                        toast = if (err != null) ToastUi(err, null)
+                                        else ToastUi("Saved ${card.title}${card.amount?.let { " · $it" } ?: ""}") { receiptActions.undoAcceptReceipt(card.id); toast = null }
+                                    }
+                                },
+                                onScan = ::scan, onUpload = ::upload,
+                            ) else InboxScreen(ui.inbox, onReview = { reviewId = it.id; category = null; ownTransfer = false; alwaysAsk = it.chip.label == "Always Ask" }, onAccept = ::accept, onUpload = onUpload)
                             TAB_OWED -> if (ledger != null) OwedScreen(
                                 ui.owed,
                                 onPartial = { p -> route = "repay:${p.direction.name}:part:${p.id}" },
@@ -253,7 +303,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             toast?.let { UndoToast(it.message, if (it.undo != null) "Undo" else null, { it.undo?.invoke() }) }
             FloatingNav(
-                listOf(NavItem("Home", IconKind.Home), NavItem("Inbox", IconKind.Inbox, badge = ui.inbox.size), NavItem("Owed", IconKind.Users), NavItem("Stats", IconKind.Chart)),
+                listOf(NavItem("Home", IconKind.Home), NavItem("Inbox", IconKind.Inbox, badge = ui.receipts?.size ?: ui.inbox.size), NavItem("Owed", IconKind.Users), NavItem("Stats", IconKind.Chart)),
                 selectedIndex = tab,
                 onSelect = { tab = it; settingsOpen = false },
             )
@@ -272,6 +322,27 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
         if (ledger != null) BottomSheet(route != null, onDismiss = { route = null }) {
             val r = route ?: return@BottomSheet
             key(r) { LedgerSheet(r, ui, ledger, draft, onClose = { route = null }, openEntry = ::openEntry, closed = ::closed, showToast = { m, u -> toast = ToastUi(m, u?.let { f -> { f(); toast = null } }) }) }
+        }
+
+        if (receiptActions != null) BottomSheet(receiptId != null && receiptReview != null, onDismiss = { receiptId = null }) {
+            val r = receiptReview ?: return@BottomSheet
+            key(r.id) {
+                ReceiptReviewSheet(
+                    r, onClose = { receiptId = null },
+                    onAccept = { draft, report ->
+                        receiptActions.acceptReceipt(r.id, draft) { err ->
+                            report(err)
+                            if (err == null) {
+                                receiptId = null
+                                val name = draft.merchant.trim().ifEmpty { "receipt" }
+                                toast = ToastUi("Saved $name") { receiptActions.undoAcceptReceipt(r.id); toast = null }
+                            }
+                        }
+                    },
+                    onDiscard = { receiptActions.discardReceipt(r.id) { err -> if (err == null) receiptId = null; toast = ToastUi(err ?: "Receipt discarded", null) } },
+                    onRetry = { receiptActions.retryReceipt(r.id) },
+                )
+            }
         }
 
         if (ledger != null) BottomSheet(fileSheet != null, onDismiss = ::closeFileSheet) {

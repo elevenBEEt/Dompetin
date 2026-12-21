@@ -62,6 +62,9 @@ class BackupTest {
             repoA.addBill("bill-1", "Rent", Money.idr(500_000), 20L, recurring = true)
             repoA.setSavingsReserve(Money.idr(200_000))
             repoA.saveRule(RuleEntity("r1", "kopi", "Food", true, 1L))
+            a.receipts().insert(receipt("rc1", "t1", ReceiptStatus.Accepted))
+            a.receipts().insert(receipt("rc2", null, ReceiptStatus.NeedsReview))
+            a.aliases().upsert(MerchantAliasEntity("al1", "warung contoh", "Warung Contoh", "cat-food", 1L, 1L))
 
             repoB.createAccount(NewAccount("other", "Other phone", AccountKind.Cash, Money.idr(7)))
         }
@@ -72,6 +75,22 @@ class BackupTest {
         a.close(); b.close()
         names.forEach { context.deleteDatabase(it) }
         safety.deleteRecursively()
+    }
+
+    private fun receipt(id: String, tx: String?, status: ReceiptStatus, file: String = "$id.jpg") = ReceiptEntity(
+        id, file, "fp-$id", "Warung Contoh", "WARUNG CONTOH\nTOTAL 35.000", 35_000, "IDR", 0, 1L, "total=High", "NoDate", "food", 1,
+        status.name, null, tx, 1L, 1L,
+    )
+
+    @Test
+    fun receiptsWithUnsafeFileNamesOrMissingEntriesAreRejected() = runBlocking {
+        val good = storeA.snapshot()
+        for (bad in listOf(receipt("x", null, ReceiptStatus.Imported, file = "../escape.jpg"), receipt("y", "missing", ReceiptStatus.Accepted))) {
+            val file = BackupFormat.encode(good.copy(receipts = good.receipts + bad), null)
+            try { storeB.restore(file, null); org.junit.Assert.fail("expected rejection") } catch (_: BackupException.Damaged) { }
+        }
+        assertEquals(1, b.backup().accounts().size) // untouched
+        assertTrue(b.backup().receipts().isEmpty())
     }
 
     private fun tables(store: BackupStore) = runBlocking { store.snapshot().copy(createdAt = 0, schemaVersion = 0) }

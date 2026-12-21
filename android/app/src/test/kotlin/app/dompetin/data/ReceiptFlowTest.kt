@@ -1,0 +1,201 @@
+package app.dompetin.data
+
+import android.content.Context
+import androidx.room3.Room
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import app.dompetin.bridge.NativeDompetinEngine
+import app.dompetin.bridge.OcrLine
+import app.dompetin.database.DompetinDatabase
+import app.dompetin.database.LedgerRepository
+import app.dompetin.database.ReceiptRepository
+import app.dompetin.ui.AccountKindUi
+import app.dompetin.ui.AppUi
+import app.dompetin.ui.ReceiptDraft
+import app.dompetin.ui.ReceiptReviewUi
+import app.dompetin.ui.ReceiptState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.security.MessageDigest
+import java.time.ZoneOffset
+
+/** Receipt queue end to end with a fake camera roll and fake OCR (synthetic receipt text only). Clock: 2024-01-20 10:00 UTC. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ReceiptFlowTest {
+    private val context: Context = RuntimeEnvironment.getApplication()
+    private val name = "receipt-flow.db"
+    private lateinit var db: DompetinDatabase
+    private lateinit var scope: CoroutineScope
+    private lateinit var c: AppController
+    private val now = 19_742L * 86_400_000L + 10 * 3_600_000L
+    private var tick = now
+    private val files = FakeFiles()
+    private val ocr = FakeOcr()
+
+    private val goodReceipt = listOf("TOKO MAJU JAYA", "20/01/2024 09:12", "Roti 15.000", "Susu 10.000", "TOTAL 25.000", "TUNAI 50.000", "KEMBALI 25.000")
+
+    @Before
+    fun setUp() {
+        context.deleteDatabase(name)
+        db = Room.databaseBuilder<DompetinDatabase>(context, name).setDriver(AndroidSQLiteDriver()).build()
+        val engine = NativeDompetinEngine()
+        val repo = LedgerRepository(db, engine, clock = { tick++ }, zone = { ZoneOffset.UTC })
+        val receipts = ReceiptRepository(db, repo, clock = { tick++ }, zone = { ZoneOffset.UTC })
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        c = AppController(repo, engine, scope, clock = { now }, zone = { ZoneOffset.UTC }, receipts = receipts, receiptFiles = files, ocr = ocr)
+        runBlocking { c.start().join() }
+        assertNull(act { c.addAccount("Cash", AccountKindUi.Cash, "1000000", true, it) })
+    }
+
+    @After
+    fun tearDown() { scope.cancel(); db.close(); context.deleteDatabase(name) }
+
+    private val ui: AppUi get() = c.state.value!!
+
+    private fun act(block: ((String?) -> Unit) -> Unit): String? = runBlocking {
+        val d = CompletableDeferred<String?>()
+        block { d.complete(it) }
+        withTimeout(20_000) { d.await() }
+    }
+
+    private fun review(id: String): ReceiptReviewUi? = runBlocking {
+        val d = CompletableDeferred<ReceiptReviewUi?>()
+        c.openReceipt(id) { d.complete(it) }
+        withTimeout(20_000) { d.await() }
+    }
+
+    private fun waitFor(what: String, cond: () -> Boolean) = runBlocking {
+        withTimeout(20_000) { while (!cond()) delay(20) }
+        assertTrue(what, cond())
+    }
+
+    private fun import(text: List<String>, bytes: ByteArray = text.joinToString().toByteArray()): String {
+        ocr.next = text
+        val before = ui.receipts!!.map { it.id }.toSet()
+        assertNull(act { c.importReceipt({ bytes }, it) })
+        val id = ui.receipts!!.map { it.id }.single { it !in before }
+        waitFor("receipt read") { ui.receipts!!.first { it.id == id }.state.let { s -> s == ReceiptState.Review || s == ReceiptState.Failed } }
+        return id
+    }
+
+    @Test
+    fun aReadReceiptWaitsInTheInboxAndNeverMovesTheBalance() {
+        val id = import(goodReceipt)
+        val card = ui.receipts!!.single()
+        assertEquals("Toko Maju Jaya", card.title)
+        assertEquals("Rp 25.000", card.amount)
+        assertEquals("Rp 1.000.000", ui.home.safeToSpend)
+        assertTrue(card.quickAccept)
+        val r = review(id)!!
+        assertEquals("25000", r.amount.text)
+        assertEquals("20/01/2024", r.date.text)
+        assertFalse(r.amount.check)
+        assertNull(r.duplicate)
+    }
+
+    @Test
+    fun acceptPostsOnceUndoReturnsItAndAcceptAgainWorks() {
+        val id = import(goodReceipt)
+        val r = review(id)!!
+        val draft = ReceiptDraft(r.merchant.text, r.amount.text, r.date.text, "cat-groceries", r.accountId)
+        assertNull(act { c.acceptReceipt(id, draft, it) })
+        assertEquals("Rp 975.000", ui.home.safeToSpend)
+        assertTrue(ui.receipts!!.isEmpty())
+        // A repeated tap (double submit) is a no-op.
+        act { c.acceptReceipt(id, draft, it) }
+        assertEquals("Rp 975.000", ui.home.safeToSpend)
+        c.undoAcceptReceipt(id)
+        waitFor("back in inbox") { ui.receipts!!.size == 1 }
+        assertEquals("Rp 1.000.000", ui.home.safeToSpend)
+        assertNull(act { c.quickAcceptReceipt(id, it) })
+        assertEquals("Rp 975.000", ui.home.safeToSpend)
+    }
+
+    @Test
+    fun badInputIsRejectedWithASentence() {
+        val id = import(goodReceipt)
+        val r = review(id)!!
+        assertEquals("Enter an amount, like 25000 or 25k.", act { c.acceptReceipt(id, ReceiptDraft("x", "", "", null, r.accountId), it) })
+        assertEquals("Enter the date as day/month/year, like 21/12/2026.", act { c.acceptReceipt(id, ReceiptDraft("x", "25000", "31/02/2024", null, r.accountId), it) })
+        assertEquals("That date is in the future.", act { c.acceptReceipt(id, ReceiptDraft("x", "25000", "21/01/2024", null, r.accountId), it) })
+        assertEquals("Rp 1.000.000", ui.home.safeToSpend)
+        assertEquals(1, ui.receipts!!.size)
+    }
+
+    @Test
+    fun theSamePhotoTwiceIsFlagged() {
+        import(goodReceipt, bytes = byteArrayOf(1, 2, 3))
+        val second = import(goodReceipt, bytes = byteArrayOf(1, 2, 3))
+        assertNotNull(review(second)!!.duplicate)
+        assertFalse(ui.receipts!!.first { it.id == second }.quickAccept)
+    }
+
+    @Test
+    fun unreadablePhotoFailsThenRetryAndDiscardWork() {
+        ocr.fail = true
+        val id = import(emptyList())
+        val card = ui.receipts!!.single()
+        assertEquals(ReceiptState.Failed, card.state)
+        assertNotNull(review(id)!!.failure)
+        ocr.fail = false
+        ocr.next = goodReceipt
+        c.retryReceipt(id)
+        waitFor("read on retry") { ui.receipts!!.single().state == ReceiptState.Review }
+        assertNull(act { c.discardReceipt(id, it) })
+        assertTrue(ui.receipts!!.isEmpty())
+        assertTrue(files.deleted.isNotEmpty())
+        assertEquals("Rp 1.000.000", ui.home.safeToSpend)
+    }
+
+    @Test
+    fun anUnsureReceiptIsNotOfferedForOneTapAccept() {
+        val id = import(listOf("WARUNG", "12/08/2023", "Nasi 20.000", "20.000"))
+        val card = ui.receipts!!.single()
+        assertFalse(card.quickAccept)
+        val r = review(id)!!
+        assertTrue(r.date.check)
+        assertTrue(r.warnings.isNotEmpty())
+        assertEquals("Open the receipt to check it first.", act { c.quickAcceptReceipt(id, it) })
+    }
+
+    private class FakeFiles : ReceiptFiles {
+        val stored = mutableMapOf<String, ByteArray>()
+        val deleted = mutableListOf<String>()
+        override suspend fun store(id: String, bytes: ByteArray): StoredImage {
+            val name = "$id.jpg"
+            stored[name] = bytes
+            val fp = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            return StoredImage(name, fp)
+        }
+        override fun path(fileName: String): String? = if (stored.containsKey(fileName)) "/fake/$fileName" else null
+        override fun delete(fileName: String) { stored.remove(fileName); deleted += fileName }
+        override fun keepOnly(names: Set<String>) { stored.keys.retainAll(names) }
+    }
+
+    private class FakeOcr : ReceiptOcr {
+        @Volatile var next: List<String> = emptyList()
+        @Volatile var fail = false
+        override suspend fun read(path: String): List<OcrLine> {
+            if (fail) throw OcrFailed("no-text")
+            return next.mapIndexed { i, t -> OcrLine(t, 10, 20 + i * 30, 400, 40 + i * 30) }
+        }
+    }
+}

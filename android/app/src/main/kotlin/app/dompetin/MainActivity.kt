@@ -23,10 +23,10 @@ class MainActivity : ComponentActivity() {
         val app = application as DompetinApp
         val controller = app.controller
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
-        // No OCR in this build, so Scan / Upload are hidden (null) rather than shown doing nothing.
+        // Scan / Upload come from the receipt queue (actions.receipts); the demo-only callbacks stay null.
         val actions = AppActions(
             onAccept = {}, onUndoAccept = {}, onQuickAdd = {}, onScan = null, onUpload = null,
-            onPartialPay = {}, onMarkRepaid = {}, ledger = controller,
+            onPartialPay = {}, onMarkRepaid = {}, ledger = controller, receipts = controller,
         )
         setContent {
             val ui by controller.state.collectAsState()

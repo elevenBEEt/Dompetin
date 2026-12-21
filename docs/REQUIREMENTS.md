@@ -22,13 +22,13 @@ P = PRD §34 priority where stated (P0 reliability, P1, P2; blank = core scope).
 | TXN-002 | History: search/filter/group by date, duplicate, bookmark | 7.5, 14 | P1 | NS |
 | TXN-003 | Validation rules & duplicate-submission prevention | 8.3 | | IP (idempotency keys + validation) |
 | RUL-001 | Rules: conditions, actions, priority, preview/test, undo, no silent creation | 10, 34 | P1 | IP (engine + storage; no UI) |
-| OCR-001 | Local-only hybrid pipeline: import→OCR→Rust parse→draft | 20.2 | P0 | NS |
-| OCR-002 | Unknown merchants; aliases user-controlled | 20.2 | P0 | NS |
-| OCR-003 | Evidence-linked review, confidence tiers, never auto-accept low confidence | 20.3-5 | P0 | NS |
-| OCR-004 | Duplicate detection warns, never deletes | 7.2 | P0 | NS |
-| OCR-005 | Drafts don't affect balances; accept atomic + idempotent | 20.3 | P0 | NS |
-| OCR-006 | Failure/cancel/retry/manual entry preserve original | 7.2, 34 | P0 | NS |
-| OCR-007 | Evaluation harness, frozen set, measured report | 20.6, 37.4 | P0 | NS |
+| OCR-001 | Local-only hybrid pipeline: import→OCR→Rust parse→draft | 20.2 | P0 | IP – built 0.4.0 (ADR 0009, ML Kit bundled + Rust `receipt`); device test pending |
+| OCR-002 | Unknown merchants; aliases user-controlled | 20.2 | P0 | IP – merchant memory on accept; no alias management screen yet |
+| OCR-003 | Evidence-linked review, confidence tiers, never auto-accept low confidence | 20.3-5 | P0 | IP – tiers + Check this + OCR text; one-tap only when all sure; no per-field image highlight yet |
+| OCR-004 | Duplicate detection warns, never deletes | 7.2 | P0 | Done – same photo / same amount ±1 day (`ReceiptFlowTest`, `ReceiptRepositoryTest`) |
+| OCR-005 | Drafts don't affect balances; accept atomic + idempotent | 20.3 | P0 | Done – `ReceiptRepositoryTest`, `ReceiptFlowTest` |
+| OCR-006 | Failure/cancel/retry/manual entry preserve original | 7.2, 34 | P0 | Done (JVM) – interrupted reads requeue on start; device kill test pending |
+| OCR-007 | Evaluation harness, frozen set, measured report | 20.6, 37.4 | P0 | IP – synthetic parser tests (11); no frozen photo set / accuracy report yet (needs consented receipts) |
 | DB-001 | Room schema v1, UUIDs, indexes, versioned migrations preserving data | 19 | | IP (v3; v1→v3 and v2→v3 migration tests) |
 | DB-002 | Failed/interrupted writes leave no partial records | 23.3, 27.12 | | IP (write transactions + rollback test) |
 | BAK-001 | Full backup/restore with staging validation + safety backup | 22, 34 | P0 | IP – built 0.3.0 (ADR 0008); device test pending, no receipt images yet |
@@ -36,7 +36,7 @@ P = PRD §34 priority where stated (P0 reliability, P1, P2; blank = core scope).
 | PRV-001 | No INTERNET use, analytics, SMS/notification access, uploads, PII logs | 21 | | IP (manifest gate passes on release APK; rest ongoing) |
 | UI-001 | Design tokens/components from mockup (blocked by C1) | 35 | | B |
 | UI-002 | 4-tab nav, header Settings, back/predictive-back, state preserved | 6 | | IP (device unverified) |
-| UI-003 | Home, Inbox, IOU, Stats, Settings screens incl. empty/loading/error | 7 | | IP (real data, Inbox without OCR) |
+| UI-003 | Home, Inbox, IOU, Stats, Settings screens incl. empty/loading/error | 7 | | IP (real data, receipt Inbox 0.4.0) |
 | UI-004 | Light/dark, reduced motion, large text, 48dp targets, TalkBack | 15-17, 16.3 | | NS |
 | UI-005 | Per-screen visual QA vs reference | 35.4 | | IP (JVM renders inspected; device pending) |
 | PERF-001 | Budgets measured (cold start, dashboard, search, OCR, frames) | 28, 37.5 | | NS |
