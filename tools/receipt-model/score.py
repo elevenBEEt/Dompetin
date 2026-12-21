@@ -13,7 +13,7 @@ for field in ('total', 'date', 'date-id', 'shop'):
     by = data.get(field, {})
     if not by:
         continue
-    groups = collections.OrderedDict((k, v) for k, v in by.items() if k.startswith(('cord', 'sroie')))
+    groups = collections.OrderedDict((k, v) for k, v in by.items() if k.startswith(('cord', 'sroie', 'head')))
     for style in ('synth', 'hard'):
         rows = [r for k, v in by.items() if k.startswith(style) for r in v]
         if rows:
