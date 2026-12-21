@@ -234,7 +234,7 @@ fn bank_qris_payment_screenshot() {
     ));
     let total = r.total.unwrap_or_else(unreachable_total);
     assert_eq!(total.value, 6_900);
-    assert_eq!(total.tier, Tier::Medium);
+    assert!(total.tier >= Tier::Medium, "{:?}", total.tier);
     assert_eq!(
         r.merchant.as_ref().map(|m| m.value.as_str()),
         Some("Toko Serba Ada 7")
@@ -358,10 +358,9 @@ fn only_a_subtotal_line_is_the_bill() {
     let r = parse_receipt(&lines(
         "TOKO CONTOH\nCuka Apel || 98000\nSub Total || 98000\nTunai || 100000\nKembalian || 2000",
     ));
-    assert_eq!(
-        r.total.map(|t| (t.value, t.tier)),
-        Some((98_000, Tier::Medium))
-    );
+    let total = r.total.unwrap_or_else(unreachable_total);
+    assert_eq!(total.value, 98_000);
+    assert!(total.tier >= Tier::Medium, "{:?}", total.tier);
 }
 
 #[test]
@@ -385,4 +384,38 @@ fn rupiah_amount_sharing_a_row_with_the_date() {
     // The amount is right; it is still flagged "Check this" (Low), which is the safe side.
     assert_eq!(r.total.map(|t| t.value), Some(6_900));
     assert_eq!(r.date.as_ref().map(|d| d.value), Some(day(2026, 12, 21)));
+}
+
+/// "Pembayaran QRIS Berhasil" looks like a payment line, so the rules read the number below it: the year.
+#[test]
+fn model_overrules_the_rules_when_amount_and_date_share_a_line() {
+    let l = lines(
+        "Pembayaran QRIS Berhasil\nRp 6.900 21 Des 2026 21:06:39 WIB\nPembayaran ke || TOKO SERBA ADA 7\nPengakuisisi || BCA\nMerchant PAN || 9360001412345678\nTerminal ID || A1B2C3D4\nDari || 1234567890\nRRN || 123456789012",
+    );
+    let rules = receipt::parse_receipt_rules(&l);
+    assert_eq!(
+        rules.total.map(|t| t.value),
+        Some(2_026),
+        "rules' known failure"
+    );
+    assert_eq!(parse_receipt(&l).total.map(|t| t.value), Some(6_900));
+}
+
+/// However sure the model is, a receipt that contradicts itself is always flagged. (The bare model says High here.)
+#[test]
+fn model_never_hides_a_contradiction() {
+    for (text, warning) in [
+        (
+            "TOKO CONTOH\nBeras || 50.000\nTotal || 50.000\nTunai || 100.000\nKembali || 20.000",
+            Warning::CashChangeMismatch,
+        ),
+        (
+            "TOKO CONTOH\nTeh || 9.000\nRoti || 41.000\nSubtotal || 50.000\nTotal || 45.000\nTotal || 50.000",
+            Warning::TotalsDisagree,
+        ),
+    ] {
+        let r = parse_receipt(&lines(text));
+        assert_eq!(r.total.map(|t| t.tier), Some(Tier::Low), "{text}");
+        assert!(r.warnings.contains(&warning), "{text}");
+    }
 }

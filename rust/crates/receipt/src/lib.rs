@@ -7,15 +7,19 @@
 
 mod amount;
 mod date;
+mod features;
 mod label;
+mod scorer;
+mod total_model;
 
 pub use amount::parse_amount;
 pub use date::{DateMatch, find_dates};
+pub use features::{Candidate, FEATURE_NAMES, FEATURES, total_candidates};
 
 use label::{Label, classify};
 
 /// Bumped whenever parsing behaviour changes; stored with every receipt for reproducibility.
-pub const PARSER_VERSION: u32 = 3;
+pub const PARSER_VERSION: u32 = 4;
 
 /// One OCR line with its bounding box in image pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,8 +89,63 @@ pub struct Extraction {
     pub warnings: Vec<Warning>,
 }
 
-/// Groups lines into rows by vertical overlap, then reads the receipt.
+/// Reads a receipt. The rules read every field; the trained scorer then has the last word on the total.
 pub fn parse_receipt(lines: &[OcrLine]) -> Extraction {
+    let mut out = parse_receipt_rules(lines);
+    apply_total_model(&mut out);
+    out
+}
+
+/// Lets the model choose among the amounts printed on the receipt. Its confidence never overrules a receipt that
+/// contradicts itself, and it never fills in a total the rules couldn't find unless it is sure.
+fn apply_total_model(out: &mut Extraction) {
+    let candidates: Vec<Candidate> = total_candidates(out)
+        .into_iter()
+        .filter(|c| c.value > 0)
+        .collect();
+    // Cash minus change is worked out, not printed: the model can only choose among printed amounts, so it stands.
+    if out
+        .total
+        .as_ref()
+        .is_some_and(|t| candidates.iter().all(|c| c.value != t.value))
+    {
+        return;
+    }
+    let Some((pick, mut tier)) = scorer::best_total(&candidates) else {
+        return;
+    };
+    if out.total.is_none() && tier == Tier::Low {
+        return;
+    }
+    let contradicted = out
+        .warnings
+        .iter()
+        .any(|w| matches!(w, Warning::TotalsDisagree | Warning::CashChangeMismatch));
+    tier = guarded(tier, contradicted, pick.value);
+    out.warnings.retain(|w| match w {
+        Warning::NoTotal => false,
+        Warning::NoTotalLabel => tier == Tier::Low,
+        _ => true,
+    });
+    out.total = Some(Field {
+        value: pick.value,
+        row: pick.row,
+        tier,
+    });
+}
+
+/// The model's confidence, unless the receipt contradicts itself or the amount is under Rp 1.000 (almost always a
+/// cut-off amount): those always ask.
+fn guarded(tier: Tier, contradicted: bool, value: i64) -> Tier {
+    if contradicted || value < 1_000 {
+        Tier::Low
+    } else {
+        tier
+    }
+}
+
+/// The hand-written rules alone (no model): kept for comparison and as model features.
+pub fn parse_receipt_rules(lines: &[OcrLine]) -> Extraction {
     let rows = group_rows(lines);
     let mut out = Extraction {
         rows,
@@ -724,4 +783,17 @@ fn category_hint(out: &Extraction) -> Option<String> {
         .iter()
         .find(|(_, words)| words.iter().any(|w| hay.contains(w)))
         .map(|(c, _)| (*c).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Tier, guarded};
+
+    #[test]
+    fn sure_model_still_asks_about_cut_off_amounts_and_contradictions() {
+        assert_eq!(guarded(Tier::High, false, 999), Tier::Low);
+        assert_eq!(guarded(Tier::High, true, 50_000), Tier::Low);
+        assert_eq!(guarded(Tier::High, false, 1_000), Tier::High);
+        assert_eq!(guarded(Tier::Medium, false, 6_900), Tier::Medium);
+    }
 }

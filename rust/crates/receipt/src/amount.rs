@@ -42,7 +42,7 @@ pub fn parse_amount(token: &str) -> Option<i64> {
 }
 
 /// Tokens that may be amounts, with what touches them on each side (to skip times like 12:30 and dates).
-fn tokens(text: &str) -> Vec<(String, Option<char>, Option<char>)> {
+pub(crate) fn tokens(text: &str) -> Vec<(String, Option<char>, Option<char>)> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
     let mut i = 0usize;
@@ -137,7 +137,7 @@ pub fn marked_amount(text: &str) -> Option<i64> {
 
 /// Photo OCR often breaks a price at its thousands separator: "28, 000", "28. 000", "28 000". Rejoin a group of 1–3
 /// digits and a following group of exactly 3 digits when one space splits them (OCR blocks are two spaces apart).
-fn join_split_groups(text: &str) -> String {
+pub(crate) fn join_split_groups(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let digit = |i: usize| chars.get(i).is_some_and(char::is_ascii_digit);
     let mut out = String::with_capacity(text.len());
