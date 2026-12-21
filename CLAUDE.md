@@ -48,5 +48,9 @@ Paparazzi/Roborazzi JVM screenshots) → compare with `docs/design-reference/scr
 Never claim visual QA without having inspected rendered output; otherwise mark "pending".
 
 ## Workflow
+**Builds (user rule, 2026-12-21):** develop and test locally, send the user a locally built debug APK directly
+(`./gradlew :app:assembleDebug`, verify package + `scripts/check-manifest.sh`). Commit locally but do **not push to GitHub
+until the user says so**; the CI-signed release only happens on their request. Local builds use this machine's debug key,
+so they don't install over CI builds (and vice versa) – say so whenever switching.
 One milestone at a time; at the end report: implemented, files, tests actually run, PRD match, UI match,
 open issues, next milestone – then **wait for approval**. Never claim a test passed unless it ran.
