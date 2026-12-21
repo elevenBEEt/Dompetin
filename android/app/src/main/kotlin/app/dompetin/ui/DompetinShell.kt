@@ -192,8 +192,8 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
             if (ok && receiptActions != null) receiptActions.importReceipt({ try { file.readBytes() } finally { file.delete() } }, ::importDone) else file.delete()
         }
     }
-    // The file browser (not the photo picker), opened in the Screenshots folder; Downloads, Drive and gallery apps are in its menu.
-    val pickImage = rememberLauncherForActivityResult(ReceiptCamera.PickImage()) { uri ->
+    // "Any image" request: the phone offers its own choice (Gallery / Files…), and Gallery opens straight to your photos.
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null && receiptActions != null) receiptActions.importReceipt({ (resolver.openInputStream(uri) ?: throw IOException("no stream")).use { it.readBytes() } }, ::importDone)
     }
     fun scan() {
@@ -203,7 +203,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
         if (!launched) { cameraFile = null; file.delete(); toast = ToastUi("No camera app found. Upload a photo instead.", null) }
     }
     fun upload() {
-        if (runCatching { pickImage.launch(arrayOf("image/*")) }.isFailure) toast = ToastUi("No file browser found on this phone.", null)
+        if (runCatching { pickImage.launch("image/*") }.isFailure) toast = ToastUi("No gallery or file app found on this phone.", null)
     }
     // A receipt shared into Dompetin from another app (screenshot → Share → Dompetin) lands here.
     LaunchedEffect(shared) {
@@ -211,7 +211,10 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
         toast = ToastUi(s.message, null)
         if (s.openInbox) { tab = TAB_INBOX; settingsOpen = false }
     }
-    val onScan: (() -> Unit)? = if (receiptActions != null) ::scan else actions.onScan
+    // The scan button asks how: camera or gallery (like a QRIS scanner's gallery button).
+    var addSheet by rememberSaveable { mutableStateOf(false) }
+    BackHandler(addSheet) { addSheet = false }
+    val onScan: (() -> Unit)? = if (receiptActions != null) { { addSheet = true } } else actions.onScan
     val onUpload: (() -> Unit)? = if (receiptActions != null) ::upload else actions.onUpload
     // The open receipt is re-read whenever the queue changes (e.g. it finished reading while the sheet was open).
     LaunchedEffect(receiptId, ui.receipts) {
@@ -335,6 +338,13 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
         if (ledger != null) BottomSheet(route != null, onDismiss = { route = null }) {
             val r = route ?: return@BottomSheet
             key(r) { LedgerSheet(r, ui, ledger, draft, onClose = { route = null }, openEntry = ::openEntry, closed = ::closed, showToast = { m, u -> toast = ToastUi(m, u?.let { f -> { f(); toast = null } }) }) }
+        }
+
+        if (receiptActions != null) BottomSheet(addSheet, onDismiss = { addSheet = false }) {
+            AddReceiptSheet(
+                onCamera = { addSheet = false; scan() },
+                onGallery = { addSheet = false; upload() },
+            )
         }
 
         if (receiptActions != null) BottomSheet(receiptId != null && receiptReview != null, onDismiss = { receiptId = null }) {

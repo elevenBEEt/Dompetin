@@ -1,11 +1,7 @@
 package app.dompetin.ui
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import android.os.Environment
-import android.provider.DocumentsContract
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
@@ -25,21 +21,4 @@ object ReceiptCamera {
     }
 
     fun uriFor(context: Context, file: File): Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-
-    /**
-     * Upload: the file browser opens in the Screenshots folder (Pixel/Xiaomi: Pictures/Screenshots, Samsung:
-     * DCIM/Screenshots), not wherever the app last browsed (the backup folder). The other places stay one tap away.
-     */
-    class PickImage : ActivityResultContracts.OpenDocument() {
-        override fun createIntent(context: Context, input: Array<String>): Intent =
-            super.createIntent(context, input).putExtra(DocumentsContract.EXTRA_INITIAL_URI, startFolder())
-    }
-
-    @Suppress("DEPRECATION")
-    private fun startFolder(): Uri {
-        val root = Environment.getExternalStorageDirectory()
-        val folder = listOf("Pictures/Screenshots", "DCIM/Screenshots", "Screenshots", "Pictures", "DCIM")
-            .firstOrNull { runCatching { File(root, it).isDirectory }.getOrDefault(false) } ?: "Pictures/Screenshots"
-        return DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$folder")
-    }
 }

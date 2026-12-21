@@ -156,3 +156,9 @@ suite 63/63. Unverified on device: the file browser on your phone, sharing from 
 ### 0.4.2 – Upload started in the backup folder (user report)
 `ReceiptCamera.PickImage` sets `EXTRA_INITIAL_URI` to Pictures/Screenshots (or DCIM/Screenshots, Pictures, DCIM).
 Evidence: `PickImageTest` 1/1, app suite 64/64. Unverified on device: that the phone's file browser honours the start folder.
+
+### 0.4.3 – camera or gallery, like QRIS scanners (user request with bank-app screenshots)
+Scan opens "Add a receipt" (Take a photo / Choose from gallery). Gallery and Upload use `GET_CONTENT image/*`, so the
+phone shows its own Gallery/Files chooser. `PickImage` (OpenDocument + start folder) removed. Evidence: `InteractionTest`
+9/9 (scan → sheet → gallery starts GET_CONTENT image/*), app suite 65/65; render inspected: real-add-receipt. The
+sheet is a new screen in mockup style (visual QA pending on device).

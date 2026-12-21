@@ -117,6 +117,30 @@ private fun ReceiptCard(card: ReceiptCardUi, onOpen: (ReceiptCardUi) -> Unit, on
     }
 }
 
+/** Scan button: take a photo with the camera, or pick one (screenshots included) from the gallery. */
+@Composable
+fun AddReceiptSheet(onCamera: () -> Unit, onGallery: () -> Unit) {
+    val c = DompetinTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SheetHeader("Add a receipt", "Paper receipts, or screenshots from e-wallets, shops and bank apps.")
+        listOf(
+            Triple(IconKind.Scan, "Take a photo", onCamera),
+            Triple(IconKind.Upload, "Choose from gallery", onGallery),
+        ).forEach { (icon, label, action) ->
+            Row(
+                Modifier.fillMaxWidth().clip(DompetinShapes.tile).background(c.secondary).clickable(role = Role.Button, onClick = action)
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(Modifier.size(40.dp).clip(DompetinShapes.pill).background(c.safeTint), contentAlignment = Alignment.Center) {
+                    DompetinIcon(icon, c.safe, size = 22.dp)
+                }
+                Txt(label, DompetinType.button, c.label, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
 /** A receipt photo, decoded off the main thread at about the size shown. Falls back to the paper sketch. */
 @Composable
 fun ReceiptImage(path: String?, width: Dp, height: Dp, scanning: Boolean = false, modifier: Modifier = Modifier, crop: Boolean = true) {

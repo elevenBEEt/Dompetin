@@ -1,6 +1,12 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.4.3 – 2026-12-21
+- Scan button (top right) now asks: Take a photo, or Choose from gallery.
+- Gallery / Upload works like bank QRIS scanners: your phone offers Gallery or Files, and Gallery opens straight to
+  your photos and screenshots (replaces the 0.4.2 file-browser start folder).
+- Local debug build: installs over 0.4.1 / 0.4.2.
+
 ## 0.4.2 – 2026-12-21
 - Fix: Upload opened in the backup folder (the file browser remembers the last folder the app used). It now always
   starts in your Screenshots folder (or Pictures/DCIM if there's none); images only.

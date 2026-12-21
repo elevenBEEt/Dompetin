@@ -173,4 +173,5 @@ class RealDataScreenshotTest {
             {}, { _, _ -> }, {}, {},
         )
     }
+    @Test fun addReceiptSheet() = shot("add-receipt") { AddReceiptSheet({}, {}) }
 }

@@ -104,4 +104,29 @@ class InteractionTest {
         navLabel("Owed").performTouchInput { swipe(center, center - Offset(150f, 0f)) }
         compose.onNodeWithText("Accept Food").assertIsDisplayed() // Owed -> Inbox
     }
+
+    private class NoReceipts : ReceiptActions {
+        override fun importReceipt(read: suspend () -> ByteArray, done: (String?) -> Unit) = Unit
+        override fun openReceipt(id: String, done: (ReceiptReviewUi?) -> Unit) = done(null)
+        override fun acceptReceipt(id: String, draft: ReceiptDraft, done: (String?) -> Unit) = Unit
+        override fun quickAcceptReceipt(id: String, done: (String?) -> Unit) = Unit
+        override fun undoAcceptReceipt(id: String) = Unit
+        override fun discardReceipt(id: String, done: (String?) -> Unit) = Unit
+        override fun retryReceipt(id: String) = Unit
+    }
+
+    /** Scan offers camera or gallery; the gallery asks Android for "any image" (GET_CONTENT), like bank QRIS scanners. */
+    @Test fun scanOffersCameraOrGalleryAndGalleryAsksForAnyImage() {
+        val real = actions.copy(receipts = NoReceipts())
+        var activity: android.app.Activity? = null
+        compose.setContent { activity = androidx.compose.ui.platform.LocalContext.current as android.app.Activity; DompetinShell(DemoData.appUi().copy(receipts = emptyList()), real, versionName = "test", initialTab = 0, initialTheme = ThemeChoice.Light) }
+        compose.onNodeWithContentDescription("Scan a receipt").performClick()
+        compose.onNodeWithText("Take a photo").assertIsDisplayed()
+        compose.onNodeWithText("Choose from gallery").performClick()
+        compose.waitForIdle()
+        val started = org.robolectric.Shadows.shadowOf(activity!!).nextStartedActivityForResult?.intent
+        assertEquals(android.content.Intent.ACTION_GET_CONTENT, started?.action)
+        assertEquals("image/*", started?.type)
+        assertEquals(0, compose.onAllNodesWithText("Take a photo").fetchSemanticsNodes().size)
+    }
 }
