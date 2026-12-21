@@ -29,6 +29,8 @@ object DompetinType {
     val sectionTitle = TextStyle(fontFamily = ui, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp)
     val heroLabel = TextStyle(fontFamily = ui, fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
     val rowAmount = TextStyle(fontFamily = ui, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.02).em, lineHeight = 20.sp, fontFeatureSettings = tnum)
+    val rowTitle = TextStyle(fontFamily = ui, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
+    val caption13 = TextStyle(fontFamily = ui, fontSize = 13.sp, fontWeight = FontWeight.Normal, lineHeight = 18.sp)
     val body = TextStyle(fontFamily = ui, fontSize = 14.sp, fontWeight = FontWeight.Normal, lineHeight = 20.sp)
     val button = TextStyle(fontFamily = ui, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
     val chip = TextStyle(fontFamily = ui, fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)

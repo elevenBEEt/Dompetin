@@ -35,12 +35,31 @@ Decisions in force: ADR 0001 (name), 0002 (planning decisions), 0003 (M1 toolcha
 ### Next
 M2 – design system + mock-data UI. Needs from you: nothing blocking (C1–C4/C6 decided; C2/C3 assumed). I will start with tokens + Home and show screenshots produced by JVM screenshot tests (device QA remains pending).
 
-## M2 progress (in progress, not yet reported as done)
+## M2 – UI with mock data (built, awaiting approval)
 | Item | State | Evidence |
 |---|---|---|
-| C1/C2/C3 | Decided (user: "go with your recommendation") | `docs/UI_SPEC.md` |
-| `core:designsystem` tokens (colour light/dark, shapes, spacing, type) | Built | `:core:designsystem:assembleDebug` OK |
-| Inter variable font bundled (ADR 0004) | Built | rendered in token sheet |
-| JVM screenshot pipeline (Roborazzi + Robolectric, ADR 0005) | Working | `:core:designsystem:recordRoborazziDebug` produced `build/outputs/roborazzi/token-sheet-{light,dark}.png`; inspected: Inter renders, tokens/radii look as specified |
-| Screens (Home, Inbox, Owed, Stats, sheet, nav) | Not started | – |
-| Visual QA vs mockup screenshots | **Pending** – token sheet only, no screen compared yet | – |
+| `core:designsystem`: tokens, Inter, icons, primitives, segmented control, floating nav, bottom sheet, undo toast, motion (reduced-motion aware) | Built | `:core:designsystem:assembleDebug` |
+| Screens: Home, Inbox (+empty state), Review sheet, Owed, Stats, Settings (**proposed, C8**) + shell | Built | `:app:assembleDebug` |
+| Demo host `DemoActivity` + synthetic fixtures | Debug source set only | `app/src/debug`; release manifest/APK unaffected |
+| JVM interaction tests (review→accept, accept→undo, Owed filter, Settings/theme) | 4/4 passed | `:app:testDebugUnitTest` |
+| JVM screenshot renders (home, inbox, owed, stats, review × light/dark) | 10/10 rendered, **inspected by me** against `docs/design-reference/screenshots/` | `:app:recordRoborazziDebug` → `app/build/outputs/roborazzi/` |
+| `scripts/check.sh` after UI work | ALL CHECKS PASSED (device tests not executed); release APK + privacy gate OK | run in this session |
+
+**Visual QA is JVM-approximate (Robolectric), not device QA. Device QA pending.**
+
+### Deviations / unverified (M2)
+- Home hero is Safe-to-Spend-first (C2, decided) → differs from mockup by design. Mic dropped (C6). Header theme toggle replaced by Settings (C9).
+- Nav glass is a near-opaque fallback (alpha .95; no backdrop blur in Compose, C11). Dark nav may show faint ghost text behind it.
+- `switchOff` colour sampled approximately from the reference screenshot.
+- Segmented control and nav keep designed visual size with 48dp hit targets.
+- Contrast flagged, not changed (needs your call): tertiary text ≈3.3:1 on white; Transfer badge text on its tint is low.
+- Not built: Stats history drawer, excluded-from-spending tiles, recipient-memory rules, CSV export, Safe-to-Spend itemisation (M3b). Limit/starting-balance editors intentionally dropped (C3).
+- Split drawer is explanatory text only. Quick-add/Scan/Upload/Partial pay/Mark All Repaid are no-op callbacks in the demo host (wired in M5).
+- Strings hard-coded English (no resources / id-en localisation yet). Nav badge not announced to TalkBack yet. Sheet drag-to-dismiss and reduced-motion not exercised.
+- Release `MainActivity` is still the M1 diagnostic shell: the real UI is wired to data in M5.
+
+### Needs your approval (C8)
+Settings screen (Appearance, Privacy statement, Version) and the Inbox empty state were designed in mockup style by me.
+
+### Next
+M3a – financial engine (Rust `finance`, schema v2, migrations). Waiting for M2 approval.

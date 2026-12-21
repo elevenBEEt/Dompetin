@@ -9,8 +9,8 @@ question: *how much can I safely spend?* No accounts, no cloud, no WebView.
 > UI strings, app id and all new docs. Proposed application id: `app.dompetin` (pending approval).
 
 ## Status
-Plan approved; **M1 (foundation) built, awaiting approval** – see `docs/IMPLEMENTATION_STATUS.md` (the progress
-record). Do not start M2 until the user approves M1. Decisions: `docs/decisions/`.
+Plan approved; **M1 approved; M2 (UI with mock data) built, awaiting approval** – see `docs/IMPLEMENTATION_STATUS.md` (the progress
+record). Do not start M3 until the user approves M2. Decisions: `docs/decisions/`.
 
 ## Authority (in order)
 1. Financial correctness, privacy, data safety (PRD §5, §8, §12, §20–23, §37).

@@ -28,6 +28,7 @@ data class DompetinColors(
     val transferTint: Color,
     val error: Color,
     val errorTint: Color,
+    val switchOff: Color,
     val isDark: Boolean,
 )
 
@@ -53,6 +54,7 @@ val LightColors = DompetinColors(
     transferTint = Color(0x248E8E93), // .14
     error = Color(0xFFD93025),
     errorTint = Color(0x1CD93025), // .11
+    switchOff = Color(0xFFD1D1D6), // sampled from reference screenshot (approx.), see UI_SPEC deviations
     isDark = false,
 )
 
@@ -78,5 +80,6 @@ val DarkColors = DompetinColors(
     transferTint = Color(0x2998989D),
     error = Color(0xFFFF453A),
     errorTint = Color(0x29FF453A),
+    switchOff = Color(0xFF39393D), // sampled approx.
     isDark = true,
 )

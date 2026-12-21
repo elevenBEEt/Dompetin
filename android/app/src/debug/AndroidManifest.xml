@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- DEBUG-ONLY demo host: fixtures + in-memory state. Never part of release builds. -->
+        <activity
+            android:name="app.dompetin.demo.DemoActivity"
+            android:exported="true"
+            android:label="Dompetin demo (fixtures)"
+            android:theme="@style/Theme.Dompetin">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

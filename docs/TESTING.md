@@ -29,3 +29,8 @@ SDK setup: download Google `commandlinetools-linux-*_latest.zip`, `sdkmanager --
 
 ## Conventions
 Bug fixes: reproduce → failing test → fix → targeted → related → full (`PRD §26.5`). Fixtures synthetic/consented only.
+
+## UI screenshots (M2)
+`cd android && ./gradlew :app:recordRoborazziDebug` renders the screens (Robolectric, JVM) to `app/build/outputs/roborazzi/*.png`
+(a plain `testDebugUnitTest` runs the assertions but writes no PNGs). Compare by eye with `docs/design-reference/screenshots/`.
+This is not device QA. Demo app on a phone: `assembleDebug`, launcher "Dompetin demo (fixtures)".
