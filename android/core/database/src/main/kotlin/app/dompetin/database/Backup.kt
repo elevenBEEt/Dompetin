@@ -248,6 +248,22 @@ class BackupStore(
 
     suspend fun export(password: String?): ByteArray = BackupFormat.encode(snapshot(), password)
 
+    /** A backup file plus the [fingerprint] of what it contains, both from one consistent read. */
+    suspend fun exportWithFingerprint(password: String?): Pair<ByteArray, String> {
+        val s = snapshot()
+        return BackupFormat.encode(s, password) to fingerprint(s)
+    }
+
+    /** Fingerprint of the current data, to tell whether anything changed since the last backup. */
+    suspend fun fingerprint(): String = fingerprint(snapshot())
+
+    private fun fingerprint(s: BackupSnapshot): String {
+        // Ignore the backup bookkeeping itself, or every backup would "change" the data.
+        val content = s.copy(createdAt = 0, settings = s.settings.filter { it.key != LAST_BACKUP_KEY })
+        return MessageDigest.getInstance("SHA-256").digest(BackupJson.write(content).toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
+
     /** Reads and checks [bytes] without changing anything. */
     fun inspect(bytes: ByteArray, password: String?): Pair<BackupSnapshot, BackupPreview> {
         val s = BackupFormat.decode(bytes, password)
@@ -308,7 +324,11 @@ class BackupStore(
         s.obligations.forEach { if (it.paidTransactionId != null && it.paidTransactionId !in txIds) fail("bill payment") }
     }
 
-    companion object { const val KEEP = 3 }
+    companion object {
+        const val KEEP = 3
+        /** Setting holding the time of the last successful backup (epoch ms). */
+        const val LAST_BACKUP_KEY = "last_backup_at"
+    }
 }
 
 /**

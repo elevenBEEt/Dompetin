@@ -119,6 +119,10 @@ class RealDataScreenshotTest {
     }
     @Test fun settings() { seed(); val ui = c.state.value!!; shot("settings") { SettingsScreen(ThemeChoice.System, {}, "0.2.0", {}, ui.settings, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) } }
     @Test @Config(qualifiers = "w411dp-h2400dp") fun settingsFull() { seed(); val ui = c.state.value!!; shot("settings-full") { SettingsScreen(ThemeChoice.System, {}, "0.3.0", {}, ui.settings, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) } }
+    @Test @Config(qualifiers = "w411dp-h2400dp") fun settingsBackupSet() {
+        seed(); val s = c.state.value!!.settings!!.copy(lastBackup = "Last backup: 21 Dec 2026, 20:09", backupFolder = "Dompetin backups", autoBackup = true, backupPassword = true)
+        shot("settings-backup-on") { SettingsScreen(ThemeChoice.System, {}, "0.3.1", {}, s, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) }
+    }
     @Test fun entrySheet() {
         seed()
         val ui = c.state.value!!
@@ -129,7 +133,10 @@ class RealDataScreenshotTest {
         val ui = c.state.value!!
         shot("entry-lent", dark = true) { EntrySheet(ui.form!!, EntryDraft(EntryKind.Lent, "100000", person = "Father"), {}, { _, _ -> }) }
     }
-    @Test fun backupSheet() = shot("backup") { BackupSheet({}, {}) }
+    @Test fun passwordSheet() = shot("backup-password") { BackupPasswordSheet(true, {}, { _, _ -> }) }
+    @Test fun restoreListSheet() = shot("restore-list") {
+        RestoreListSheet(listOf(BackupFileUi("a", "21 Dec 2026, 20:09", "14 KB"), BackupFileUi("b", "20 Dec 2026, 18:42", "13 KB")), {}, {}, {})
+    }
     @Test fun restorePasswordSheet() = shot("restore-password") { RestorePasswordSheet(true, {}, {}) }
     @Test fun restoreConfirmSheet() = shot("restore-confirm") { RestoreConfirmSheet("Backup from 20 Jan 2024, 10:00 · 2 accounts · 14 entries", {}, {}) }
     @Test fun accountSheet() = shot("account") { AccountSheet(true, {}, { _, _, _, _, _ -> }) }

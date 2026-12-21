@@ -1,6 +1,7 @@
 package app.dompetin.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -267,25 +268,61 @@ private fun LabeledSwitch(checked: Boolean, onChange: (Boolean) -> Unit, label: 
     }
 }
 
-/** Back up now: optional password, then the system "save as" picker. The password is never stored. */
+/** Sets or changes the backup password saved on this phone (ADR 0008). Never shown again once saved. */
 @Composable
-fun BackupSheet(onCancel: () -> Unit, onChoose: (String?) -> Unit) {
+fun BackupPasswordSheet(hasPassword: Boolean, onCancel: () -> Unit, onSave: (password: String?, report: (String?) -> Unit) -> Unit) {
     var pw by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SheetHeader("Back up now", "Everything in Dompetin goes into one file. You choose where to save it.")
-        Field("Password (optional)", pw, { pw = it; error = null }, placeholder = "Leave empty for no password", password = true)
-        if (pw.isNotEmpty()) {
-            Field("Repeat password", again, { again = it; error = null }, password = true)
-            Txt("If you forget this password, the backup can't be opened. Nobody can recover it.", DompetinType.caption, DompetinTheme.colors.labelSecondary)
-        } else {
-            Txt("Without a password, anyone who gets the file can read your entries.", DompetinType.caption, DompetinTheme.colors.labelSecondary)
-        }
+        SheetHeader(
+            if (hasPassword) "Change backup password" else "Set a backup password",
+            "Backups from now on are locked with it. It's saved on this phone, so automatic backups don't need you.",
+        )
+        Field("Password", pw, { pw = it; error = null }, password = true)
+        Field("Repeat password", again, { again = it; error = null }, password = true)
+        Txt(
+            "If you lose this phone, you need this password to open your backups. Nobody can recover it, so write it down somewhere safe.",
+            DompetinType.caption, DompetinTheme.colors.labelSecondary,
+        )
         ErrorLine(error)
-        SaveRow("Save backup", onCancel, {
-            if (pw.isNotEmpty() && pw != again) error = "The passwords don't match." else onChoose(pw.ifEmpty { null })
+        SaveRow("Save password", onCancel, {
+            when {
+                pw.length < 4 -> error = "Use at least 4 characters."
+                pw != again -> error = "The passwords don't match."
+                else -> onSave(pw) { err -> error = err }
+            }
         })
+        if (hasPassword) {
+            PillButton("Turn password off", ButtonKind.Subtle, { onSave(null) { err -> error = err } }, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/** Restore: the backups in the chosen folder, newest first, or any other file. */
+@Composable
+fun RestoreListSheet(files: List<BackupFileUi>?, onCancel: () -> Unit, onPick: (BackupFileUi) -> Unit, onOther: () -> Unit) {
+    val c = DompetinTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SheetHeader("Restore from a backup", "Pick the backup to bring back. You'll see what's in it before anything changes.")
+        when {
+            files == null -> Txt("Looking in your backup folder…", DompetinType.body, c.labelSecondary)
+            files.isEmpty() -> Txt("No Dompetin backups in your backup folder yet.", DompetinType.body, c.labelSecondary)
+            else -> Column(Modifier.clip(DompetinShapes.card).background(c.surface)) {
+                files.forEachIndexed { i, f ->
+                    if (i > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Hairline() }
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onPick(f) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Txt(f.title, DompetinType.rowTitle, c.label, modifier = Modifier.weight(1f))
+                        Txt(f.detail, DompetinType.caption13, c.labelSecondary)
+                    }
+                }
+            }
+        }
+        PillButton("Choose another file", ButtonKind.Secondary, onOther, Modifier.fillMaxWidth())
+        PillButton("Cancel", ButtonKind.Subtle, onCancel, Modifier.fillMaxWidth())
     }
 }
 

@@ -11,6 +11,7 @@ import app.dompetin.bridge.TxKind
 import app.dompetin.bridge.TxStatus
 import app.dompetin.bridge.nativeengine.EngineException
 import app.dompetin.database.BackupException
+import app.dompetin.database.BackupFormat
 import app.dompetin.database.BackupStore
 import app.dompetin.database.CsvExport
 import app.dompetin.database.LedgerRepository
@@ -24,6 +25,8 @@ import app.dompetin.ui.ActivityFilter
 import app.dompetin.ui.ActivityRowUi
 import app.dompetin.ui.AppUi
 import app.dompetin.ui.BackupCheck
+import app.dompetin.ui.BackupFileUi
+import app.dompetin.ui.BackupSource
 import app.dompetin.ui.BadgeUi
 import app.dompetin.ui.BillRowUi
 import app.dompetin.ui.BreakdownUi
@@ -72,6 +75,7 @@ class AppController(
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val backups: BackupStore? = null,
+    private val place: BackupPlace? = null,
 ) : LedgerActions {
     private val _state = MutableStateFlow<AppUi?>(null)
     val state: StateFlow<AppUi?> = _state
@@ -240,7 +244,14 @@ class AppController(
             bills = bills,
             reserve = fmt(repo.savingsReserve()),
             safePeriodIndex = repo.safePeriod().ordinal,
-            lastBackup = repo.setting(KEY_LAST_BACKUP)?.toLongOrNull()?.let { "Last backup: ${localDateTime(it)}" } ?: "Not backed up yet",
+            lastBackup = when {
+                place?.autoFailed == true -> "The last automatic backup failed. Choose the folder again or tap Back up now."
+                else -> repo.setting(BackupStore.LAST_BACKUP_KEY)?.toLongOrNull()?.let { "Last backup: ${localDateTime(it)}" } ?: "Not backed up yet"
+            },
+            backupFolder = place?.folderName,
+            autoBackup = place?.auto == true,
+            backupPassword = place?.password != null,
+            backupFailed = place?.autoFailed == true,
         )
 
         val defaultAccount = repo.setting(LedgerRepository.KEY_DEFAULT_ACCOUNT)?.takeIf { id -> accounts.any { it.id == id } }
@@ -501,22 +512,96 @@ class AppController(
 
     override fun setStatsPeriod(index: Int) = run({}) { statsIndex = index.coerceIn(0, periodLabels.size - 1) }
 
-    // ---------- backup (PRD §22) ----------
+    // ---------- backup (PRD §22, ADR 0008) ----------
 
     private fun localDateTime(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone()).format(fullDate)
     private fun store() = backups ?: throw UserError("Backup isn't available here.")
+    private fun folder() = place?.takeIf { it.hasFolder } ?: throw UserError("Choose a backup folder first.")
+    private val fileStamp = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss", Locale.ENGLISH)
 
-    override fun backup(password: String?, write: suspend (ByteArray) -> Unit, done: (String?) -> Unit) = run(done) {
-        val bytes = withContext(Dispatchers.Default) { store().export(password?.takeIf { it.isNotEmpty() }) }
-        writeFile(write, bytes)
-        repo.putSetting(KEY_LAST_BACKUP, clock().toString())
+    override fun chooseBackupFolder(folder: String, done: (String?) -> Unit) = run(done) {
+        val p = place ?: throw UserError("Backup isn't available here.")
+        val first = !p.hasFolder
+        try { withContext(Dispatchers.IO) { p.chooseFolder(folder) } } catch (e: SecurityException) {
+            throw UserError("Dompetin can't use that folder. Pick another one.")
+        }
+        if (first) p.auto = true // the point of a folder is daily backups; the switch is right there to turn off
     }
 
-    override fun checkBackup(read: suspend () -> ByteArray, password: String?, done: (BackupCheck) -> Unit) {
+    override fun setAutoBackup(on: Boolean) = run({}) { place?.auto = on }
+
+    override fun setBackupPassword(password: String?, done: (String?) -> Unit) = run(done) {
+        val p = place ?: throw UserError("Backup isn't available here.")
+        withContext(Dispatchers.Default) { p.setPassword(password?.takeIf { it.isNotEmpty() }) }
+        p.lastFingerprint = null // the next automatic backup uses the new password even if nothing else changed
+    }
+
+    override fun backupNow(done: (String?) -> Unit) = run(done) { backupToFolder() }
+
+    /** Called when the user leaves the app: one backup a day, only if something changed since the last one. */
+    fun autoBackupIfDue() = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        mutex.withLock {
+            val p = place ?: return@withLock
+            if (!p.auto || !p.hasFolder || backups == null) return@withLock
+            val last = repo.setting(BackupStore.LAST_BACKUP_KEY)?.toLongOrNull()
+            if (last != null && localDate(last) == localDate(clock())) return@withLock
+            try {
+                if (withContext(Dispatchers.Default) { backups.fingerprint() } == p.lastFingerprint) return@withLock
+                backupToFolder()
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                p.autoFailed = true
+            }
+            runCatching { refresh() }
+        }
+    }
+
+    private suspend fun backupToFolder() {
+        val p = folder()
+        val now = clock()
+        val (bytes, fingerprint) = withContext(Dispatchers.Default) { store().exportWithFingerprint(p.password) }
+        val name = "${BackupPlace.PREFIX}${Instant.ofEpochMilli(now).atZone(zone()).format(fileStamp)}.${BackupFormat.FILE_EXTENSION}"
+        try {
+            withContext(Dispatchers.IO) {
+                p.write(name, bytes)
+                p.list().drop(BackupPlace.KEEP).forEach { old -> runCatching { p.delete(old.id) } }
+            }
+        } catch (e: java.io.IOException) {
+            throw UserError("Couldn't save to the backup folder. Choose the folder again.")
+        } catch (e: SecurityException) {
+            throw UserError("Couldn't save to the backup folder. Choose the folder again.")
+        }
+        repo.putSetting(BackupStore.LAST_BACKUP_KEY, now.toString())
+        p.lastFingerprint = fingerprint
+        p.autoFailed = false
+    }
+
+    override fun backupFiles(done: (List<BackupFileUi>) -> Unit) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val files = runCatching { withContext(Dispatchers.IO) { place?.takeIf { it.hasFolder }?.list().orEmpty() } }.getOrDefault(emptyList())
+            done(files.map { f ->
+                val kb = (f.size + 1023) / 1024
+                BackupFileUi(f.id, if (f.modified > 0) localDateTime(f.modified) else f.name, if (kb >= 1024) "%.1f MB".format(Locale.ENGLISH, kb / 1024.0) else "$kb KB")
+            })
+        }
+    }
+
+    private suspend fun read(source: BackupSource): ByteArray = withContext(Dispatchers.IO) {
+        when (source) {
+            is BackupSource.Picked -> source.read()
+            is BackupSource.InFolder -> folder().read(source.id)
+        }
+    }
+
+    /** The password typed now, or else the one saved on this phone. */
+    private fun passwordFor(typed: String?): String? = typed?.takeIf { it.isNotEmpty() } ?: place?.password
+
+    override fun checkBackup(source: BackupSource, password: String?, done: (BackupCheck) -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val typed = password?.takeIf { it.isNotEmpty() }
             val result = try {
-                val bytes = withContext(Dispatchers.IO) { read() }
-                val (_, p) = withContext(Dispatchers.Default) { store().inspect(bytes, password?.takeIf { it.isNotEmpty() }) }
+                val bytes = read(source)
+                val (_, p) = withContext(Dispatchers.Default) { store().inspect(bytes, passwordFor(typed)) }
                 val accounts = if (p.accounts == 1) "1 account" else "${p.accounts} accounts"
                 val entries = if (p.entries == 1) "1 entry" else "${p.entries} entries"
                 BackupCheck.Ready("Backup from ${localDateTime(p.createdAt)} · $accounts · $entries")
@@ -524,7 +609,8 @@ class AppController(
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 when (t) {
                     is BackupException.PasswordNeeded -> BackupCheck.NeedsPassword(wrongPassword = false)
-                    is BackupException.WrongPassword -> BackupCheck.NeedsPassword(wrongPassword = true)
+                    // A saved password that doesn't fit (an older backup, say) just means: ask.
+                    is BackupException.WrongPassword -> BackupCheck.NeedsPassword(wrongPassword = typed != null)
                     else -> BackupCheck.Failed(backupMessage(t))
                 }
             }
@@ -532,12 +618,13 @@ class AppController(
         }
     }
 
-    override fun restoreBackup(read: suspend () -> ByteArray, password: String?, done: (String?) -> Unit) {
+    override fun restoreBackup(source: BackupSource, password: String?, done: (String?) -> Unit) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val err = mutex.withLock {
                 val e = try {
-                    val bytes = withContext(Dispatchers.IO) { read() }
-                    store().restore(bytes, password?.takeIf { it.isNotEmpty() })
+                    val bytes = read(source)
+                    store().restore(bytes, passwordFor(password))
+                    place?.lastFingerprint = null
                     null
                 } catch (t: Throwable) {
                     if (t is kotlinx.coroutines.CancellationException) throw t
@@ -591,5 +678,4 @@ class AppController(
         else -> "Couldn't save that. Nothing was changed."
     }
 
-    private companion object { const val KEY_LAST_BACKUP = "last_backup_at" }
 }

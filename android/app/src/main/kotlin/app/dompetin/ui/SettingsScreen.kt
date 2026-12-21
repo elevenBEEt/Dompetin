@@ -32,6 +32,9 @@ data class SettingsActions(
     val onBackup: () -> Unit = {},
     val onRestore: () -> Unit = {},
     val onExportCsv: () -> Unit = {},
+    val onChooseFolder: () -> Unit = {},
+    val onAutoBackup: (Boolean) -> Unit = {},
+    val onPassword: () -> Unit = {},
 )
 
 /** Settings (C8, designed in the mockup's style). */
@@ -118,13 +121,29 @@ fun SettingsScreen(
         if (ui != null && actions != null) {
             SectionTitle("Backup")
             Card {
-                Txt(ui.lastBackup, DompetinType.button, c.label)
+                Txt(ui.lastBackup, DompetinType.button, if (ui.backupFailed) c.errorText else c.label)
                 Txt(
-                    "Save a copy of everything to a file you choose, for example in Downloads or Google Drive. Keep it somewhere safe: uninstalling Dompetin deletes its data.",
+                    "Backups go to a folder you choose, for example in Downloads or Google Drive. Keep it somewhere safe: uninstalling Dompetin deletes its data.",
                     DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
                 )
-                PillButton("Back up now", ButtonKind.Primary, actions.onBackup, Modifier.fillMaxWidth())
-                PillButton("Restore from a backup", ButtonKind.Secondary, actions.onRestore, Modifier.fillMaxWidth().padding(top = 8.dp))
+                SettingRow("Backup folder", ui.backupFolder ?: "Not chosen yet", if (ui.backupFolder == null) "Choose" else "Change", actions.onChooseFolder)
+                Hairline()
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                        Txt("Back up every day", DompetinType.button, c.label)
+                        Txt("When you leave the app, if anything changed. Keeps the last 7.", DompetinType.caption13, c.labelSecondary)
+                    }
+                    DompetinSwitch(ui.autoBackup, actions.onAutoBackup, "Back up every day")
+                }
+                Hairline()
+                SettingRow(
+                    "Password",
+                    if (ui.backupPassword) "On. Saved on this phone; you need it to open backups." else "Off. Anyone with the file can read it.",
+                    if (ui.backupPassword) "Change" else "Set",
+                    actions.onPassword,
+                )
+                PillButton("Back up now", ButtonKind.Primary, actions.onBackup, Modifier.fillMaxWidth().padding(top = 10.dp))
+                PillButton("Restore from a backup", ButtonKind.Secondary, actions.onRestore, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp))
                 Hairline()
                 Txt("Export entries as CSV", DompetinType.button, c.label, modifier = Modifier.padding(top = 12.dp))
                 Txt("A spreadsheet of your entries. It isn't encrypted, so anyone with the file can read it.", DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
@@ -144,5 +163,17 @@ fun SettingsScreen(
         }
         SectionTitle("About")
         Card { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Txt("Version", DompetinType.body, c.label); Txt(versionName, DompetinType.body, c.labelSecondary) } }
+    }
+}
+
+@Composable
+private fun SettingRow(title: String, value: String, button: String, onClick: () -> Unit) {
+    val c = DompetinTheme.colors
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Txt(title, DompetinType.button, c.label)
+            Txt(value, DompetinType.caption13, c.labelSecondary, maxLines = 2)
+        }
+        PillButton(button, ButtonKind.Secondary, onClick)
     }
 }

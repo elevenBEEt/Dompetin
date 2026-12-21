@@ -123,3 +123,12 @@ Rules in ADR 0008.
 
 Gaps: no receipt images in backups yet (none exist), no button to restore the automatic safety copy, CSV is entries
 only (no filtered/account/IOU exports). Unverified on device: the file picker, Google Drive as target, large files.
+
+### 0.3.1 – backup folder, daily automatic backup, saved password (user request)
+| Item | State | Evidence |
+|---|---|---|
+| Choose folder once, Back up now into it, daily auto backup on leaving the app if changed, keep 7, restore list, saved password (AndroidKeyStore) | Built | `AppControllerTest` 13/13 (folder + saved password + restore from folder, saved password mismatch asks, once a day and only when changed, keep 7 and never other files, auto off, failure shown) |
+| Settings Backup card (folder, daily switch, password), password sheet, restore list | Built | `RealDataScreenshotTest` 18/18; renders inspected: settings-backup-on, backup-password, restore-list |
+
+Unverified on device (no emulator): the folder picker and persisted permission (incl. Google Drive), AndroidKeyStore
+sealing (Robolectric has no keystore, tests use an in-memory place), backup on leaving the app before Android kills it.

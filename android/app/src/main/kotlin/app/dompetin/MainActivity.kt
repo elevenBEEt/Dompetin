@@ -44,4 +44,10 @@ class MainActivity : ComponentActivity() {
         // The day may have changed while in the background (Safe-to-Spend days left, "Today" labels).
         (application as DompetinApp).controller.refreshAsync()
     }
+
+    override fun onStop() {
+        super.onStop()
+        // Leaving the app (not rotating): the daily automatic backup, if it is on and anything changed (ADR 0008).
+        if (!isChangingConfigurations) (application as DompetinApp).controller.autoBackupIfDue()
+    }
 }

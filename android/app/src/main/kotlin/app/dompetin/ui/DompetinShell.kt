@@ -1,6 +1,5 @@
 package app.dompetin.ui
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -123,40 +122,49 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     }
     BackHandler(route != null) { route = null }
 
-    // Backup/restore flow. Passwords and the picked file live only in memory (never saved state):
+    // Backup/restore flow (ADR 0008). A typed password and the picked file live only in memory (never saved state):
     // after process death the flow simply closes and nothing has changed.
     val resolver = LocalContext.current.contentResolver
-    var fileSheet by remember { mutableStateOf<String?>(null) } // "backup", "restore-pw", "restore-pw-wrong", "restore-confirm"
-    var backupPassword by remember { mutableStateOf<String?>(null) }
-    var restoreUri by remember { mutableStateOf<Uri?>(null) }
+    var fileSheet by remember { mutableStateOf<String?>(null) } // "password", "restore-list", "restore-pw", "restore-pw-wrong", "restore-confirm"
+    var restoreSource by remember { mutableStateOf<BackupSource?>(null) }
     var restorePassword by remember { mutableStateOf<String?>(null) }
     var restoreSummary by remember { mutableStateOf("") }
-    fun closeFileSheet() { fileSheet = null; backupPassword = null; restorePassword = null; restoreUri = null }
-    fun writer(uri: Uri): suspend (ByteArray) -> Unit = { bytes ->
-        (resolver.openOutputStream(uri, "wt") ?: throw IOException("no stream")).use { it.write(bytes) }
-    }
-    fun reader(uri: Uri): suspend () -> ByteArray = {
-        (resolver.openInputStream(uri) ?: throw IOException("no stream")).use { it.readBytes() }
-    }
-    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val pw = backupPassword
-        backupPassword = null
-        if (uri != null && ledger != null) ledger.backup(pw, writer(uri)) { err -> toast = ToastUi(err ?: "Backup saved", null) }
+    var restoreFiles by remember { mutableStateOf<List<BackupFileUi>?>(null) }
+    var afterFolder by remember { mutableStateOf<String?>(null) } // what to do once a folder is chosen: "backup" or "auto"
+    fun closeFileSheet() { fileSheet = null; restorePassword = null; restoreSource = null; restoreFiles = null }
+    fun message(err: String?, ok: String) { toast = ToastUi(err ?: ok, null) }
+    val chooseFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val then = afterFolder
+        afterFolder = null
+        if (uri != null && ledger != null) ledger.chooseBackupFolder(uri.toString()) { err ->
+            when {
+                err != null -> message(err, "")
+                then == "backup" -> ledger.backupNow { e -> message(e, "Backup saved") }
+                then == "auto" -> { ledger.setAutoBackup(true); message(null, "Daily backup is on") }
+                else -> message(null, "Backups will be saved there")
+            }
+        }
     }
     val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null && ledger != null) ledger.exportCsv(writer(uri)) { err -> toast = ToastUi(err ?: "Exported. This file isn't encrypted.", null) }
+        if (uri != null && ledger != null) ledger.exportCsv({ bytes ->
+            (resolver.openOutputStream(uri, "wt") ?: throw IOException("no stream")).use { it.write(bytes) }
+        }) { err -> message(err, "Exported. This file isn't encrypted.") }
     }
-    fun check(uri: Uri, password: String?) {
-        ledger?.checkBackup(reader(uri), password) { result ->
+    fun check(source: BackupSource, password: String?) {
+        restoreSource = source
+        ledger?.checkBackup(source, password) { result ->
             when (result) {
                 is BackupCheck.Ready -> { restoreSummary = result.summary; fileSheet = "restore-confirm" }
                 is BackupCheck.NeedsPassword -> fileSheet = if (result.wrongPassword) "restore-pw-wrong" else "restore-pw"
-                is BackupCheck.Failed -> { closeFileSheet(); toast = ToastUi(result.message, null) }
+                is BackupCheck.Failed -> { closeFileSheet(); message(result.message, "") }
             }
         }
     }
     val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { restoreUri = uri; restorePassword = null; check(uri, null) }
+        if (uri != null) {
+            restorePassword = null
+            check(BackupSource.Picked { (resolver.openInputStream(uri) ?: throw IOException("no stream")).use { it.readBytes() } }, null)
+        }
     }
     BackHandler(fileSheet != null) { closeFileSheet() }
 
@@ -197,8 +205,20 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                                     onRemoveBill = { b -> l.removeBill(b.id); toast = ToastUi("Removed ${b.name}", null) },
                                     onReserve = { route = "reserve" },
                                     onSafePeriod = l::setSafePeriod,
-                                    onBackup = { fileSheet = "backup" },
-                                    onRestore = { openBackup.launch(arrayOf("*/*")) },
+                                    onBackup = {
+                                        if (ui.settings?.backupFolder == null) { afterFolder = "backup"; chooseFolder.launch(null) }
+                                        else l.backupNow { err -> message(err, "Backup saved") }
+                                    },
+                                    onRestore = {
+                                        if (ui.settings?.backupFolder == null) openBackup.launch(arrayOf("*/*"))
+                                        else { restoreFiles = null; fileSheet = "restore-list"; l.backupFiles { restoreFiles = it } }
+                                    },
+                                    onChooseFolder = { afterFolder = null; chooseFolder.launch(null) },
+                                    onAutoBackup = { on ->
+                                        if (on && ui.settings?.backupFolder == null) { afterFolder = "auto"; chooseFolder.launch(null) }
+                                        else l.setAutoBackup(on)
+                                    },
+                                    onPassword = { fileSheet = "password" },
                                     onExportCsv = { saveCsv.launch("dompetin-entries-${LocalDate.now()}.csv") },
                                 )
                             })
@@ -258,18 +278,23 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
             val sheet = fileSheet ?: return@BottomSheet
             key(sheet) {
                 when (sheet) {
-                    "backup" -> BackupSheet(::closeFileSheet) { pw ->
-                        backupPassword = pw
+                    "password" -> BackupPasswordSheet(ui.settings?.backupPassword == true, ::closeFileSheet) { pw, report ->
+                        ledger.setBackupPassword(pw) { err ->
+                            report(err)
+                            if (err == null) { closeFileSheet(); message(null, if (pw == null) "Password turned off" else "Password saved") }
+                        }
+                    }
+                    "restore-list" -> RestoreListSheet(restoreFiles, ::closeFileSheet, onPick = { f -> restorePassword = null; check(BackupSource.InFolder(f.id), null) }) {
                         fileSheet = null
-                        saveBackup.launch("dompetin-backup-${LocalDate.now()}.dompetin")
+                        openBackup.launch(arrayOf("*/*"))
                     }
                     "restore-pw", "restore-pw-wrong" -> RestorePasswordSheet(sheet == "restore-pw-wrong", ::closeFileSheet) { pw ->
                         restorePassword = pw
-                        restoreUri?.let { check(it, pw) } ?: closeFileSheet()
+                        restoreSource?.let { check(it, pw) } ?: closeFileSheet()
                     }
                     "restore-confirm" -> RestoreConfirmSheet(restoreSummary, ::closeFileSheet) { report ->
-                        val uri = restoreUri
-                        if (uri == null) closeFileSheet() else ledger.restoreBackup(reader(uri), restorePassword) { err ->
+                        val source = restoreSource
+                        if (source == null) closeFileSheet() else ledger.restoreBackup(source, restorePassword) { err ->
                             report(err)
                             if (err == null) { closeFileSheet(); toast = ToastUi("Restored", null) }
                         }

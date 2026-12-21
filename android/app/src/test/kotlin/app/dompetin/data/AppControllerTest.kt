@@ -10,6 +10,7 @@ import app.dompetin.database.LedgerRepository
 import app.dompetin.ui.AccountKindUi
 import app.dompetin.ui.AppUi
 import app.dompetin.ui.BackupCheck
+import app.dompetin.ui.BackupSource
 import app.dompetin.ui.EntryDraft
 import app.dompetin.ui.EntryKind
 import app.dompetin.ui.OwedDirection
@@ -51,6 +52,7 @@ class AppControllerTest {
     private var now = 19_742L * 86_400_000L + 10 * 3_600_000L
     private var tick = now
     private lateinit var safety: File
+    private val place = FakePlace()
 
     @Before
     fun setUp() {
@@ -60,7 +62,7 @@ class AppControllerTest {
         val repo = LedgerRepository(db, engine, clock = { tick++ }, zone = { ZoneOffset.UTC })
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         safety = File(context.filesDir, "controller-backups").also { it.deleteRecursively() }
-        c = AppController(repo, engine, scope, clock = { now }, zone = { ZoneOffset.UTC }, backups = BackupStore(db, repo, safety, clock = { now }))
+        c = AppController(repo, engine, scope, clock = { now }, zone = { ZoneOffset.UTC }, backups = BackupStore(db, repo, safety, clock = { now }), place = place)
         runBlocking { c.start().join() }
     }
 
@@ -211,49 +213,134 @@ class AppControllerTest {
         assertTrue(ui.home.dailyLine!!.endsWith("for today"))
     }
 
-    private fun check(bytes: ByteArray, password: String?): BackupCheck = runBlocking {
+    /** The chosen folder, in memory. */
+    private class FakePlace : BackupPlace {
+        val files = linkedMapOf<String, ByteArray>()
+        var failWrites = false
+        private var folder: String? = null
+        private var pw: String? = null
+        override val folderName get() = folder
+        override var auto = false
+        override val password get() = pw
+        override fun setPassword(password: String?) { pw = password }
+        override var lastFingerprint: String? = null
+        override var autoFailed = false
+        override fun chooseFolder(folder: String): String { this.folder = "Backups"; return "Backups" }
+        override fun write(name: String, bytes: ByteArray) { if (failWrites) throw IOException("full"); files[name] = bytes }
+        override fun list() = files.keys.filter(::isOurs).sortedDescending().map { BackupFile(it, it, 0, files[it]!!.size.toLong()) }
+        override fun read(id: String) = files[id] ?: throw IOException("gone")
+        override fun delete(id: String) { files.remove(id) }
+    }
+
+    private fun check(source: BackupSource, password: String?): BackupCheck = runBlocking {
         val d = CompletableDeferred<BackupCheck>()
-        c.checkBackup({ bytes }, password) { d.complete(it) }
+        c.checkBackup(source, password) { d.complete(it) }
         withTimeout(20_000) { d.await() }
     }
 
+    private fun check(bytes: ByteArray, password: String?) = check(BackupSource.Picked { bytes }, password)
+
+    private fun autoBackup() = runBlocking { c.autoBackupIfDue().join() }
+
+    private fun spend(amount: String = "25000") = assertNull(act { c.save(EntryDraft(amountText = amount, categoryId = "cat-food", accountId = cash()), it) })
+
     @Test
-    fun backupThenRestoreBringsBackTheLedgerAndKeepsASafetyCopy() {
+    fun backupGoesToTheChosenFolderWithTheSavedPassword() {
         account()
-        assertEquals("Not backed up yet", ui.settings!!.lastBackup)
-        var file = ByteArray(0)
-        assertNull(act { c.backup("pin 1234", { file = it }, it) })
-        assertTrue(file.isNotEmpty())
+        assertEquals("Choose a backup folder first.", act { c.backupNow(it) })
+        assertNull(act { c.chooseBackupFolder("content://tree/backups", it) })
+        assertEquals("Backups", ui.settings!!.backupFolder)
+        assertTrue("choosing a folder turns daily backup on", ui.settings!!.autoBackup)
+        assertNull(act { c.setBackupPassword("pin 1234", it) })
+        assertTrue(ui.settings!!.backupPassword)
+
+        assertNull(act { c.backupNow(it) })
+        val name = place.files.keys.single()
+        assertEquals("dompetin-backup-2024-01-20-100000.dompetin", name)
         assertTrue(ui.settings!!.lastBackup.startsWith("Last backup:"))
 
-        // Spend after the backup, then restore: the spend is gone, the safety copy holds it.
-        assertNull(act { c.save(EntryDraft(amountText = "25000", categoryId = "cat-food", accountId = cash()), it) })
-        assertEquals("Rp 975.000", ui.home.safeToSpend)
+        // Encrypted with the saved password: opening it by hand needs the password, here it doesn't.
+        assertEquals(BackupCheck.NeedsPassword(wrongPassword = false), runBlocking {
+            place.setPassword(null); check(place.files[name]!!, null)
+        })
+        place.setPassword("pin 1234")
+        assertTrue(check(BackupSource.InFolder(name), null) is BackupCheck.Ready)
 
-        assertEquals(BackupCheck.NeedsPassword(wrongPassword = false), check(file, null))
-        assertEquals(BackupCheck.NeedsPassword(wrongPassword = true), check(file, "nope"))
-        val ready = check(file, "pin 1234") as BackupCheck.Ready
-        assertTrue(ready.summary.contains("1 account"))
-        assertTrue(ready.summary.contains("0 entries"))
-
-        assertEquals("Wrong password.", act { c.restoreBackup({ file }, "nope", it) })
+        // Spend, then restore from the folder: the spend is gone.
+        spend()
         assertEquals("Rp 975.000", ui.home.safeToSpend)
-        assertNull(act { c.restoreBackup({ file }, "pin 1234", it) })
+        assertNull(act { c.restoreBackup(BackupSource.InFolder(name), null, it) })
         assertEquals("Rp 1.000.000", ui.home.safeToSpend)
-        assertTrue(ui.home.activity.isEmpty())
         assertEquals(1, safety.listFiles()!!.count { it.name.endsWith(".dompetin") })
     }
 
     @Test
-    fun badFilesAndFailedWritesChangeNothing() {
+    fun aSavedPasswordThatDoesNotFitAsksInsteadOfFailing() {
+        account()
+        assertNull(act { c.chooseBackupFolder("content://tree/backups", it) })
+        assertNull(act { c.setBackupPassword("old", it) })
+        assertNull(act { c.backupNow(it) })
+        val name = place.files.keys.single()
+        assertNull(act { c.setBackupPassword("new", it) })
+        assertEquals(BackupCheck.NeedsPassword(wrongPassword = false), check(BackupSource.InFolder(name), null))
+        assertEquals(BackupCheck.NeedsPassword(wrongPassword = true), check(BackupSource.InFolder(name), "nope"))
+        assertTrue(check(BackupSource.InFolder(name), "old") is BackupCheck.Ready)
+        assertEquals("Wrong password.", act { c.restoreBackup(BackupSource.InFolder(name), "nope", it) })
+    }
+
+    @Test
+    fun dailyBackupRunsOncePerDayAndOnlyWhenSomethingChanged() {
+        account()
+        autoBackup()
+        assertTrue("no folder, nothing happens", place.files.isEmpty())
+        assertNull(act { c.chooseBackupFolder("content://tree/backups", it) })
+        autoBackup()
+        assertEquals(1, place.files.size)
+        spend()
+        autoBackup()
+        assertEquals("same day: no second backup", 1, place.files.size)
+
+        now += 86_400_000L // next day, nothing changed since the backup? It did: the spend.
+        autoBackup()
+        assertEquals(2, place.files.size)
+        now += 86_400_000L // next day, nothing changed
+        autoBackup()
+        assertEquals(2, place.files.size)
+
+        // Keeps the last 7 of its own files and never touches anything else.
+        place.files["holiday.jpg"] = ByteArray(1)
+        repeat(8) { spend("1000"); now += 86_400_000L; autoBackup() }
+        assertEquals(BackupPlace.KEEP, place.list().size)
+        assertTrue(place.files.containsKey("holiday.jpg"))
+
+        c.setAutoBackup(false); runBlocking { c.refreshAsync().join() }
+        spend("1000"); now += 86_400_000L; autoBackup()
+        assertEquals(BackupPlace.KEEP, place.list().size)
+        assertFalse(ui.settings!!.autoBackup)
+    }
+
+    @Test
+    fun aFailedDailyBackupIsShownAndManualFailuresSayWhatToDo() {
+        account()
+        assertNull(act { c.chooseBackupFolder("content://tree/backups", it) })
+        place.failWrites = true
+        autoBackup()
+        assertTrue(ui.settings!!.backupFailed)
+        assertEquals("Couldn't save to the backup folder. Choose the folder again.", act { c.backupNow(it) })
+        assertEquals("Not backed up yet", runBlocking { place.autoFailed = false; c.refreshAsync().join(); ui.settings!!.lastBackup })
+        place.failWrites = false
+        assertNull(act { c.backupNow(it) })
+        assertFalse(ui.settings!!.backupFailed)
+    }
+
+    @Test
+    fun badFilesChangeNothing() {
         account()
         val before = ui.home.safeToSpend
         assertEquals(BackupCheck.Failed("That file isn't a Dompetin backup."), check("date,amount\n".toByteArray(), null))
-        assertEquals("That file isn't a Dompetin backup.", act { c.restoreBackup({ ByteArray(10) }, null, it) })
-        assertEquals("Couldn't read or write that file. Nothing was changed.", act { c.restoreBackup({ throw IOException("gone") }, null, it) })
+        assertEquals("That file isn't a Dompetin backup.", act { c.restoreBackup(BackupSource.Picked { ByteArray(10) }, null, it) })
+        assertEquals("Couldn't read or write that file. Nothing was changed.", act { c.restoreBackup(BackupSource.Picked { throw IOException("gone") }, null, it) })
         assertEquals(before, ui.home.safeToSpend)
-        assertEquals("Couldn't save the file there. Try another place.", act { c.backup(null, { throw IOException("full") }, it) })
-        assertEquals("Not backed up yet", ui.settings!!.lastBackup)
     }
 
     @Test

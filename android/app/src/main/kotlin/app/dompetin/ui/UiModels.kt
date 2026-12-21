@@ -164,7 +164,23 @@ data class SettingsUi(
     val reserve: String,
     val safePeriodIndex: Int,
     val lastBackup: String = "Not backed up yet",
+    /** Name of the chosen backup folder, or null if none yet. */
+    val backupFolder: String? = null,
+    val autoBackup: Boolean = false,
+    /** A backup password is saved on this phone. */
+    val backupPassword: Boolean = false,
+    /** The last automatic backup failed ([lastBackup] then says what to do). */
+    val backupFailed: Boolean = false,
 )
+
+/** A backup in the chosen folder, for the restore list. */
+data class BackupFileUi(val id: String, val title: String, val detail: String)
+
+/** Where a backup to restore comes from: a file picked by hand, or one in the backup folder. */
+sealed class BackupSource {
+    class Picked(val read: suspend () -> ByteArray) : BackupSource()
+    data class InFolder(val id: String) : BackupSource()
+}
 
 /** Result of reading a backup file before restoring it. */
 sealed class BackupCheck {
@@ -196,9 +212,15 @@ interface LedgerActions {
     fun setReserve(text: String, done: (String?) -> Unit)
     fun setSafePeriod(index: Int)
     fun setStatsPeriod(index: Int)
-    /** Backup (PRD §22). File access is passed in so the UI owns the system file picker. */
-    fun backup(password: String?, write: suspend (ByteArray) -> Unit, done: (String?) -> Unit)
-    fun checkBackup(read: suspend () -> ByteArray, password: String?, done: (BackupCheck) -> Unit)
-    fun restoreBackup(read: suspend () -> ByteArray, password: String?, done: (String?) -> Unit)
+    /** Backup (PRD §22, ADR 0008). [folder] is a document-tree URI from the system folder picker. */
+    fun chooseBackupFolder(folder: String, done: (String?) -> Unit)
+    fun setAutoBackup(on: Boolean)
+    /** Saves (or with null/empty, removes) the backup password on this phone. */
+    fun setBackupPassword(password: String?, done: (String?) -> Unit)
+    fun backupNow(done: (String?) -> Unit)
+    fun backupFiles(done: (List<BackupFileUi>) -> Unit)
+    /** [password] null = use the one saved on this phone, if any. */
+    fun checkBackup(source: BackupSource, password: String?, done: (BackupCheck) -> Unit)
+    fun restoreBackup(source: BackupSource, password: String?, done: (String?) -> Unit)
     fun exportCsv(write: suspend (ByteArray) -> Unit, done: (String?) -> Unit)
 }

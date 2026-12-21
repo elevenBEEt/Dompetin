@@ -1,6 +1,15 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.3.1 – 2026-12-21
+- Backup folder: choose it once (Settings → Backup → Backup folder). "Back up now" saves straight into it, no picker.
+- Back up every day: when you leave the app, if anything changed and you haven't backed up today. Keeps the last 7
+  backups and never touches other files in the folder. On once you choose a folder; switch it off any time.
+- Password: set it once; it's saved on this phone (locked by Android's secure key storage), so daily backups are
+  encrypted without asking. You still need it to open a backup on another phone.
+- Restore lists the backups in your folder (newest first), or choose any other file.
+- Local debug build: installs over 0.3.0.
+
 ## 0.3.0 – 2026-12-21
 - Backup: Settings → Backup → "Back up now" saves everything to one `.dompetin` file wherever you choose
   (Downloads, Drive folder, USB). Optional password (AES-256); without it the app can't open the file, and nobody
