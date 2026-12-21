@@ -41,7 +41,7 @@ fun InboxScreen(items: List<InboxItemUi>, onReview: (InboxItemUi) -> Unit, onAcc
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     DompetinIcon(IconKind.Upload, c.safe, size = 18.dp)
-                    Txt("Upload", DompetinType.button, c.safe)
+                    Txt("Upload", DompetinType.button, c.safeText)
                 }
             }
             Txt("New or Always-Ask transfers pause here. Tap once to confirm—nothing leaves your device.", DompetinType.body, c.labelSecondary)

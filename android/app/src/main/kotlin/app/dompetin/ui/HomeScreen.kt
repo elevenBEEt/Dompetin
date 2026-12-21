@@ -37,6 +37,7 @@ import app.dompetin.designsystem.Tone
 import app.dompetin.designsystem.Txt
 import app.dompetin.designsystem.cardSurface
 import app.dompetin.designsystem.fg
+import app.dompetin.designsystem.text
 import app.dompetin.designsystem.touchTarget
 
 /**
@@ -62,13 +63,13 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     DompetinIcon(IconKind.ArrowUp, c.safe, size = 14.dp)
-                    Txt(ui.monthDelta, DompetinType.badge, c.safe)
+                    Txt(ui.monthDelta, DompetinType.badge, c.safeText)
                 }
             }
             Txt(ui.safeToSpend, DompetinType.hero, c.label, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile("Income", ui.income, IconKind.ArrowUp, c.safe, Modifier.weight(1f))
-                StatTile("Spent", ui.spent, IconKind.ArrowDown, c.error, Modifier.weight(1f))
+                StatTile("Income", ui.income, IconKind.ArrowUp, c.safeText, Modifier.weight(1f))
+                StatTile("Spent", ui.spent, IconKind.ArrowDown, c.errorText, Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Txt("Total Balance", DompetinType.body, c.labelSecondary)
@@ -78,7 +79,7 @@ fun HomeScreen(
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Row {
                     Txt("Owed to Me ", DompetinType.caption, c.labelSecondary)
-                    Txt(ui.owedToMe, DompetinType.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.owed)
+                    Txt(ui.owedToMe, DompetinType.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.owedText)
                 }
                 Txt("Incl. Owed: ${ui.inclOwed}", DompetinType.caption, c.labelSecondary)
             }
@@ -155,6 +156,6 @@ private fun ActivityRow(row: ActivityRowUi) {
                 Txt(row.whenText, DompetinType.caption, c.labelSecondary, maxLines = 1)
             }
         }
-        Txt(row.amount, DompetinType.rowAmount, if (row.amountTone == Tone.Transfer) c.labelTertiary else row.amountTone.fg(), maxLines = 1)
+        Txt(row.amount, DompetinType.rowAmount, if (row.amountTone == Tone.Transfer) c.labelTertiary else row.amountTone.text(), maxLines = 1)
     }
 }

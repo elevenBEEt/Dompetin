@@ -28,7 +28,7 @@ fun OwedScreen(ui: OwedUi, onPartial: (OwedPersonUi) -> Unit, onMarkAll: (OwedPe
                 Txt("Total Owed to Me", DompetinType.heroLabel, c.labelSecondary)
                 Txt("Non-Income", DompetinType.heroLabel, c.labelSecondary)
             }
-            Txt(ui.total, DompetinType.hero, c.owed, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+            Txt(ui.total, DompetinType.hero, c.owedText, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
             Txt("Repayments lower this balance without inflating your monthly income or spending.", DompetinType.body, c.labelSecondary)
         }
         SectionTitle("By Person")
@@ -46,7 +46,7 @@ fun OwedScreen(ui: OwedUi, onPartial: (OwedPersonUi) -> Unit, onMarkAll: (OwedPe
                         Txt(p.name, DompetinType.rowTitle, c.label)
                         Txt(p.progressLabel, DompetinType.caption13, c.labelSecondary)
                     }
-                    Txt(p.amount, DompetinType.sheetTitle, c.owed, maxLines = 1)
+                    Txt(p.amount, DompetinType.sheetTitle, c.owedText, maxLines = 1)
                 }
                 ProgressTrack(p.paidFraction, Modifier.padding(vertical = 14.dp), fill = c.owed)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -56,7 +56,7 @@ fun OwedScreen(ui: OwedUi, onPartial: (OwedPersonUi) -> Unit, onMarkAll: (OwedPe
                 Hairline()
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Txt(p.lentMeta, DompetinType.caption13, c.labelSecondary)
-                    Txt(p.amount, DompetinType.button, c.owed)
+                    Txt(p.amount, DompetinType.button, c.owedText)
                 }
             }
         }

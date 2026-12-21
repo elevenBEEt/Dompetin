@@ -44,7 +44,7 @@ fun StatsScreen(ui: StatsUi, initialMode: StatsMode = StatsMode.All) {
         ScreenTitle("Stats")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Kpi("Daily Avg", ui.dailyAvg, c.label, Modifier.weight(1f))
-            Kpi("Remaining", ui.remainingPct, c.safe, Modifier.weight(1f))
+            Kpi("Remaining", ui.remainingPct, c.safeText, Modifier.weight(1f))
             Kpi("Entries", ui.entries, c.label, Modifier.weight(1f))
         }
         Card {
@@ -53,17 +53,17 @@ fun StatsScreen(ui: StatsUi, initialMode: StatsMode = StatsMode.All) {
                 Row(
                     Modifier.clip(DompetinShapes.pill).background(c.safeTint).padding(horizontal = 9.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) { DompetinIcon(IconKind.ArrowUp, c.safe, size = 14.dp); Txt("Up", DompetinType.badge, c.safe) }
+                ) { DompetinIcon(IconKind.ArrowUp, c.safeText, size = 14.dp); Txt("Up", DompetinType.badge, c.safeText) }
             }
             Row(Modifier.padding(top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 DompetinIcon(IconKind.ArrowUp, c.safe, size = 18.dp)
-                Txt(ui.surplus, DompetinType.hero, c.safe)
+                Txt(ui.surplus, DompetinType.hero, c.safeText)
             }
             ProgressTrack(ui.keptFraction)
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Row { Txt("Income ", DompetinType.caption13, c.labelSecondary); Txt(ui.surplusIncome, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.safe, maxLines = 1) }
-                Row { Txt("Spent ", DompetinType.caption13, c.labelSecondary); Txt(ui.surplusSpent, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.error, maxLines = 1) }
-                Txt(ui.keptPct, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.safe, maxLines = 1)
+                Row { Txt("Income ", DompetinType.caption13, c.labelSecondary); Txt(ui.surplusIncome, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.safeText, maxLines = 1) }
+                Row { Txt("Spent ", DompetinType.caption13, c.labelSecondary); Txt(ui.surplusSpent, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.errorText, maxLines = 1) }
+                Txt(ui.keptPct, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.safeText, maxLines = 1)
             }
         }
         Card {

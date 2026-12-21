@@ -46,9 +46,11 @@ fun Tone.fg(): Color = with(DompetinTheme.colors) {
     when (this@fg) { Tone.Safe -> safe; Tone.Owed -> owed; Tone.Review -> review; Tone.Transfer -> transfer; Tone.Error -> error; Tone.Neutral -> label }
 }
 
-/** Colour for TEXT in this tone (Transfer's grey fill is too light as text). Fills/dots keep [fg]. */
+/** Colour for TEXT in this tone: the fill colours of Safe/Review/Error/Transfer/dark Owed fail 4.5:1 as text on their tints (v0.1.3 contrast fix). Fills/dots keep [fg]. */
 @Composable
-fun Tone.text(): Color = if (this == Tone.Transfer) DompetinTheme.colors.transferText else fg()
+fun Tone.text(): Color = with(DompetinTheme.colors) {
+    when (this@text) { Tone.Safe -> safeText; Tone.Owed -> owedText; Tone.Review -> reviewText; Tone.Transfer -> transferText; Tone.Error -> errorText; Tone.Neutral -> label }
+}
 
 @Composable
 fun Tone.tint(): Color = with(DompetinTheme.colors) {
@@ -112,7 +114,7 @@ fun PillButton(text: String, kind: ButtonKind, onClick: () -> Unit, modifier: Mo
     val (bg, fg) = when (kind) {
         ButtonKind.Primary -> c.safe to Color.White
         ButtonKind.Secondary -> c.secondary to c.label
-        ButtonKind.Owed -> c.owedTint to c.owed
+        ButtonKind.Owed -> c.owedTint to c.owedText
         ButtonKind.Subtle -> Color.Transparent to c.labelSecondary
     }
     Box(
@@ -140,7 +142,7 @@ fun CircleIconButton(kind: IconKind, description: String, onClick: () -> Unit, m
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, tone: Tone = Tone.Safe) {
     val c = DompetinTheme.colors
     val bg = if (selected) tone.tint() else c.secondary
-    val fg = if (selected) (if (tone == Tone.Transfer) c.label else tone.fg()) else c.labelSecondary
+    val fg = if (selected) (if (tone == Tone.Transfer) c.label else tone.text()) else c.labelSecondary
     Box(
         modifier
             .clickable(role = Role.Checkbox, onClick = onClick)
