@@ -15,7 +15,7 @@ pub use date::{DateMatch, find_dates};
 use label::{Label, classify};
 
 /// Bumped whenever parsing behaviour changes; stored with every receipt for reproducibility.
-pub const PARSER_VERSION: u32 = 2;
+pub const PARSER_VERSION: u32 = 3;
 
 /// One OCR line with its bounding box in image pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,20 +99,60 @@ pub fn parse_receipt(lines: &[OcrLine]) -> Extraction {
     out
 }
 
-fn center(top: i32, bottom: i32) -> i64 {
-    (i64::from(top).saturating_add(i64::from(bottom))) / 2
+/// Photos are rarely straight: on a tilted receipt the price sits higher or lower than its label. The slope is the
+/// median rise per pixel between lines that look like label → value pairs (same height, side by side).
+fn skew(lines: &[&OcrLine]) -> f64 {
+    let mut slopes: Vec<f64> = Vec::new();
+    for a in lines {
+        let ha = f64::from(a.bottom) - f64::from(a.top);
+        if ha <= 0.0 {
+            continue;
+        }
+        let ca = (f64::from(a.top) + f64::from(a.bottom)) / 2.0;
+        // The nearest line to the right that is roughly level with this one.
+        let partner = lines
+            .iter()
+            .filter(|b| f64::from(b.left) - f64::from(a.right) > ha)
+            .filter_map(|b| {
+                let cb = (f64::from(b.top) + f64::from(b.bottom)) / 2.0;
+                let dy = cb - ca;
+                let dx = f64::from(b.left) - f64::from(a.left);
+                (dy.abs() < ha * 1.2 && dx > 0.0).then_some((dy.abs(), dy / dx))
+            })
+            .min_by(|x, y| x.0.total_cmp(&y.0));
+        if let Some((_, slope)) = partner {
+            slopes.push(slope);
+        }
+    }
+    if slopes.len() < 3 {
+        return 0.0;
+    }
+    slopes.sort_by(f64::total_cmp);
+    let mid = slopes.len() / 2;
+    let median = slopes.get(mid).copied().unwrap_or(0.0);
+    // More than ~17° is not a tilt we can trust; treat it as straight.
+    if median.abs() > 0.3 { 0.0 } else { median }
 }
 
 fn group_rows(lines: &[OcrLine]) -> Vec<Row> {
-    let mut sorted: Vec<&OcrLine> = lines.iter().filter(|l| !l.text.trim().is_empty()).collect();
-    sorted.sort_by_key(|l| (center(l.top, l.bottom), l.left));
+    let kept: Vec<&OcrLine> = lines.iter().filter(|l| !l.text.trim().is_empty()).collect();
+    let slope = skew(&kept);
+    // Vertical centre as if the photo were straight (in pixels; rounding is harmless for grouping).
+    #[allow(clippy::cast_possible_truncation)]
+    let level = |l: &OcrLine| -> i64 {
+        let c = (f64::from(l.top) + f64::from(l.bottom)) / 2.0;
+        let x = (f64::from(l.left) + f64::from(l.right)) / 2.0;
+        (c - slope * x).round() as i64
+    };
+    let mut sorted = kept;
+    sorted.sort_by_key(|l| (level(l), l.left));
     let mut rows: Vec<Vec<&OcrLine>> = Vec::new();
     for line in sorted {
-        let c = center(line.top, line.bottom);
+        let c = level(line);
         let joined = rows.last_mut().filter(|row| {
             row.iter().any(|o| {
                 let half = (i64::from(o.bottom).saturating_sub(i64::from(o.top))).max(1) / 2;
-                (center(o.top, o.bottom).saturating_sub(c)).abs() <= half
+                (level(o).saturating_sub(c)).abs() <= half
             })
         });
         match joined {
@@ -146,8 +186,18 @@ fn row_amount(rows: &[Row], i: usize) -> Option<(i64, usize)> {
     }
     let next_i = i.checked_add(1)?;
     let next = rows.get(next_i)?;
-    if classify(&next.text).is_none() {
+    // A label alone on its row takes the amount below it, unless that row is labelled itself. A card / EDC payment
+    // line under "Grand Total" carries the same amount, so it may stand in.
+    let label = classify(&here.text);
+    let next_label = classify(&next.text);
+    let totalish = matches!(label, Some(Label::Total | Label::TotalStrong));
+    if next_label.is_none() {
         amount::rightmost_amount(&next.text).map(|a| (a, next_i))
+    } else if totalish && next_label == Some(Label::Tender) {
+        // "VISA 1851" is a card's last digits: only a printed price ("145,900") stands in for the total.
+        amount::rightmost_amount(&next.text)
+            .filter(|_| next.text.contains(['.', ',']))
+            .map(|a| (a, next_i))
     } else {
         None
     }
@@ -173,7 +223,10 @@ fn find_total(out: &mut Extraction) {
             Label::Tax => out.tax = out.tax.unwrap_or(0).checked_add(amount),
             Label::Discount => discount = discount.unwrap_or(0).checked_add(amount),
             Label::Cash => out.cash = out.cash.or(Some(amount)),
-            Label::Tender => tender = tender.or(Some(amount)),
+            // A payment line's bare short number is a card's last digits, not what was paid.
+            Label::Tender if rows.get(at).is_some_and(|r| r.text.contains(['.', ','])) => {
+                tender = tender.or(Some(amount));
+            }
             Label::Change => out.change = out.change.or(Some(amount)),
             _ => {}
         }
@@ -211,8 +264,29 @@ fn find_total(out: &mut Extraction) {
                 }
             }
         }
+        // A bill under Rp 1.000 is almost always a cut-off amount ("Rp 9" for "Rp 9.000"): ask.
+        if last < 1_000 {
+            tier = Tier::Low;
+        }
         Some(Field {
             value: last,
+            row,
+            tier,
+        })
+    } else if let Some(sub) = out.subtotal.filter(|s| *s > 0) {
+        // Only a subtotal line: on small shops' receipts that is the bill.
+        out.warnings.push(Warning::NoTotalLabel);
+        let tier = if paid_net == Some(sub) {
+            Tier::Medium
+        } else {
+            Tier::Low
+        };
+        let row = rows
+            .iter()
+            .position(|r| classify(&r.text) == Some(Label::Subtotal))
+            .unwrap_or(0);
+        Some(Field {
+            value: sub,
             row,
             tier,
         })

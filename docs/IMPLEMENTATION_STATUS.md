@@ -172,3 +172,18 @@ Medium, no warning) and bare runs of 8+ digits never count; the shop comes from 
 skipped. Evidence: `cargo test --workspace` (receipt 14 incl. 3 new synthetic e-receipt tests, ffi 7, finance 37 + 28),
 `cargo clippy --workspace --all-targets -D warnings` clean; Gradle app 65, bridge 9, database 39, designsystem 2, all
 pass; debug APK 0.4.4 / 13 checked with aapt2 + manifest gate. Not verified on real phone OCR output yet.
+
+### 0.4.5 – reader scored on real receipts (CORD v2), parser v3
+User asked for testing on real data. `tools/receipt-eval/run.sh` downloads CORD v2 (200 public Indonesian receipt
+photos, CC-BY-4.0; kept outside the repo, never committed) and scores the total field (CORD masks shop and date).
+| Input | Before (v2) | After (v3) | Wrong but not flagged |
+|---|---|---|---|
+| CORD annotated words (real layouts, clean text) | 176/193 (91%) | 188/193 (97.4%) | 2 |
+| CORD photos → Tesseract 5 OCR (noisy) | 50/193 (26%) | 55/193 (28.5%) | 19 → 12 |
+Tesseract got the true total into its text on only 61/193 photos, so that row is bounded by Tesseract, not the
+parser; ML Kit (used on the phone) can't run here, so **phone OCR accuracy is still unmeasured**. Fixes: skew-aware
+row grouping (median label→value slope), one-word GRANDTOTAL/CHANGED, group subtotals and quantity rows ignored,
+subtotal-only bills, a "Grand Total" amount on the card line below, OCR-split thousands rejoined, card last digits
+never an amount, totals under Rp 1.000 Low. Evidence: `cargo test --workspace` (receipt 21: 1 unit + 20, ffi 7,
+finance 37 + 28), clippy clean; the tilted-photo test fails on v2 (picks Rp 100.000) and passes on v3; Gradle app 65,
+bridge 9, database 39, designsystem 2 pass; APK 0.4.5 / 14 aapt2 + manifest gate OK.

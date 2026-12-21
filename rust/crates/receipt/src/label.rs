@@ -41,16 +41,32 @@ pub fn classify(text: &str) -> Option<Label> {
     let lower = text.to_lowercase();
     let ws = words(&lower);
     let any = |list: &[&str]| list.iter().any(|w| has_word(&ws, w));
-    if lower.contains("subtotal") || lower.contains("sub total") || lower.contains("sub-total") {
+    if lower.contains("subtotal") || has_pair(&ws, "sub", "total") {
         return Some(Label::Subtotal);
     }
-    if any(&["qty", "item", "items", "pcs", "kuantitas"]) && !any(&["bayar"]) {
+    if any(&["qty", "item", "items", "pcs", "kuantitas", "quantity"]) && !any(&["bayar"]) {
         return Some(Label::Ignore);
     }
-    if any(&["kembali", "kembalian", "change", "kembalian:"]) {
+    // "Ttl Makanan", "Total Minuman": per-group subtotals, not the bill.
+    if any(&["ttl", "total"])
+        && any(&[
+            "makanan", "minuman", "food", "foods", "drink", "drinks", "beverage",
+        ])
+    {
+        return Some(Label::Ignore);
+    }
+    if any(&[
+        "kembali",
+        "kembalian",
+        "kembalinya",
+        "change",
+        "changed",
+        "changes",
+    ]) {
         return Some(Label::Change);
     }
-    if has_pair(&ws, "grand", "total")
+    if any(&["grandtotal", "totalbayar", "totalbelanja", "totaltagihan"])
+        || has_pair(&ws, "grand", "total")
         || ["bayar", "belanja", "tagihan", "pembayaran", "harga", "due"]
             .iter()
             .any(|w| has_pair(&ws, "total", w))
@@ -125,6 +141,11 @@ pub fn classify(text: &str) -> Option<Label> {
         "dana",
         "shopeepay",
         "edc",
+        "visa",
+        "mastercard",
+        "master",
+        "amex",
+        "jcb",
         "flazz",
         "emoney",
         "linkaja",

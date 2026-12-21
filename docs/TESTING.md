@@ -40,3 +40,9 @@ This is not device QA. Demo app on a phone: `assembleDebug`, launcher "Dompetin 
 SQLite database (Robolectric) and the real Rust library via JNA (`jna.library.path` = `rust/target/debug`, so run
 `scripts/build-native.sh` first). Renders: add `-Proborazzi.test.record=true`; files `real-*.png`.
 Demo host on a debug install: `adb shell am start -n io.github.elevenbeet.dompetin.debug/app.dompetin.DemoActivity`.
+
+## Receipt reader accuracy (real receipts)
+`tools/receipt-eval/run.sh [workdir]` scores the parser against CORD v2 (public Indonesian receipt photos, CC-BY-4.0).
+The data is downloaded into the work folder (default `$TMPDIR/dompetin-receipt-eval`) and is never committed. It
+reports total-field accuracy on the annotated words and, if `tesseract` (+ `ind`) is installed, on Tesseract OCR of
+the photos. Needs python3 with pyarrow. Run it after every parser change; a drop is a regression.

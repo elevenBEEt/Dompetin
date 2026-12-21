@@ -1,6 +1,20 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.4.5 – 2026-12-21
+- Receipt reader tested against real receipts: CORD, 200 public photos of Indonesian receipts. Totals right on 97% of
+  them (was 91%), and fewer wrong totals slip through without a "Check this" flag.
+- Fixes found that way:
+  - tilted photos, where the price sits higher than its label;
+  - "GRANDTOTAL" and "CHANGED" written as one word;
+  - "Ttl Makanan / Ttl Minuman" and "Total quantity" are not the bill;
+  - receipts with only a "Sub Total" line;
+  - prices split by a space ("28, 000");
+  - a card's last digits ("VISA 1851") never become the amount;
+  - a total under Rp 1.000 is flagged "Check this".
+- Receipt reader version 3. Tap "Try reading again" on receipts already in the Inbox.
+- Local debug build: installs over 0.4.4.
+
 ## 0.4.4 – 2026-12-21
 - Fix: bank and e-wallet receipts (QRIS, transfers, GoPay-style screenshots) were read wrong. The bank's name ("BCA")
   was taken as the shop and an account number as the amount. Now:

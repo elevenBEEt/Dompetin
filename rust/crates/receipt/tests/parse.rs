@@ -270,3 +270,108 @@ fn bank_transfer_screenshot_ignores_account_and_fee() {
         Some("Budi Santoso")
     );
 }
+
+// Patterns found by scoring against the CORD dataset (public CC-BY receipt photos, kept outside the repo).
+// These are synthetic re-creations: invented shops and amounts, same layout problems.
+
+/// Lines with a per-line vertical offset, as on a photo taken at an angle.
+fn tilted(rows: &[(&str, Option<&str>)], rise_per_px: i32) -> Vec<OcrLine> {
+    let mut out = Vec::new();
+    for (i, (label, value)) in rows.iter().enumerate() {
+        let top = i32::try_from(i).unwrap_or(0).saturating_mul(40);
+        out.push(OcrLine {
+            text: (*label).into(),
+            left: 0,
+            top,
+            right: 250,
+            bottom: top.saturating_add(24),
+        });
+        if let Some(v) = value {
+            let lift = rise_per_px.saturating_mul(500) / 100;
+            let t = top.saturating_add(lift);
+            out.push(OcrLine {
+                text: (*v).into(),
+                left: 500,
+                top: t,
+                right: 650,
+                bottom: t.saturating_add(24),
+            });
+        }
+    }
+    out
+}
+
+#[test]
+fn tilted_photo_keeps_label_and_price_together() {
+    // Prices sit 15 px higher than their labels (more than half the text height): each label used to get the next
+    // item's price.
+    let r = parse_receipt(&tilted(
+        &[
+            ("Es Teh Manis", Some("8.000")),
+            ("Nasi Goreng", Some("25.000")),
+            ("Ayam Bakar", Some("30.000")),
+            ("SUBTOTAL", Some("63.000")),
+            ("TOTAL", Some("63.000")),
+            ("TUNAI", Some("100.000")),
+            ("KEMBALI", Some("37.000")),
+        ],
+        -3,
+    ));
+    assert_eq!(
+        r.total.map(|t| (t.value, t.tier)),
+        Some((63_000, Tier::High))
+    );
+    assert_eq!(r.change, Some(37_000));
+}
+
+#[test]
+fn one_word_grand_total_and_changed() {
+    let r = parse_receipt(&lines(
+        "KEDAI CONTOH\nTeh Tarik || 24.000\nSUB-TOTAL || 24.000\nGRANDTOTAL || 24.000\nCASH || 50.000\nCHANGED || 26.000",
+    ));
+    assert_eq!(r.total.map(|t| t.value), Some(24_000));
+    assert_eq!(r.change, Some(26_000));
+}
+
+#[test]
+fn group_subtotals_and_quantity_rows_are_not_the_bill() {
+    let r = parse_receipt(&lines(
+        "RM CONTOH\nNasi || 30.000\nTeh || 7.000\n14 Total || 37.000\nTtl Makanan || 30.000\nTtl Minuman || 7.000\nTotal quantity || 3",
+    ));
+    assert_eq!(r.total.map(|t| t.value), Some(37_000));
+}
+
+#[test]
+fn grand_total_amount_on_the_card_line_but_not_card_digits() {
+    let r = parse_receipt(&lines(
+        "CAFE CONTOH\nKopi || 45.000\nGRAND TOTAL\nBCA EDC || 45,000",
+    ));
+    assert_eq!(r.total.map(|t| t.value), Some(45_000));
+    let r = parse_receipt(&lines(
+        "CAFE CONTOH\nKopi || 19,000\nGRAND TOTAL\nVISA 4821",
+    ));
+    assert_ne!(r.total.map(|t| t.value), Some(4_821));
+}
+
+#[test]
+fn only_a_subtotal_line_is_the_bill() {
+    let r = parse_receipt(&lines(
+        "TOKO CONTOH\nCuka Apel || 98000\nSub Total || 98000\nTunai || 100000\nKembalian || 2000",
+    ));
+    assert_eq!(
+        r.total.map(|t| (t.value, t.tier)),
+        Some((98_000, Tier::Medium))
+    );
+}
+
+#[test]
+fn ocr_split_thousands_and_tiny_totals() {
+    let r = parse_receipt(&lines("WARUNG CONTOH\nTOTAL || 28, 000"));
+    assert_eq!(r.total.map(|t| t.value), Some(28_000));
+    let r = parse_receipt(&lines("WARUNG CONTOH\nTOTAL || 9"));
+    assert_eq!(
+        r.total.map(|t| t.tier),
+        Some(Tier::Low),
+        "Rp 9 is a cut-off amount"
+    );
+}

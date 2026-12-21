@@ -75,7 +75,7 @@ fn tokens(text: &str) -> Vec<(String, Option<char>, Option<char>)> {
 
 /// The rightmost plausible amount on a row (receipts print prices on the right).
 pub fn rightmost_amount(text: &str) -> Option<i64> {
-    tokens(text)
+    tokens(&join_split_groups(text))
         .into_iter()
         .rev()
         .filter(|(_, b, a)| {
@@ -85,4 +85,68 @@ pub fn rightmost_amount(text: &str) -> Option<i64> {
             !b.is_some_and(char::is_alphabetic) || matches!(b, Some('p' | 'P' | 'R'))
         })
         .find_map(|(t, _, _)| parse_amount(&t))
+}
+
+/// Photo OCR often breaks a price at its thousands separator: "28, 000", "28. 000", "28 000". Rejoin a group of 1–3
+/// digits and a following group of exactly 3 digits when one space splits them (OCR blocks are two spaces apart).
+fn join_split_groups(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let digit = |i: usize| chars.get(i).is_some_and(char::is_ascii_digit);
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while let Some(&c) = chars.get(i) {
+        out.push(c);
+        let next = i.saturating_add(1);
+        // At the last digit of a 1–3 digit group that starts a token?
+        if c.is_ascii_digit() && !digit(next) {
+            let mut start = i;
+            while start > 0 && digit(start.saturating_sub(1)) {
+                start = start.saturating_sub(1);
+            }
+            let len = i.saturating_sub(start).saturating_add(1);
+            let token_start = start == 0
+                || chars
+                    .get(start.saturating_sub(1))
+                    .is_some_and(|c| *c == ' ' || *c == '.' || *c == ',' || *c == 'p' || *c == 'P');
+            let sep = chars.get(next).copied().filter(|c| *c == '.' || *c == ',');
+            let space_at = if sep.is_some() {
+                next.saturating_add(1)
+            } else {
+                next
+            };
+            let group = space_at.saturating_add(1);
+            let three = (0..3).all(|k| digit(group.saturating_add(k)));
+            let ends = !digit(group.saturating_add(3))
+                && !chars
+                    .get(group.saturating_add(3))
+                    .is_some_and(|c| *c == '.' || *c == ',');
+            if token_start
+                && (1..=3).contains(&len)
+                && chars.get(space_at) == Some(&' ')
+                && chars.get(space_at.saturating_add(1)) != Some(&' ')
+                && three
+                && ends
+            {
+                out.push('.');
+                i = group;
+                continue;
+            }
+        }
+        i = next;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rightmost_amount;
+
+    #[test]
+    fn split_thousands_are_rejoined() {
+        assert_eq!(rightmost_amount("SUB TOTAL 28, 000"), Some(28_000));
+        assert_eq!(rightmost_amount("TOTAL 28 000"), Some(28_000));
+        assert_eq!(rightmost_amount("Rp 6. 900"), Some(6_900));
+        assert_eq!(rightmost_amount("2  15.000"), Some(15_000));
+        assert_eq!(rightmost_amount("Meja 12  300"), Some(300));
+    }
 }

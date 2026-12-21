@@ -1,0 +1,7 @@
+[package]
+name = "receipt-eval"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+receipt = { path = "../../rust/crates/receipt" }
+[workspace]
