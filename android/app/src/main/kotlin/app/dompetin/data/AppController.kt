@@ -1,0 +1,510 @@
+package app.dompetin.data
+
+import app.dompetin.bridge.AccountKind
+import app.dompetin.bridge.Dashboard
+import app.dompetin.bridge.DompetinEngine
+import app.dompetin.bridge.LedgerTransaction
+import app.dompetin.bridge.Money
+import app.dompetin.bridge.Period
+import app.dompetin.bridge.PeriodKind
+import app.dompetin.bridge.TxKind
+import app.dompetin.bridge.TxStatus
+import app.dompetin.bridge.nativeengine.EngineException
+import app.dompetin.database.LedgerRepository
+import app.dompetin.database.NewAccount
+import app.dompetin.database.TransactionEntity
+import app.dompetin.database.TransactionInput
+import app.dompetin.designsystem.Tone
+import app.dompetin.ui.AccountKindUi
+import app.dompetin.ui.AccountRowUi
+import app.dompetin.ui.ActivityFilter
+import app.dompetin.ui.ActivityRowUi
+import app.dompetin.ui.AppUi
+import app.dompetin.ui.BadgeUi
+import app.dompetin.ui.BillRowUi
+import app.dompetin.ui.BreakdownUi
+import app.dompetin.ui.ChoiceUi
+import app.dompetin.ui.EntryDraft
+import app.dompetin.ui.EntryFormUi
+import app.dompetin.ui.EntryKind
+import app.dompetin.ui.HomeUi
+import app.dompetin.ui.LedgerActions
+import app.dompetin.ui.OwedDirection
+import app.dompetin.ui.OwedPersonUi
+import app.dompetin.ui.OwedUi
+import app.dompetin.ui.SettingsUi
+import app.dompetin.ui.StatsMode
+import app.dompetin.ui.StatsSegmentUi
+import app.dompetin.ui.StatsUi
+import app.dompetin.ui.TxDetailUi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
+
+/** A sentence the user sees as-is (input problems found before the engine is asked). */
+class UserError(message: String) : Exception(message)
+
+/**
+ * Turns the ledger into screen models and screen events into repository calls. Every amount shown is formatted
+ * by Rust and every number (totals, ratios, averages) comes from Rust; Kotlin only compares signs, picks labels and
+ * formats dates. Never logs amounts or notes.
+ */
+class AppController(
+    private val repo: LedgerRepository,
+    private val engine: DompetinEngine,
+    private val scope: CoroutineScope,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
+) : LedgerActions {
+    private val _state = MutableStateFlow<AppUi?>(null)
+    val state: StateFlow<AppUi?> = _state
+    /** Serialises every read-modify-refresh; actions start undispatched so they queue in call order. */
+    private val mutex = Mutex()
+    private var statsIndex = 1 // This month
+    private var lastDashboard: Dashboard? = null
+    private val zero = Money.idr(0)
+
+    fun start() = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        mutex.withLock {
+            runCatching { repo.seedCategories() }
+            refresh()
+        }
+    }
+
+    fun refreshAsync() = scope.launch(start = CoroutineStart.UNDISPATCHED) { mutex.withLock { refresh() } }
+
+    private fun run(done: (String?) -> Unit, block: suspend () -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val err = mutex.withLock {
+                val e = try { block(); null } catch (t: Throwable) { if (t is kotlinx.coroutines.CancellationException) throw t; message(t) }
+                runCatching { refresh() }
+                e
+            }
+            done(err)
+        }
+    }
+
+    // ---------- formatting helpers ----------
+
+    private fun fmt(m: Money) = engine.format(m)
+    private fun compact(m: Money) = engine.formatCompact(m)
+    private fun localDate(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(zone()).toLocalDate()
+    private val monthDay = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
+    private val time = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+    private val fullDate = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH)
+
+    private fun whenText(ms: Long): String {
+        val d = localDate(ms)
+        val today = localDate(clock())
+        val t = Instant.ofEpochMilli(ms).atZone(zone()).format(time)
+        return when (d) {
+            today -> "Today, $t"
+            today.minusDays(1) -> "Yesterday, $t"
+            else -> d.format(monthDay)
+        }
+    }
+
+    private fun dayText(day: Long): String {
+        val today = repo.today()
+        return when (day) {
+            today -> "Today"
+            today - 1 -> "Yesterday"
+            else -> LocalDate.ofEpochDay(day).format(monthDay)
+        }
+    }
+
+    private fun initials(title: String): String {
+        val words = title.split(' ', '-', '_').filter { it.isNotBlank() }
+        val s = when {
+            words.size >= 2 -> "${words[0].first()}${words[1].first()}"
+            words.size == 1 -> words[0].take(1)
+            else -> "?"
+        }
+        return s.uppercase(Locale.ENGLISH)
+    }
+
+    private fun kindLabel(k: TxKind) = when (k) {
+        TxKind.Expense -> "Expense"
+        TxKind.Income -> "Income"
+        TxKind.Transfer -> "Transfer"
+        TxKind.MoneyLent -> "Lent"
+        TxKind.MoneyBorrowed -> "Borrowed"
+        TxKind.IouRepaymentReceived -> "Repaid to me"
+        TxKind.IouRepaymentPaid -> "I repaid"
+        TxKind.Refund -> "Refund"
+        TxKind.BalanceAdjustment -> "Adjustment"
+    }
+
+    private fun accountKindLabel(k: String) = when (k) {
+        AccountKind.Cash.name -> "Cash"
+        AccountKind.Bank.name -> "Bank"
+        AccountKind.EWallet.name -> "E-wallet"
+        AccountKind.Savings.name -> "Savings"
+        AccountKind.CreditCard.name -> "Credit card"
+        else -> "Other"
+    }
+
+    // ---------- building the screens ----------
+
+    private suspend fun refresh() {
+        val d = repo.dashboard()
+        lastDashboard = d
+        val accounts = repo.accounts().filter { !it.archived }
+        val accountNames = repo.accounts().associate { it.id to it.name }
+        val balances = d.balances.associate { it.accountId to it.balance }
+        val cats = repo.categories()
+        val catNames = cats.associate { it.id to it.name }
+        val recent = repo.recent(60)
+
+        val rows = recent.map { row(it, catNames, accountNames) }
+        val details = recent.associate { it.id to detail(it, catNames, accountNames) }
+
+        val net = d.monthReport.net
+        val netUp = net.minor >= 0
+        val s = d.safe
+        val home = HomeUi(
+            safeToSpend = fmt(s.safe),
+            monthDelta = fmt(if (netUp) net else engine.subtract(zero, net)),
+            income = fmt(d.monthReport.income),
+            spent = fmt(d.monthReport.spent),
+            totalBalance = fmt(d.totalBalance),
+            safeShare = d.safeSharePermille / 1000f,
+            owedToMe = fmt(d.owedToMe),
+            inclOwed = fmt(d.inclOwed),
+            activity = rows,
+            monthUp = netUp,
+            safeBreakdown = if (accounts.isEmpty()) emptyList() else listOf(
+                "In counted accounts" to fmt(s.available),
+                "Bills due this period" to "− ${fmt(s.reservedBills)}",
+                "Money I owe" to "− ${fmt(s.reservedDebts)}",
+                "Savings reserve" to "− ${fmt(s.savingsReserve)}",
+                "Safe to Spend" to fmt(s.safe),
+            ),
+            dailyLine = if (accounts.isEmpty()) null else when (s.remainingDays) {
+                1L -> "${fmt(s.daily)} for today"
+                else -> "${fmt(s.daily)} a day for ${s.remainingDays} days"
+            },
+            needsSetup = accounts.isEmpty(),
+        )
+
+        val owedToMe = d.iou.filter { it.owedToMe.minor > 0 }.map { b ->
+            OwedPersonUi(
+                b.counterparty, initials(b.counterparty).take(1), b.counterparty,
+                "Paid ${fmt(b.repaidToMe)} of ${fmt(b.lent)}", fmt(b.owedToMe),
+                engine.ratioPermille(b.repaidToMe, b.lent) / 1000f, "Lent · ${dayText(b.lastDay)}",
+                OwedDirection.OwedToMe,
+            )
+        }
+        val iOwe = d.iou.filter { it.iOwe.minor > 0 }.map { b ->
+            OwedPersonUi(
+                b.counterparty, initials(b.counterparty).take(1), b.counterparty,
+                "Repaid ${fmt(b.repaidByMe)} of ${fmt(b.borrowed)}", fmt(b.iOwe),
+                engine.ratioPermille(b.repaidByMe, b.borrowed) / 1000f, "Borrowed · ${dayText(b.lastDay)}",
+                OwedDirection.IOwe,
+            )
+        }
+        val settled = d.iou.filter { it.owedToMe.minor == 0L && it.iOwe.minor == 0L }.map { b ->
+            OwedPersonUi(b.counterparty, initials(b.counterparty).take(1), b.counterparty, "Settled", fmt(zero), 1f, "Last entry ${dayText(b.lastDay)}", settled = true)
+        }
+        val owed = OwedUi(fmt(d.owedToMe), owedToMe, fmt(d.iOwe), iOwe, settled)
+
+        val bills = repo.bills().filter { it.paidTransactionId == null }.map { b ->
+            val overdue = b.dueDay < repo.today()
+            BillRowUi(
+                b.id, b.name, fmt(Money(b.amountMinor, b.currencyCode, b.currencyScale)),
+                (if (overdue) "Overdue since " else "Due ") + LocalDate.ofEpochDay(b.dueDay).format(monthDay) + (if (b.recurring) ", monthly" else ""),
+                b.recurring, overdue,
+            )
+        }
+        val settings = SettingsUi(
+            accounts = accounts.map { a ->
+                AccountRowUi(a.id, a.name, accountKindLabel(a.type), fmt(balances[a.id] ?: Money(a.openingBalanceMinor, a.currencyCode, a.currencyScale)), a.includeInSafeToSpend)
+            },
+            bills = bills,
+            reserve = fmt(repo.savingsReserve()),
+            safePeriodIndex = repo.safePeriod().ordinal,
+        )
+
+        val defaultAccount = repo.setting(LedgerRepository.KEY_DEFAULT_ACCOUNT)?.takeIf { id -> accounts.any { it.id == id } }
+            ?: accounts.firstOrNull { it.includeInSafeToSpend }?.id ?: accounts.firstOrNull()?.id
+        val form = EntryFormUi(
+            accounts = accounts.map { ChoiceUi(it.id, it.name) },
+            expenseCategories = cats.filter { it.transactionType == "Expense" }.map { ChoiceUi(it.id, it.name) },
+            incomeCategories = cats.filter { it.transactionType == "Income" }.map { ChoiceUi(it.id, it.name) },
+            people = repo.people(),
+            defaultAccountId = defaultAccount,
+        )
+
+        _state.value = AppUi(home, emptyList(), owed, stats(d), emptyList(), settings, form, details)
+    }
+
+    private fun row(t: TransactionEntity, cats: Map<String, String>, accounts: Map<String, String>): ActivityRowUi {
+        val k = TxKind.valueOf(t.type)
+        val title = title(t, k, accounts)
+        val (amountTone, avatarTone) = when (k) {
+            TxKind.Expense -> Tone.Error to Tone.Neutral
+            TxKind.Income, TxKind.Refund -> Tone.Safe to Tone.Safe
+            TxKind.Transfer -> Tone.Transfer to Tone.Transfer
+            TxKind.MoneyLent, TxKind.IouRepaymentReceived -> Tone.Owed to Tone.Owed
+            TxKind.MoneyBorrowed, TxKind.IouRepaymentPaid -> Tone.Review to Tone.Review
+            TxKind.BalanceAdjustment -> Tone.Neutral to Tone.Neutral
+        }
+        val badge = when (k) {
+            TxKind.MoneyLent -> BadgeUi("Owed to Me", Tone.Owed)
+            TxKind.MoneyBorrowed -> BadgeUi("I Owe", Tone.Review)
+            TxKind.Transfer -> BadgeUi("Transfer", Tone.Transfer)
+            else -> BadgeUi(t.categoryId?.let { cats[it] } ?: kindLabel(k), if (k == TxKind.Income) Tone.Safe else Tone.Neutral)
+        }
+        val filter = when (k) {
+            TxKind.MoneyLent, TxKind.MoneyBorrowed, TxKind.IouRepaymentReceived, TxKind.IouRepaymentPaid -> ActivityFilter.Owed
+            TxKind.Transfer -> ActivityFilter.Transfer
+            else -> ActivityFilter.All
+        }
+        return ActivityRowUi(t.id, initials(title), title, badge, whenText(t.transactionDate), fmt(Money(t.amountMinor, t.currencyCode, t.currencyScale)), amountTone, avatarTone, filter)
+    }
+
+    private fun title(t: TransactionEntity, k: TxKind, accounts: Map<String, String>): String =
+        t.merchant?.takeIf { it.isNotBlank() } ?: t.description?.takeIf { it.isNotBlank() } ?: t.counterparty
+            ?: if (k == TxKind.Transfer) "To ${accounts[t.destinationAccountId] ?: "account"}" else kindLabel(k)
+
+    private fun detail(t: TransactionEntity, cats: Map<String, String>, accounts: Map<String, String>): TxDetailUi {
+        val k = TxKind.valueOf(t.type)
+        val lines = buildList {
+            add("Type" to kindLabel(k))
+            add("Date" to Instant.ofEpochMilli(t.transactionDate).atZone(zone()).format(fullDate))
+            add("Account" to (accounts[t.accountId] ?: "—") + (t.destinationAccountId?.let { " → ${accounts[it] ?: "—"}" } ?: ""))
+            t.categoryId?.let { cats[it] }?.let { add("Category" to it) }
+            t.counterparty?.let { add("Person" to it) }
+        }
+        val entryKind = when (k) {
+            TxKind.Expense -> EntryKind.Expense
+            TxKind.Income -> EntryKind.Income
+            TxKind.Transfer -> EntryKind.Transfer
+            TxKind.MoneyLent -> EntryKind.Lent
+            TxKind.MoneyBorrowed -> EntryKind.Borrowed
+            else -> null
+        }
+        val draft = EntryDraft(
+            entryKind ?: EntryKind.Expense, t.amountMinor.toString(), t.merchant ?: "", t.categoryId,
+            t.accountId, t.destinationAccountId, t.counterparty ?: "", t.id,
+        )
+        return TxDetailUi(t.id, title(t, k, accounts), fmt(Money(t.amountMinor, t.currencyCode, t.currencyScale)), lines, draft,
+            editable = entryKind != null && !t.idempotencyKey.startsWith("bill:"))
+    }
+
+    private val periodLabels = listOf("This week", "This month", "Last month", "This year")
+
+    private fun statsPeriod(i: Int, today: Long): Period = when (i) {
+        0 -> engine.period(PeriodKind.Week, today)
+        1 -> engine.period(PeriodKind.Month, today)
+        2 -> engine.period(PeriodKind.Month, engine.period(PeriodKind.Month, today).startDay - 1)
+        else -> LocalDate.ofEpochDay(today).year.let { y -> Period(engine.dayFromDate(y, 1, 1), engine.dayFromDate(y, 12, 31)) }
+    }
+
+    private suspend fun sum(xs: List<Money>): Money = xs.fold(zero) { a, b -> engine.add(a, b) }
+
+    private suspend fun breakdown(title: String, center: String, items: List<Pair<String, Money>>, empty: String): BreakdownUi {
+        val nonZero = items.filter { it.second.minor > 0 }
+        val shares = engine.shares(nonZero.map { it.second })
+        val tones = listOf(Tone.Safe, Tone.Owed, Tone.Review, Tone.Transfer, Tone.Error, Tone.Neutral)
+        val segs = nonZero.zip(shares).mapIndexed { i, (item, sh) ->
+            StatsSegmentUi(item.first, "${sh.percent}%", fmt(item.second), sh.percent / 100f, sh.barPermille / 1000f, tones[i % tones.size])
+        }
+        val n = segs.size
+        return BreakdownUi(title, center, compact(sum(nonZero.map { it.second })), if (n == 1) "1 item" else "$n items", segs, empty)
+    }
+
+    private suspend fun stats(d: Dashboard): StatsUi {
+        val today = repo.today()
+        val p = statsPeriod(statsIndex, today)
+        val r = repo.report(p)
+        val elapsed = (minOf(today, p.endDay) - p.startDay + 1).coerceAtLeast(1)
+        val left = if (today in p.startDay..p.endDay) p.endDay - today + 1 else 0
+        val up = r.net.minor >= 0
+        val kept = engine.signedPercent(r.net, r.income)
+        val label = periodLabels[statsIndex]
+        return StatsUi(
+            dailyAvg = compact(engine.dailyAverage(r.spent, elapsed)),
+            remainingPct = if (left == 1L) "1 day" else "$left days",
+            entries = r.entries.toString(),
+            surplus = fmt(if (up) r.net else engine.subtract(zero, r.net)),
+            surplusIncome = fmt(r.income),
+            surplusSpent = fmt(r.spent),
+            keptPct = when { kept == null -> "No income"; kept >= 0 -> "$kept% kept"; else -> "Overspent" },
+            keptFraction = engine.ratioPermille(r.net, r.income) / 1000f,
+            breakdowns = mapOf(
+                StatsMode.All to breakdown("Spending & Income", "Volume", listOf("Income" to r.income, "Spending" to r.spent, "Lent Out" to r.lent, "Transfers" to r.transferred), "No activity in this period."),
+                StatsMode.Spending to breakdown("Spending Breakdown", "Spent", r.spendingByCategory.map { it.label to it.amount }, "No spending in this period."),
+                StatsMode.Income to breakdown("Income Breakdown", "Income", r.incomeByCategory.map { it.label to it.amount }, "No income in this period."),
+                StatsMode.Owed to breakdown("Owed Breakdown", "Owed", d.iou.map { it.counterparty to it.owedToMe }, "Nobody owes you right now."),
+            ),
+            periodLabels = periodLabels,
+            periodIndex = statsIndex,
+            surplusTitle = if (up) "Surplus, ${label.lowercase(Locale.ENGLISH)}" else "Deficit, ${label.lowercase(Locale.ENGLISH)}",
+            surplusUp = up,
+            remainingLabel = "Days Left",
+        )
+    }
+
+    // ---------- events ----------
+
+    private suspend fun amount(text: String): Money {
+        if (text.isBlank()) throw UserError("Enter an amount, like 25000 or 25k.")
+        return engine.parseQuickAdd(text, zero).amount
+    }
+
+    /** Balances and the reserve may be zero; entry amounts may not (Rust enforces > 0 when parsing). */
+    private suspend fun amountOrZero(text: String): Money =
+        if (text.isBlank() || text.trim().all { it == '0' || it == '.' || it == ',' }) zero else amount(text)
+
+    override fun prefill(text: String, done: (EntryDraft) -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val draft = mutex.withLock {
+                val q = runCatching { engine.parseQuickAdd(text, zero) }.getOrNull()
+                    ?: return@withLock EntryDraft(note = text.trim())
+                val words = q.note.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+                val first = words.firstOrNull()?.lowercase(Locale.ENGLISH)
+                val (kind, person, note) = when {
+                    first in setOf("lent", "pinjamkan", "minjemin") && words.size >= 2 ->
+                        Triple(EntryKind.Lent, words.drop(1).joinToString(" "), "")
+                    first in setOf("borrowed", "pinjam", "ngutang") && words.size >= 2 -> {
+                        val rest = words.drop(1).let { if (it.firstOrNull()?.lowercase(Locale.ENGLISH) in setOf("from", "dari") && it.size > 1) it.drop(1) else it }
+                        Triple(EntryKind.Borrowed, rest.joinToString(" "), "")
+                    }
+                    q.isIncome -> Triple(EntryKind.Income, "", q.note)
+                    else -> Triple(EntryKind.Expense, "", q.note)
+                }
+                val suggested = if (kind == EntryKind.Expense || kind == EntryKind.Income) {
+                    runCatching { repo.suggestCategory(note) }.getOrNull()?.let { name -> repo.categories().firstOrNull { it.name == name }?.id }
+                } else null
+                EntryDraft(kind, q.amount.minor.toString(), note, suggested, person = person)
+            }
+            done(draft)
+        }
+    }
+
+    override fun save(draft: EntryDraft, done: (String?) -> Unit) = run(done) {
+        val money = amount(draft.amountText)
+        val account = draft.accountId ?: throw UserError("Choose an account.")
+        val kind = when (draft.kind) {
+            EntryKind.Expense -> TxKind.Expense
+            EntryKind.Income -> TxKind.Income
+            EntryKind.Transfer -> TxKind.Transfer
+            EntryKind.Lent -> TxKind.MoneyLent
+            EntryKind.Borrowed -> TxKind.MoneyBorrowed
+        }
+        val iou = kind == TxKind.MoneyLent || kind == TxKind.MoneyBorrowed
+        val person = draft.person.trim()
+        if (iou && person.isEmpty()) throw UserError("Enter the person's name.")
+        if (kind == TxKind.Transfer && draft.toAccountId == null) throw UserError("Choose the account to move money to.")
+        val id = UUID.randomUUID().toString()
+        val old = draft.editingId?.let { repo.transaction(it) }
+        val input = TransactionInput(
+            LedgerTransaction(
+                id, UUID.randomUUID().toString(), kind, money, account,
+                if (kind == TxKind.Transfer) draft.toAccountId else null, TxStatus.Posted,
+                counterparty = if (iou) person else null,
+            ),
+            occurredAt = old?.transactionDate ?: clock(),
+            categoryId = if (kind == TxKind.Expense || kind == TxKind.Income) draft.categoryId else null,
+            merchant = draft.note.trim().ifEmpty { null },
+        )
+        if (old != null) repo.replace(old.id, input) else repo.post(input)
+        repo.putSetting(LedgerRepository.KEY_DEFAULT_ACCOUNT, account)
+    }
+
+    override fun delete(id: String, done: (String?) -> Unit) = run(done) {
+        if (!repo.void(id)) throw UserError("That entry was already deleted.")
+    }
+
+    override fun undoDelete(id: String) = run({}) { repo.restore(id) }
+
+    override fun repay(person: String, direction: OwedDirection, amountText: String?, accountId: String?, done: (String?) -> Unit) = run(done) {
+        val account = accountId ?: throw UserError("Choose an account.")
+        val money = if (amountText == null) {
+            val b = repo.dashboard().iou.firstOrNull { it.counterparty == person } ?: throw UserError("Nothing is outstanding with $person.")
+            if (direction == OwedDirection.OwedToMe) b.owedToMe else b.iOwe
+        } else amount(amountText)
+        val kind = if (direction == OwedDirection.OwedToMe) TxKind.IouRepaymentReceived else TxKind.IouRepaymentPaid
+        repo.post(
+            TransactionInput(
+                LedgerTransaction(UUID.randomUUID().toString(), UUID.randomUUID().toString(), kind, money, account, null, TxStatus.Posted, counterparty = person),
+                occurredAt = clock(),
+            ),
+        )
+    }
+
+    override fun addAccount(name: String, kind: AccountKindUi, balanceText: String, include: Boolean, done: (String?) -> Unit) = run(done) {
+        val n = name.trim()
+        if (n.isEmpty()) throw UserError("Give the account a name.")
+        val entered = amountOrZero(balanceText)
+        val opening = if (kind == AccountKindUi.CreditCard) engine.subtract(zero, entered) else entered
+        val id = UUID.randomUUID().toString()
+        val first = repo.accounts().none { !it.archived }
+        repo.createAccount(NewAccount(id, n, AccountKind.valueOf(kind.name), opening, include))
+        if (first) repo.putSetting(LedgerRepository.KEY_DEFAULT_ACCOUNT, id)
+    }
+
+    override fun setIncluded(id: String, include: Boolean) = run({}) {
+        val a = repo.accounts().firstOrNull { it.id == id } ?: return@run
+        repo.updateAccount(id, a.name, include)
+    }
+
+    override fun archiveAccount(id: String, done: (String?) -> Unit) = run(done) {
+        if (!repo.archiveAccount(id)) throw UserError("That account no longer exists.")
+    }
+
+    override fun addBill(name: String, amountText: String, dayOfMonthText: String, recurring: Boolean, done: (String?) -> Unit) = run(done) {
+        val n = name.trim()
+        if (n.isEmpty()) throw UserError("Give the bill a name.")
+        val money = amount(amountText)
+        val dom = dayOfMonthText.trim().toIntOrNull()?.takeIf { it in 1..31 } ?: throw UserError("Enter a day of the month from 1 to 31.")
+        val today = LocalDate.ofEpochDay(repo.today())
+        val thisMonth = today.withDayOfMonth(minOf(dom, today.lengthOfMonth()))
+        val due = if (!thisMonth.isBefore(today)) thisMonth else today.plusMonths(1).let { it.withDayOfMonth(minOf(dom, it.lengthOfMonth())) }
+        repo.addBill(UUID.randomUUID().toString(), n, money, due.toEpochDay(), recurring)
+    }
+
+    override fun payBill(id: String, accountId: String?, done: (String?) -> Unit) = run(done) {
+        val account = accountId ?: throw UserError("Choose an account.")
+        val billsCategory = repo.categories().firstOrNull { it.id == "cat-bills" }?.id
+        repo.payBill(id, account, UUID.randomUUID().toString(), billsCategory)
+    }
+
+    override fun undoPayBill(id: String) = run({}) { repo.unpayBill(id) }
+
+    override fun removeBill(id: String) = run({}) { repo.removeBill(id) }
+
+    override fun setReserve(text: String, done: (String?) -> Unit) = run(done) {
+        repo.setSavingsReserve(amountOrZero(text))
+    }
+
+    override fun setSafePeriod(index: Int) = run({}) { repo.setSafePeriod(PeriodKind.entries[index]) }
+
+    override fun setStatsPeriod(index: Int) = run({}) { statsIndex = index.coerceIn(0, periodLabels.size - 1) }
+
+    private fun message(t: Throwable): String = when (t) {
+        is UserError -> t.message ?: "Check the entry."
+        is EngineException.InvalidAmountText -> "Enter an amount, like 25000 or 25k."
+        is EngineException.InvalidAmount -> "The amount must be more than zero."
+        is EngineException.RepaymentExceedsOutstanding -> "That's more than what's outstanding."
+        is EngineException.ArchivedAccount -> "That account is archived."
+        is EngineException.UnknownAccount -> "Choose an account."
+        is EngineException.TransferSameAccount -> "Choose two different accounts."
+        is EngineException.TransferNeedsDestination -> "Choose the account to move money to."
+        is EngineException.InvalidCounterparty -> "Enter the person's name."
+        is EngineException.Overflow -> "That amount is too large."
+        is IllegalArgumentException -> t.message ?: "Check the entry."
+        else -> "Couldn't save that. Nothing was changed."
+    }
+}

@@ -3,9 +3,13 @@ name: Release APK
 # Builds and publishes dompetin-<versionName>-debug.apk as a GitHub Release (tag v<versionName>).
 # Start it either by pushing a tag v<versionName>, or from the Actions tab: "Release APK" -> "Run workflow"
 # (that creates the tag on the chosen branch itself, so no git access is needed).
+# A push to the development branch that changes android/app/build.gradle.kts (a version bump) also
+# publishes, once per versionName; pushes that keep an already-released version are skipped.
 on:
   push:
     tags: ["v*"]
+    branches: ["claude/jolly-cray-vta67d"]
+    paths: ["android/app/build.gradle.kts"]
   workflow_dispatch:
 
 permissions:
@@ -24,27 +28,36 @@ jobs:
           if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "v$V" != "${GITHUB_REF_NAME}" ]; then
             echo "Tag ${GITHUB_REF_NAME} != versionName v$V"; exit 1
           fi
-          if gh release view "v$V" >/dev/null 2>&1; then echo "Release v$V already exists: bump versionName"; exit 1; fi
+          if gh release view "v$V" >/dev/null 2>&1; then
+            if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF_TYPE}" = "branch" ]; then
+              echo "Release v$V already exists; nothing to publish"; echo "SKIP=true" >> "$GITHUB_ENV"; exit 0
+            fi
+            echo "Release v$V already exists: bump versionName"; exit 1
+          fi
           echo "VERSION=$V" >> "$GITHUB_ENV"
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - uses: actions/setup-java@v4
+      - if: env.SKIP != 'true'
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
-      - name: Rust toolchain (pinned by rust/rust-toolchain.toml) and cargo-ndk
+      - if: env.SKIP != 'true'
+        name: Rust toolchain (pinned by rust/rust-toolchain.toml) and cargo-ndk
         run: |
           cd rust && rustup show
           cargo install cargo-ndk --version 4.1.2 --locked
 
-      - name: Android SDK components
+      - if: env.SKIP != 'true'
+        name: Android SDK components
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
 
-      - name: Decode shared signing key
+      - if: env.SKIP != 'true'
+        name: Decode shared signing key
         env:
           KEYSTORE_B64: ${{ secrets.DOMPETIN_KEYSTORE_B64 }}
         run: |
@@ -52,7 +65,8 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/dompetin.jks"
           echo "DOMPETIN_KEYSTORE_FILE=$RUNNER_TEMP/dompetin.jks" >> "$GITHUB_ENV"
 
-      - name: Verify (Rust tests, native libs, Gradle build, privacy gate)
+      - if: env.SKIP != 'true'
+        name: Verify (Rust tests, native libs, Gradle build, privacy gate)
         env:
           DOMPETIN_KEYSTORE_PASSWORD: ${{ secrets.DOMPETIN_KEYSTORE_PASSWORD }}
           DOMPETIN_KEY_ALIAS: dompetin
@@ -61,7 +75,8 @@ jobs:
           scripts/check.sh
           cd android && ./gradlew --no-daemon :app:testDebugUnitTest
 
-      - name: Name and publish
+      - if: env.SKIP != 'true'
+        name: Name and publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

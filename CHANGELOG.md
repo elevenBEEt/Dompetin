@@ -1,8 +1,16 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
-## Unreleased – M3a (no APK change; engine not wired to UI yet)
-- Rust ledger engine, bridge, Room schema v2 with auto-migration, `LedgerRepository`. See ADR 0006.
+## 0.2.0 – 2026-12-21
+First build with real data. Everything you enter is stored on the phone and survives updates.
+- Accounts: add (cash, bank, e-wallet, savings, credit card) with today's balance, include/exclude from Safe to Spend, archive.
+- Safe to Spend is now real: balances minus bills due, money you owe and your savings reserve, with a "How it's worked out" breakdown and a daily amount. Period can be today, this week or this month (Settings).
+- Entries: quick-add ("lunch 35k", "gaji 5jt", "lent Budi 100k") opens a prefilled form; expense, income, transfer, lent, borrowed; edit, delete with undo.
+- Owed: who owes you and whom you owe, partial or full repayments (never more than outstanding), settled list, add IOU.
+- Bills: add (monthly or once), mark paid (with undo), remove.
+- Stats: this week / this month / last month / this year from your entries.
+- Receipt scanning is not in this build yet; Scan/Upload are hidden. The demo screens are no longer a launcher icon.
+- Engine and data: ADR 0006 (ledger) and ADR 0007 (IOUs, bills, reserve, quick-add, rules). Database schema v3 with automatic migration.
 
 ## 0.1.3 – 2026-12-21
 - Contrast (approved): text-only colours for Safe green (#17703C), Review amber (#9A4A06), Error red (#B3261E) in light mode and Owed indigo (#A3A1FF) in dark mode, all at least 4.5:1 on their tints. Fills, dots and icons keep the mockup colours.

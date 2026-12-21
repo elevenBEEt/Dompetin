@@ -34,3 +34,9 @@ Bug fixes: reproduce → failing test → fix → targeted → related → full 
 `cd android && ./gradlew :app:recordRoborazziDebug` renders the screens (Robolectric, JVM) to `app/build/outputs/roborazzi/*.png`
 (a plain `testDebugUnitTest` runs the assertions but writes no PNGs). Compare by eye with `docs/design-reference/screenshots/`.
 This is not device QA. Demo app on a phone: `assembleDebug`, launcher "Dompetin demo (fixtures)".
+
+## Real-data app tests (0.2.0)
+`cd android && ./gradlew :app:testDebugUnitTest` also runs `AppControllerTest` and `RealDataScreenshotTest`, which use a real
+SQLite database (Robolectric) and the real Rust library via JNA (`jna.library.path` = `rust/target/debug`, so run
+`scripts/build-native.sh` first). Renders: add `-Proborazzi.test.record=true`; files `real-*.png`.
+Demo host on a debug install: `adb shell am start -n io.github.elevenbeet.dompetin.debug/app.dompetin.DemoActivity`.

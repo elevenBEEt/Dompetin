@@ -30,12 +30,12 @@ import app.dompetin.designsystem.Txt
 import app.dompetin.designsystem.touchTarget
 
 @Composable
-fun InboxScreen(items: List<InboxItemUi>, onReview: (InboxItemUi) -> Unit, onAccept: (InboxItemUi) -> Unit, onUpload: () -> Unit) {
+fun InboxScreen(items: List<InboxItemUi>, onReview: (InboxItemUi) -> Unit, onAccept: (InboxItemUi) -> Unit, onUpload: (() -> Unit)?) {
     val c = DompetinTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Column {
             ScreenTitle("Inbox") {
-                Row(
+                if (onUpload != null) Row(
                     Modifier.clickable(role = Role.Button, onClick = onUpload).touchTarget()
                         .clip(DompetinShapes.pill).background(c.safeTint).border(1.dp, c.safe.copy(alpha = .25f), DompetinShapes.pill).padding(horizontal = 16.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -50,6 +50,10 @@ fun InboxScreen(items: List<InboxItemUi>, onReview: (InboxItemUi) -> Unit, onAcc
             Card {
                 Txt("Inbox is clear", DompetinType.sheetTitle, c.label)
                 Txt("Scanned or imported receipts wait here for your review. Nothing changes your balance until you accept it.", DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 4.dp))
+                if (onUpload == null) Txt(
+                    "Receipt scanning isn't in this build yet. Add entries from Home for now.",
+                    DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 8.dp),
+                )
             }
         }
         items.forEach { item -> InboxCard(item, onReview, onAccept) }

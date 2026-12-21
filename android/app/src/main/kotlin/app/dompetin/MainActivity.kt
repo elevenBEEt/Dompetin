@@ -3,46 +3,45 @@ package app.dompetin
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import app.dompetin.bridge.Money
-import app.dompetin.database.SettingEntity
+import app.dompetin.designsystem.DompetinTheme
+import app.dompetin.ui.AppActions
+import app.dompetin.ui.DompetinShell
 
-/**
- * Milestone 1 foundation shell: proves Compose, the Rust engine and Room are wired end to end.
- * It is replaced by the real navigation and screens in milestone 2.
- */
+/** The real app: every number on screen comes from the Rust engine over the Room ledger. */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         val app = application as DompetinApp
+        val controller = app.controller
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
+        // No OCR in this build, so Scan / Upload are hidden (null) rather than shown doing nothing.
+        val actions = AppActions(
+            onAccept = {}, onUndoAccept = {}, onQuickAdd = {}, onScan = null, onUpload = null,
+            onPartialPay = {}, onMarkRepaid = {}, ledger = controller,
+        )
         setContent {
-            val engineLine by produceState("engine: loading…") {
-                value = runCatching {
-                    val sum = app.engine.add(Money.idr(850_000), Money.idr(150_000))
-                    "engine ${app.engine.version()} · 850000 + 150000 = ${sum.minor} ${sum.currencyCode}"
-                }.getOrElse { "engine error: ${it::class.simpleName}" }
-            }
-            val dbLine by produceState("database: opening…") {
-                value = runCatching {
-                    val settings = app.database.settings()
-                    settings.put(SettingEntity("schema_version", "1"))
-                    "database: ok (schema_version=${settings.get("schema_version")})"
-                }.getOrElse { "database error: ${it::class.simpleName}" }
-            }
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp)) {
-                BasicText("Dompetin")
-                BasicText("Foundation build — not the finished UI")
-                BasicText(engineLine)
-                BasicText(dbLine)
+            val ui by controller.state.collectAsState()
+            val current = ui
+            if (current == null) {
+                DompetinTheme(isSystemInDarkTheme()) { Box(Modifier.fillMaxSize().background(DompetinTheme.colors.canvas)) }
+            } else {
+                DompetinShell(current, actions, versionName = version)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The day may have changed while in the background (Safe-to-Spend days left, "Today" labels).
+        (application as DompetinApp).controller.refreshAsync()
     }
 }

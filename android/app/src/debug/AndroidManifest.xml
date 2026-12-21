@@ -2,20 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>
-        <!-- Debug shows only the demo launcher; the M1 diagnostic MainActivity stays reachable but not listed. -->
-        <activity android:name=".MainActivity" android:exported="true">
-            <intent-filter tools:node="removeAll" />
-        </activity>
-        <!-- DEBUG-ONLY demo host: fixtures + in-memory state. Never part of release builds. -->
+        <!-- DEBUG-ONLY demo host: fixtures + in-memory state. Not a launcher (one icon: the real app);
+             open with `adb shell am start -n io.github.elevenbeet.dompetin.debug/app.dompetin.demo.DemoActivity`. -->
         <activity
             android:name="app.dompetin.demo.DemoActivity"
             android:exported="true"
             android:label="Dompetin demo (fixtures)"
-            android:theme="@style/Theme.Dompetin">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:theme="@style/Theme.Dompetin" />
     </application>
 </manifest>

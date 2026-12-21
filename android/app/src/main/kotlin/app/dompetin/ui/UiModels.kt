@@ -32,6 +32,14 @@ data class HomeUi(
     val owedToMe: String,
     val inclOwed: String,
     val activity: List<ActivityRowUi>,
+    /** Net this month is ≥ 0 (arrow up) or negative (arrow down). */
+    val monthUp: Boolean = true,
+    /** "How it's worked out": label → preformatted amount, top to bottom. Empty hides the breakdown. */
+    val safeBreakdown: List<Pair<String, String>> = emptyList(),
+    /** e.g. "Rp 75.400 a day for 12 days". */
+    val dailyLine: String? = null,
+    /** True until the first account exists: Home shows the setup card. */
+    val needsSetup: Boolean = false,
 )
 
 data class InboxItemUi(
@@ -43,6 +51,8 @@ data class InboxItemUi(
     val acceptLabel: String,
 )
 
+enum class OwedDirection { OwedToMe, IOwe }
+
 data class OwedPersonUi(
     val id: String,
     val initial: String,
@@ -51,9 +61,18 @@ data class OwedPersonUi(
     val amount: String,
     val paidFraction: Float,
     val lentMeta: String,
+    val direction: OwedDirection = OwedDirection.OwedToMe,
+    val settled: Boolean = false,
 )
 
-data class OwedUi(val total: String, val people: List<OwedPersonUi>)
+data class OwedUi(
+    val total: String,
+    val people: List<OwedPersonUi>,
+    /** null hides the "I owe" section (demo). */
+    val iOweTotal: String? = null,
+    val iOwe: List<OwedPersonUi> = emptyList(),
+    val settled: List<OwedPersonUi> = emptyList(),
+)
 
 /** [fraction] = share of the whole (donut, percent); [barFraction] = amount relative to the largest row (bar width, as in the mockup). */
 data class StatsSegmentUi(val label: String, val percent: String, val amount: String, val fraction: Float, val barFraction: Float, val tone: Tone)
@@ -80,6 +99,12 @@ data class StatsUi(
     val keptPct: String,
     val keptFraction: Float,
     val breakdowns: Map<StatsMode, BreakdownUi>,
+    /** Period selector (PRD §7.4). Empty hides it. */
+    val periodLabels: List<String> = emptyList(),
+    val periodIndex: Int = 0,
+    val surplusTitle: String = "Monthly Surplus",
+    val surplusUp: Boolean = true,
+    val remainingLabel: String = "Remaining",
 )
 
 data class ReviewSheetUi(
@@ -91,3 +116,75 @@ data class ReviewSheetUi(
 )
 
 enum class ThemeChoice { System, Light, Dark }
+
+// ---------- Real-data forms (M3b) ----------
+
+data class ChoiceUi(val id: String, val label: String)
+
+enum class EntryKind(val label: String) { Expense("Expense"), Income("Income"), Transfer("Transfer"), Lent("Lent"), Borrowed("Borrowed") }
+
+/** What the entry form holds. Amounts stay text until Rust parses them. */
+data class EntryDraft(
+    val kind: EntryKind = EntryKind.Expense,
+    val amountText: String = "",
+    val note: String = "",
+    val categoryId: String? = null,
+    val accountId: String? = null,
+    val toAccountId: String? = null,
+    val person: String = "",
+    /** Set when editing an existing entry. */
+    val editingId: String? = null,
+)
+
+data class EntryFormUi(
+    val accounts: List<ChoiceUi>,
+    val expenseCategories: List<ChoiceUi>,
+    val incomeCategories: List<ChoiceUi>,
+    val people: List<String>,
+    val defaultAccountId: String?,
+)
+
+data class TxDetailUi(
+    val id: String,
+    val title: String,
+    val amount: String,
+    val lines: List<Pair<String, String>>,
+    val draft: EntryDraft,
+    /** Bill payments are undone from the bill, repayments from Owed; both can still be deleted. */
+    val editable: Boolean,
+)
+
+data class AccountRowUi(val id: String, val name: String, val kind: String, val balance: String, val included: Boolean)
+
+data class BillRowUi(val id: String, val name: String, val amount: String, val due: String, val recurring: Boolean, val overdue: Boolean)
+
+data class SettingsUi(
+    val accounts: List<AccountRowUi>,
+    val bills: List<BillRowUi>,
+    val reserve: String,
+    val safePeriodIndex: Int,
+)
+
+enum class AccountKindUi(val label: String) { Cash("Cash"), Bank("Bank"), EWallet("E-wallet"), Savings("Savings"), CreditCard("Credit card"), Other("Other") }
+
+/**
+ * Everything the real-data screens can ask for. Each call that can fail reports back through `done(error)`:
+ * null = saved, otherwise a plain sentence for the form. All money decisions happen behind this interface.
+ */
+interface LedgerActions {
+    fun prefill(text: String, done: (EntryDraft) -> Unit)
+    fun save(draft: EntryDraft, done: (String?) -> Unit)
+    fun delete(id: String, done: (String?) -> Unit)
+    fun undoDelete(id: String)
+    fun repay(person: String, direction: OwedDirection, amountText: String?, accountId: String?, done: (String?) -> Unit)
+    fun addAccount(name: String, kind: AccountKindUi, balanceText: String, include: Boolean, done: (String?) -> Unit)
+    fun setIncluded(id: String, include: Boolean)
+    fun archiveAccount(id: String, done: (String?) -> Unit)
+    fun addBill(name: String, amountText: String, dayOfMonthText: String, recurring: Boolean, done: (String?) -> Unit)
+    fun payBill(id: String, accountId: String?, done: (String?) -> Unit)
+    fun undoPayBill(id: String)
+    fun removeBill(id: String)
+    fun setReserve(text: String, done: (String?) -> Unit)
+    fun setSafePeriod(index: Int)
+    fun setStatsPeriod(index: Int)
+}

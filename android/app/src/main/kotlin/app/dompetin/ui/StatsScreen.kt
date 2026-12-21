@@ -2,6 +2,8 @@ package app.dompetin.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,35 +37,43 @@ import app.dompetin.designsystem.cardSurface
 import app.dompetin.designsystem.fg
 
 @Composable
-fun StatsScreen(ui: StatsUi, initialMode: StatsMode = StatsMode.All) {
+fun StatsScreen(ui: StatsUi, initialMode: StatsMode = StatsMode.All, onPeriod: ((Int) -> Unit)? = null) {
     val c = DompetinTheme.colors
     var seg by rememberSaveable { mutableIntStateOf(initialMode.ordinal) }
     val mode = StatsMode.entries[seg]
     val b = ui.breakdowns.getValue(mode)
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ScreenTitle("Stats")
+        if (ui.periodLabels.isNotEmpty() && onPeriod != null) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ui.periodLabels.forEachIndexed { i, l -> app.dompetin.designsystem.Chip(l, i == ui.periodIndex, { onPeriod(i) }) }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Kpi("Daily Avg", ui.dailyAvg, c.label, Modifier.weight(1f))
-            Kpi("Remaining", ui.remainingPct, c.safeText, Modifier.weight(1f))
+            Kpi(ui.remainingLabel, ui.remainingPct, c.safeText, Modifier.weight(1f))
             Kpi("Entries", ui.entries, c.label, Modifier.weight(1f))
         }
         Card {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Txt("Monthly Surplus", DompetinType.heroLabel, c.labelSecondary)
+                Txt(ui.surplusTitle, DompetinType.heroLabel, c.labelSecondary)
                 Row(
                     Modifier.clip(DompetinShapes.pill).background(c.safeTint).padding(horizontal = 9.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) { DompetinIcon(IconKind.ArrowUp, c.safeText, size = 14.dp); Txt("Up", DompetinType.badge, c.safeText) }
+                ) {
+                    DompetinIcon(if (ui.surplusUp) IconKind.ArrowUp else IconKind.ArrowDown, if (ui.surplusUp) c.safeText else c.errorText, size = 14.dp)
+                    Txt(if (ui.surplusUp) "Up" else "Down", DompetinType.badge, if (ui.surplusUp) c.safeText else c.errorText)
+                }
             }
             Row(Modifier.padding(top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                DompetinIcon(IconKind.ArrowUp, c.safe, size = 18.dp)
-                Txt(ui.surplus, DompetinType.hero, c.safeText)
+                DompetinIcon(if (ui.surplusUp) IconKind.ArrowUp else IconKind.ArrowDown, if (ui.surplusUp) c.safe else c.error, size = 18.dp)
+                Txt(ui.surplus, DompetinType.hero, if (ui.surplusUp) c.safeText else c.errorText)
             }
             ProgressTrack(ui.keptFraction)
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Row { Txt("Income ", DompetinType.caption13, c.labelSecondary); Txt(ui.surplusIncome, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.safeText, maxLines = 1) }
                 Row { Txt("Spent ", DompetinType.caption13, c.labelSecondary); Txt(ui.surplusSpent, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.errorText, maxLines = 1) }
-                Txt(ui.keptPct, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.safeText, maxLines = 1)
+                Txt(ui.keptPct, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), if (ui.surplusUp) c.safeText else c.errorText, maxLines = 1)
             }
         }
         Card {

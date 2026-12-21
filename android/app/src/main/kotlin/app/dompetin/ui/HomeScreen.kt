@@ -16,6 +16,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import app.dompetin.designsystem.ButtonKind
+import app.dompetin.designsystem.PillButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,9 +58,23 @@ fun HomeScreen(
     quickText: String,
     onQuickText: (String) -> Unit,
     onQuickSubmit: () -> Unit,
+    onRow: ((ActivityRowUi) -> Unit)? = null,
+    onSetup: (() -> Unit)? = null,
+    initialShowHow: Boolean = false,
 ) {
     val c = DompetinTheme.colors
+    var showHow by rememberSaveable { mutableStateOf(initialShowHow) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (ui.needsSetup && onSetup != null) {
+            Card {
+                Txt("Welcome to Dompetin", DompetinType.sheetTitle, c.label)
+                Txt(
+                    "Add the accounts you use (cash, bank, e-wallet) with what's in them today. Safe to Spend is worked out from them, minus bills, debts and your savings reserve.",
+                    DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+                )
+                PillButton("Add your first account", ButtonKind.Primary, onSetup, Modifier.fillMaxWidth())
+            }
+        }
         Card {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Txt("Safe to Spend", DompetinType.heroLabel, c.labelSecondary)
@@ -62,11 +82,12 @@ fun HomeScreen(
                     Modifier.clip(DompetinShapes.pill).background(c.safeTint).padding(horizontal = 9.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    DompetinIcon(IconKind.ArrowUp, c.safe, size = 14.dp)
-                    Txt(ui.monthDelta, DompetinType.badge, c.safeText)
+                    DompetinIcon(if (ui.monthUp) IconKind.ArrowUp else IconKind.ArrowDown, if (ui.monthUp) c.safe else c.error, size = 14.dp, description = if (ui.monthUp) "Net this month, up" else "Net this month, down")
+                    Txt(ui.monthDelta, DompetinType.badge, if (ui.monthUp) c.safeText else c.errorText)
                 }
             }
-            Txt(ui.safeToSpend, DompetinType.hero, c.label, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+            Txt(ui.safeToSpend, DompetinType.hero, c.label, modifier = Modifier.padding(top = 6.dp, bottom = if (ui.dailyLine != null) 2.dp else 12.dp))
+            if (ui.dailyLine != null) Txt(ui.dailyLine, DompetinType.caption13, c.labelSecondary, modifier = Modifier.padding(bottom = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile("Income", ui.income, IconKind.ArrowUp, c.safeText, Modifier.weight(1f))
                 StatTile("Spent", ui.spent, IconKind.ArrowDown, c.errorText, Modifier.weight(1f))
@@ -83,6 +104,25 @@ fun HomeScreen(
                 }
                 Txt("Incl. Owed: ${ui.inclOwed}", DompetinType.caption, c.labelSecondary)
             }
+            if (ui.safeBreakdown.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clickable(role = Role.Button) { showHow = !showHow }.touchTarget().padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Txt("How Safe to Spend is worked out", DompetinType.caption13, c.safeText)
+                    DompetinIcon(IconKind.ChevronDown, c.safeText, size = 16.dp)
+                }
+                if (showHow) {
+                    Column(Modifier.fillMaxWidth().clip(DompetinShapes.tile).background(c.secondary).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ui.safeBreakdown.forEach { (k, v) ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Txt(k, DompetinType.caption13, c.labelSecondary)
+                                Txt(v, DompetinType.caption13, c.label, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         QuickAdd(quickText, onQuickText, onQuickSubmit)
@@ -92,12 +132,12 @@ fun HomeScreen(
         val rows = if (filter == ActivityFilter.All) ui.activity else ui.activity.filter { it.filter == filter }
         SectionTitle("Recent Activity", "${rows.size} items")
         if (rows.isEmpty()) {
-            Card { Txt("Nothing here yet. Add an entry above or scan a receipt.", DompetinType.body, c.labelSecondary) }
+            Card { Txt("Nothing here yet. Add your first entry above.", DompetinType.body, c.labelSecondary) }
         } else {
             Column(Modifier.fillMaxWidth().cardSurface()) {
                 rows.forEachIndexed { i, row ->
                     if (i > 0) Hairline(startInset = 64.dp, endInset = 16.dp)
-                    ActivityRow(row)
+                    ActivityRow(row, onRow)
                 }
             }
         }
@@ -142,10 +182,10 @@ private fun QuickAdd(text: String, onText: (String) -> Unit, onSubmit: () -> Uni
 }
 
 @Composable
-private fun ActivityRow(row: ActivityRowUi) {
+private fun ActivityRow(row: ActivityRowUi, onRow: ((ActivityRowUi) -> Unit)?) {
     val c = DompetinTheme.colors
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(horizontal = 16.dp, vertical = 13.dp),
+        Modifier.fillMaxWidth().then(if (onRow != null) Modifier.clickable(role = Role.Button) { onRow(row) } else Modifier).heightIn(min = 62.dp).padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Avatar(row.initials, row.avatarTone)

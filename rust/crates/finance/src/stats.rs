@@ -50,6 +50,23 @@ pub fn permille(part: Money, whole: Money) -> Result<i64, FinanceError> {
     Ok(part.mul_div_round(1000, whole.minor())?.minor().min(1000))
 }
 
+/// Average per day over `days` (≥ 1) using the engine's single rounding rule.
+pub fn daily_average(total: Money, days: i64) -> Result<Money, FinanceError> {
+    if days < 1 {
+        return Err(FinanceError::InvalidDate);
+    }
+    total.mul_div_round(1, days)
+}
+
+/// `part` as a signed whole percent of `whole` (e.g. share of income kept; negative when overspent).
+/// `None` when `whole` ≤ 0, so the UI can say "no income" instead of inventing a number.
+pub fn signed_percent(part: Money, whole: Money) -> Result<Option<i64>, FinanceError> {
+    if whole.minor() <= 0 {
+        return Ok(None);
+    }
+    Ok(Some(part.mul_div_round(100, whole.minor())?.minor()))
+}
+
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -82,5 +99,27 @@ mod tests {
         assert_eq!(permille(idr(5000), idr(1000)).unwrap(), 1000);
         assert_eq!(permille(idr(-5), idr(1000)).unwrap(), 0);
         assert_eq!(permille(idr(5), idr(0)).unwrap(), 0);
+    }
+
+    #[test]
+    fn daily_average_and_signed_percent() {
+        assert_eq!(daily_average(idr(238_000), 21).unwrap(), idr(11_333));
+        assert_eq!(daily_average(idr(5), 2).unwrap(), idr(3)); // half away from zero
+        assert!(daily_average(idr(1), 0).is_err());
+        assert_eq!(
+            signed_percent(idr(1_262_000), idr(1_500_000)).unwrap(),
+            Some(84)
+        );
+        assert_eq!(signed_percent(idr(-150), idr(1_000)).unwrap(), Some(-15));
+        assert_eq!(signed_percent(idr(1), idr(0)).unwrap(), None);
+        assert!(daily_average(idr(i64::MAX), 1).is_ok());
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn daily_average_times_days_is_close(total in 0i64..1_000_000_000_000, days in 1i64..400) {
+            let avg = daily_average(idr(total), days).unwrap().minor();
+            proptest::prop_assert!((avg * days - total).abs() <= days);
+        }
     }
 }

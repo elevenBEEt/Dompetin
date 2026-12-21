@@ -9,7 +9,7 @@ question: *how much can I safely spend?* No accounts, no cloud, no WebView.
 > UI strings, app id and all new docs. Application id: `io.github.elevenbeet.dompetin` (debug build adds `.debug`); Kotlin namespace stays `app.dompetin`.
 
 ## Status
-Plan approved; **M1 and M2 approved (M2 shipped as test build 0.1.x); M3a (financial engine) is next/in progress** – see `docs/IMPLEMENTATION_STATUS.md` (the progress
+Plan approved; **M1, M2, M3a approved; M3b + real-data UI shipped as 0.2.0 (awaiting user test); next: M4 OCR / backup** – see `docs/IMPLEMENTATION_STATUS.md` (the progress
 record). Report at the end of each milestone, then wait for approval. Decisions: `docs/decisions/`.
 
 ## Authority (in order)

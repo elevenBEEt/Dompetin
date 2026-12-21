@@ -9,25 +9,108 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.dompetin.designsystem.ButtonKind
 import app.dompetin.designsystem.CircleIconButton
+import app.dompetin.designsystem.DompetinSwitch
 import app.dompetin.designsystem.DompetinTheme
 import app.dompetin.designsystem.DompetinType
 import app.dompetin.designsystem.IconKind
+import app.dompetin.designsystem.PillButton
 import app.dompetin.designsystem.SegmentedControl
 import app.dompetin.designsystem.Txt
 
-/**
- * PROPOSED screen (C8 – not in the mockup; needs your approval). Only holds things that are real today:
- * theme choice (moves here from the demo header, C9) and factual privacy statements.
- * Accounts / bills / savings reserve / backup are added with the milestones that implement them.
- */
+/** Callbacks for the money settings; null in the demo, where only theme and privacy are shown. */
+data class SettingsActions(
+    val onAddAccount: () -> Unit,
+    val onIncluded: (AccountRowUi, Boolean) -> Unit,
+    val onArchive: (AccountRowUi) -> Unit,
+    val onAddBill: () -> Unit,
+    val onPayBill: (BillRowUi) -> Unit,
+    val onRemoveBill: (BillRowUi) -> Unit,
+    val onReserve: () -> Unit,
+    val onSafePeriod: (Int) -> Unit,
+)
+
+/** Settings (C8, designed in the mockup's style). */
 @Composable
-fun SettingsScreen(theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit, versionName: String, onBack: () -> Unit) {
+fun SettingsScreen(
+    theme: ThemeChoice,
+    onTheme: (ThemeChoice) -> Unit,
+    versionName: String,
+    onBack: () -> Unit,
+    ui: SettingsUi? = null,
+    actions: SettingsActions? = null,
+) {
     val c = DompetinTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CircleIconButton(IconKind.Back, "Back", onBack)
             Txt("Settings", DompetinType.h1, c.label)
+        }
+        if (ui != null && actions != null) {
+            SectionTitle("Accounts")
+            Card {
+                if (ui.accounts.isEmpty()) Txt("No accounts yet.", DompetinType.body, c.labelSecondary)
+                ui.accounts.forEachIndexed { i, a ->
+                    if (i > 0) Hairline()
+                    Column(Modifier.padding(vertical = 10.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Txt(a.name, DompetinType.rowTitle, c.label, maxLines = 1)
+                                Txt(a.kind, DompetinType.caption13, c.labelSecondary)
+                            }
+                            Txt(a.balance, DompetinType.rowAmount, c.label, maxLines = 1)
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            DompetinSwitch(a.included, { actions.onIncluded(a, it) }, "Count toward Safe to Spend")
+                            Txt(
+                                if (a.included) "Counts toward Safe to Spend" else "Not counted",
+                                DompetinType.caption13, c.labelSecondary,
+                                modifier = Modifier.weight(1f).padding(start = 10.dp),
+                            )
+                            PillButton("Archive", ButtonKind.Subtle, { actions.onArchive(a) })
+                        }
+                    }
+                }
+                PillButton("Add account", ButtonKind.Secondary, actions.onAddAccount, Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+
+            SectionTitle("Safe to Spend")
+            Card {
+                Txt("Period", DompetinType.button, c.label)
+                Txt("Bills due inside this period are set aside; the daily amount spreads the rest over its remaining days.", DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+                SegmentedControl(listOf("Today", "This week", "This month"), ui.safePeriodIndex, actions.onSafePeriod)
+                Hairline()
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Txt("Savings reserve", DompetinType.button, c.label)
+                        Txt(ui.reserve, DompetinType.caption13, c.labelSecondary)
+                    }
+                    PillButton("Change", ButtonKind.Secondary, actions.onReserve)
+                }
+            }
+
+            SectionTitle("Bills")
+            Card {
+                if (ui.bills.isEmpty()) Txt("No bills yet. Add rent, electricity or subscriptions so Safe to Spend sets them aside.", DompetinType.body, c.labelSecondary)
+                ui.bills.forEachIndexed { i, b ->
+                    if (i > 0) Hairline()
+                    Column(Modifier.padding(vertical = 10.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Txt(b.name, DompetinType.rowTitle, c.label, maxLines = 1)
+                                Txt(b.due, DompetinType.caption13, if (b.overdue) c.errorText else c.labelSecondary)
+                            }
+                            Txt(b.amount, DompetinType.rowAmount, c.label, maxLines = 1)
+                        }
+                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillButton("Mark paid", ButtonKind.Primary, { actions.onPayBill(b) })
+                            PillButton("Remove", ButtonKind.Subtle, { actions.onRemoveBill(b) })
+                        }
+                    }
+                }
+                PillButton("Add bill", ButtonKind.Secondary, actions.onAddBill, Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
         }
         SectionTitle("Appearance")
         Card {

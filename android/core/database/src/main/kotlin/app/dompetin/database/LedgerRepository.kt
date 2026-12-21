@@ -112,6 +112,18 @@ class LedgerRepository(
         db.transactions().markVoided(id, clock()) > 0
     }
 
+    /** Undo of [void]. Re-checked by the engine (e.g. a restored repayment may not exceed what is owed now). */
+    suspend fun restore(id: String): Boolean = db.withWriteTransaction {
+        val row = db.transactions().byId(id) ?: throw NoSuchElementException("unknown transaction")
+        if (row.status != TxStatus.Voided.name) return@withWriteTransaction false
+        val tx = row.toLedger(categoryNames(), dayOf(row.transactionDate)).copy(status = TxStatus.Posted)
+        engine.validate(db.accounts().all().map { it.toLedger() }, tx)
+        engine.checkRepayment(postedLedger(), tx)
+        db.transactions().restore(id, clock())
+        verifyLedger()
+        true
+    }
+
     /**
      * Edit = validate the replacement first, then void the old and post the new in one transaction.
      * If the replacement is invalid the original is untouched. A transfer's two sides move together

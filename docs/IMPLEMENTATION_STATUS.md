@@ -2,7 +2,7 @@
 
 Single progress record (PRD §31, §37.2). Only things actually run are marked as passed.
 
-## Current milestone: M1 Foundation – built, **awaiting your approval**
+## M1 Foundation (approved)
 Decisions in force: ADR 0001 (name), 0002 (planning decisions), 0003 (M1 toolchain). C2 (Safe to Spend leads Home) and C3 (accounts/bills/reserve replace limit inputs) were proposed and you said "do milestone 1" without objecting – treated as accepted for M2 unless you say otherwise.
 
 ### Done (evidence = command actually run in this sandbox, 2026-12-21)
@@ -81,4 +81,34 @@ Tests run: `cargo test --workspace` (finance 10 unit + 17 integration incl. 5 pr
 bridge JVM 8, database JVM 12 (real SQLite via Robolectric + real Rust via JNA, incl. overflow rollback and v1→v2 migration),
 `scripts/check.sh` ALL CHECKS PASSED. Host benchmark: recompute of 10k transactions ≈0.45 ms release (not a phone measurement; FFI marshalling cost unmeasured).
 Not done / unverified: on-device runs, UI wiring (M5), IOU/splits/Safe-to-Spend/quick-add/rules (M3b).
-Next: M3b, after approval.
+Approved by user ("Yeah, do it").
+
+## M3b + real UI wiring – built, shipped as 0.2.0 (awaiting your test on the phone)
+Built under the user's blanket approval; rules in ADR 0007.
+| Item | State | Evidence |
+|---|---|---|
+| Rust: IOU (per person, no overpayment), Safe to Spend + breakdown + daily, quick-add parser, splits (largest remainder), category rules, calendar/periods, monthly due dates, card cycle, money formatting, period report, daily average / percent helpers | Built | `cargo test --workspace`: finance unit 37, integration 28 (1 ignored benchmark), ffi 6 – passed; clippy `-D warnings` clean |
+| Room v3 (bills/obligations, rules, counterparty, transaction date) with auto-migration from v1 and v2 | Built | `MigrationFromV1Test` 2/2 (v1→v3, v2→v3) |
+| `LedgerRepository`: bills (add/pay/undo/remove), IOU repay check, restore (undo delete), settings (reserve, period), rules, dashboard, period report | Built | `LedgerRepositoryTest` 16/16 (real SQLite + real Rust) |
+| `AppController` + real `MainActivity`: Home, Owed, Stats, Settings (accounts, bills, reserve, period), entry/detail/repay/account/bill sheets, undo | Built | `AppControllerTest` 7/7, `RealDataScreenshotTest` 12/12, `InteractionTest` 8/8, `ScreenshotTest` 13/13 |
+| Full gate | ALL CHECKS PASSED (device tests not executed) | `scripts/check.sh`, 2026-12-21 |
+
+Visual QA (JVM renders, inspected by me): real-home light, breakdown dark, owed, stats, settings, entry light, lent dark,
+detail, repay, account, first run. Fixed after inspection: single-word names now give one initial ("B", as the mockup);
+settings account rows compacted (switch + label + Archive on one line); account/bill sheet switches got visible labels;
+empty activity no longer mentions scanning. Device QA pending.
+
+### Deviations (logged)
+- No OCR in this build: Scan/Upload hidden, Inbox explains it (OCR is M4).
+- IOU table derived from the ledger instead of the §19.5 stored "remaining" (ADR 0007). Savings reserve is one amount, not §19.8 goals.
+- Real app is the only launcher in debug too; demo via adb only.
+- Stats period chips scroll horizontally at default font size ("This year" partly off-screen until scrolled).
+- Five-option type control in the entry sheet is tight at large font scale (unverified on device).
+
+### Not built yet (PRD gaps)
+Receipt OCR + Inbox drafts (M4), CSV export, backup/restore (P0, BAK-001/002), history search/bookmarks, rules UI
+(engine done), custom stats period and history drawer, split editor UI (engine done), credit-card cycle UI (engine done),
+overdue IOU dates, localisation (id-en), perf measurements on a phone.
+
+### Unverified
+Everything on a real device: install as an update over 0.1.3 (same signing key expected), real time zone, TalkBack, large fonts.

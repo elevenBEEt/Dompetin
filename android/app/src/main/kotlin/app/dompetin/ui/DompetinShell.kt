@@ -22,6 +22,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +45,10 @@ data class AppUi(
     val owed: OwedUi,
     val stats: StatsUi,
     val reviewCategories: List<String>,
+    /** Real-data parts; null/empty in the demo. */
+    val settings: SettingsUi? = null,
+    val form: EntryFormUi? = null,
+    val details: Map<String, TxDetailUi> = emptyMap(),
 )
 
 /** Events out of the UI. The data layer owns all state changes and financial effects. */
@@ -50,10 +56,18 @@ data class AppActions(
     val onAccept: (InboxItemUi) -> Unit,
     val onUndoAccept: (InboxItemUi) -> Unit,
     val onQuickAdd: (String) -> Unit,
-    val onScan: () -> Unit,
-    val onUpload: () -> Unit,
+    /** null hides Scan / Upload (no OCR in this build: no button may do nothing). */
+    val onScan: (() -> Unit)?,
+    val onUpload: (() -> Unit)?,
     val onPartialPay: (OwedPersonUi) -> Unit,
     val onMarkRepaid: (OwedPersonUi) -> Unit,
+    /** Real ledger; when set, quick add / rows / Owed / Settings open the real forms. */
+    val ledger: LedgerActions? = null,
+)
+
+private val draftSaver = listSaver<EntryDraft?, String?>(
+    save = { d -> if (d == null) emptyList() else listOf(d.kind.name, d.amountText, d.note, d.categoryId, d.accountId, d.toAccountId, d.person, d.editingId) },
+    restore = { l -> if (l.isEmpty()) null else EntryDraft(EntryKind.valueOf(l[0]!!), l[1] ?: "", l[2] ?: "", l[3], l[4], l[5], l[6] ?: "", l[7]) },
 )
 
 private data class ToastUi(val message: String, val undo: (() -> Unit)?)
@@ -92,12 +106,22 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     var ownTransfer by rememberSaveable { mutableStateOf(false) }
     var alwaysAsk by rememberSaveable { mutableStateOf(false) }
     var toast by remember { mutableStateOf<ToastUi?>(notice?.let { ToastUi(it, null) }) }
+    // Real-data sheet route: "entry", "detail:<id>", "repay:<dir>:<full>:<person>", "account", "bill", "paybill:<id>", "reserve".
+    var route by rememberSaveable { mutableStateOf<String?>(null) }
+    var draft by rememberSaveable(stateSaver = draftSaver) { mutableStateOf<EntryDraft?>(null) }
+    val ledger = actions.ledger
+    val form = ui.form
+    fun openEntry(d: EntryDraft) { draft = d; route = "entry" }
+    fun closed(message: String?, undo: (() -> Unit)? = null): (String?) -> Unit = { err ->
+        if (err == null) { route = null; if (message != null) toast = ToastUi(message, undo?.let { u -> { u(); toast = null } }) }
+    }
+    BackHandler(route != null) { route = null }
 
     val reviewItem = ui.inbox.firstOrNull { it.id == reviewId }
-    val sheetVisible = reviewItem != null
+    val sheetVisible = reviewItem != null && route == null
     BackHandler(sheetVisible) { reviewId = null }
-    BackHandler(settingsOpen && !sheetVisible) { settingsOpen = false }
-    BackHandler(tab != TAB_HOME && !settingsOpen && !sheetVisible) { tab = TAB_HOME }
+    BackHandler(settingsOpen && !sheetVisible && route == null) { settingsOpen = false }
+    BackHandler(tab != TAB_HOME && !settingsOpen && !sheetVisible && route == null) { tab = TAB_HOME }
 
     LaunchedEffect(toast) { if (toast != null) { delay(5000); toast = null } }
 
@@ -112,7 +136,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 StoredLocallyPill()
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    CircleIconButton(IconKind.Scan, "Scan a receipt", actions.onScan)
+                    actions.onScan?.let { CircleIconButton(IconKind.Scan, "Scan a receipt", it) }
                     CircleIconButton(IconKind.Settings, "Settings", { settingsOpen = true })
                 }
             }
@@ -120,11 +144,40 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                 Crossfade(if (settingsOpen) -1 else tab, animationSpec = motionSpec(200), label = "screen") { page ->
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 116.dp)) {
                         when (page) {
-                            -1 -> SettingsScreen(theme, onTheme, versionName) { settingsOpen = false }
-                            TAB_HOME -> HomeScreen(ui.home, filter, { filter = it }, quick, { quick = it }, { actions.onQuickAdd(quick); quick = "" })
+                            -1 -> SettingsScreen(theme, onTheme, versionName, { settingsOpen = false }, ui.settings, ledger?.let { l ->
+                                SettingsActions(
+                                    onAddAccount = { route = "account" },
+                                    onIncluded = { a, inc -> l.setIncluded(a.id, inc) },
+                                    onArchive = { a -> l.archiveAccount(a.id) { err -> toast = ToastUi(err ?: "Archived ${a.name}", null) } },
+                                    onAddBill = { route = "bill" },
+                                    onPayBill = { b -> route = "paybill:${b.id}" },
+                                    onRemoveBill = { b -> l.removeBill(b.id); toast = ToastUi("Removed ${b.name}", null) },
+                                    onReserve = { route = "reserve" },
+                                    onSafePeriod = l::setSafePeriod,
+                                )
+                            })
+                            TAB_HOME -> HomeScreen(
+                                ui.home, filter, { filter = it }, quick, { quick = it },
+                                onQuickSubmit = {
+                                    val text = quick
+                                    when {
+                                        ledger == null -> { actions.onQuickAdd(text); quick = "" }
+                                        ui.home.needsSetup -> route = "account"
+                                        text.isBlank() -> openEntry(EntryDraft())
+                                        else -> ledger.prefill(text) { d -> quick = ""; openEntry(d) }
+                                    }
+                                },
+                                onRow = if (ledger != null) { row -> if (ui.details.containsKey(row.id)) route = "detail:${row.id}" } else null,
+                                onSetup = if (ledger != null) { { route = "account" } } else null,
+                            )
                             TAB_INBOX -> InboxScreen(ui.inbox, onReview = { reviewId = it.id; category = null; ownTransfer = false; alwaysAsk = it.chip.label == "Always Ask" }, onAccept = ::accept, onUpload = actions.onUpload)
-                            TAB_OWED -> OwedScreen(ui.owed, actions.onPartialPay, actions.onMarkRepaid)
-                            else -> StatsScreen(ui.stats)
+                            TAB_OWED -> if (ledger != null) OwedScreen(
+                                ui.owed,
+                                onPartial = { p -> route = "repay:${p.direction.name}:part:${p.id}" },
+                                onMarkAll = { p -> route = "repay:${p.direction.name}:full:${p.id}" },
+                                onAdd = { if (ui.home.needsSetup) route = "account" else openEntry(EntryDraft(kind = EntryKind.Lent)) },
+                            ) else OwedScreen(ui.owed, actions.onPartialPay, actions.onMarkRepaid)
+                            else -> StatsScreen(ui.stats, onPeriod = ledger?.let { it::setStatsPeriod })
                         }
                     }
                 }
@@ -148,6 +201,63 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                     onLater = { reviewId = null }, onAccept = { accept(item) },
                 )
             }
+        }
+
+        if (ledger != null) BottomSheet(route != null, onDismiss = { route = null }) {
+            val r = route ?: return@BottomSheet
+            key(r) { LedgerSheet(r, ui, ledger, draft, onClose = { route = null }, openEntry = ::openEntry, closed = ::closed, showToast = { m, u -> toast = ToastUi(m, u?.let { f -> { f(); toast = null } }) }) }
+        }
+    }
+}
+
+@Composable
+private fun LedgerSheet(
+    route: String,
+    ui: AppUi,
+    ledger: LedgerActions,
+    draft: EntryDraft?,
+    onClose: () -> Unit,
+    openEntry: (EntryDraft) -> Unit,
+    closed: (String?, (() -> Unit)?) -> (String?) -> Unit,
+    showToast: (String, (() -> Unit)?) -> Unit,
+) {
+    val form = ui.form ?: return
+    val parts = route.split(":", limit = 4)
+    when (parts[0]) {
+        "entry" -> EntrySheet(form, draft ?: EntryDraft(), onClose) { d, report ->
+            ledger.save(d) { err -> report(err); closed(if (d.editingId != null) "Changes saved" else "Saved", null)(err) }
+        }
+        "detail" -> {
+            val detail = ui.details[parts.getOrNull(1)] ?: return
+            DetailSheet(detail, onClose, onEdit = { openEntry(detail.draft) }, onDelete = {
+                ledger.delete(detail.id) { err ->
+                    if (err == null) { onClose(); showToast("Deleted ${detail.title}") { ledger.undoDelete(detail.id) } } else showToast(err, null)
+                }
+            })
+        }
+        "repay" -> {
+            val dir = OwedDirection.valueOf(parts[1])
+            val full = parts[2] == "full"
+            val list = if (dir == OwedDirection.OwedToMe) ui.owed.people else ui.owed.iOwe
+            val person = list.firstOrNull { it.id == parts.getOrNull(3) } ?: return
+            RepaySheet(person, full, form.accounts, form.defaultAccountId, onClose) { amount, account, report ->
+                ledger.repay(person.name, dir, amount, account) { err -> report(err); closed("Repayment saved", null)(err) }
+            }
+        }
+        "account" -> AccountSheet(ui.home.needsSetup, onClose) { name, kind, bal, inc, report ->
+            ledger.addAccount(name, kind, bal, inc) { err -> report(err); closed("Added $name", null)(err) }
+        }
+        "bill" -> BillSheet(onClose) { name, amount, day, monthly, report ->
+            ledger.addBill(name, amount, day, monthly) { err -> report(err); closed("Added $name", null)(err) }
+        }
+        "paybill" -> {
+            val bill = ui.settings?.bills?.firstOrNull { it.id == parts.getOrNull(1) } ?: return
+            PayBillSheet(bill, form.accounts, form.defaultAccountId, onClose) { account, report ->
+                ledger.payBill(bill.id, account) { err -> report(err); closed("Paid ${bill.name}") { ledger.undoPayBill(bill.id) }(err) }
+            }
+        }
+        "reserve" -> ReserveSheet(ui.settings?.reserve ?: "", onClose) { text, report ->
+            ledger.setReserve(text) { err -> report(err); closed("Reserve updated", null)(err) }
         }
     }
 }

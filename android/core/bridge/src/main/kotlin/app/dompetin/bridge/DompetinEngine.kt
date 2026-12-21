@@ -21,6 +21,9 @@ import app.dompetin.bridge.nativeengine.PeriodKindRecord
 import app.dompetin.bridge.nativeengine.PeriodRecord
 import app.dompetin.bridge.nativeengine.computeDashboard
 import app.dompetin.bridge.nativeengine.computePeriodReport
+import app.dompetin.bridge.nativeengine.dailyAverage as nativeDailyAverage
+import app.dompetin.bridge.nativeengine.signedPercent as nativeSignedPercent
+import app.dompetin.bridge.nativeengine.ratioPermille as nativeRatioPermille
 import app.dompetin.bridge.nativeengine.PeriodReportRecord
 import app.dompetin.bridge.nativeengine.computeShares
 import app.dompetin.bridge.nativeengine.dateFromDay as nativeDateFromDay
@@ -118,6 +121,15 @@ interface DompetinEngine {
     fun dateFromDay(day: Long): Triple<Int, Int, Int>
     fun period(kind: PeriodKind, todayDay: Long): Period
     fun nextMonthlyDue(prevDueDay: Long, dayOfMonth: Int): Long
+
+    /** Average per day of [total] over [days] (≥ 1), engine rounding. */
+    fun dailyAverage(total: Money, days: Long): Money
+
+    /** Signed whole percent of [part] in [whole]; null when [whole] ≤ 0. */
+    fun signedPercent(part: Money, whole: Money): Long?
+
+    /** [part] / [whole] in permille, clamped 0..1000 (progress bars). */
+    fun ratioPermille(part: Money, whole: Money): Long
 
     /** Throws `RepaymentExceedsOutstanding` if [new] repays more than is owed (PRD §7.3). */
     @Throws(EngineException::class)
@@ -244,6 +256,12 @@ class NativeDompetinEngine(
     override fun period(kind: PeriodKind, todayDay: Long): Period = periodFor(kind.toRecord(), todayDay).toPeriod()
 
     override fun nextMonthlyDue(prevDueDay: Long, dayOfMonth: Int): Long = nativeNextMonthlyDue(prevDueDay, dayOfMonth.toUInt())
+
+    override fun dailyAverage(total: Money, days: Long): Money = nativeDailyAverage(total.toRecord(), days).toMoney()
+
+    override fun signedPercent(part: Money, whole: Money): Long? = nativeSignedPercent(part.toRecord(), whole.toRecord())
+
+    override fun ratioPermille(part: Money, whole: Money): Long = nativeRatioPermille(part.toRecord(), whole.toRecord())
 
     override suspend fun checkRepayment(history: List<LedgerTransaction>, new: LedgerTransaction) =
         withContext(dispatcher) { nativeCheckRepayment(history.map { it.toRecord() }, new.toRecord()) }

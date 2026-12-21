@@ -60,6 +60,9 @@ interface TransactionDao {
 
     @Query("UPDATE transactions SET status = 'Voided', deleted_at = :now, updated_at = :now WHERE id = :id AND status != 'Voided'")
     suspend fun markVoided(id: String, now: Long): Int
+
+    @Query("UPDATE transactions SET status = 'Posted', deleted_at = NULL, updated_at = :now WHERE id = :id AND status = 'Voided'")
+    suspend fun restore(id: String, now: Long): Int
 }
 
 @Dao

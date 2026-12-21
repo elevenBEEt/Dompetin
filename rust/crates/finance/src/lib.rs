@@ -38,7 +38,7 @@ pub use quickadd::{QuickAdd, parse_quick_add};
 pub use rules::{Rule, match_rule};
 pub use safe::{Obligation, SafeToSpend, safe_to_spend};
 pub use split::{allocate, validate_parts};
-pub use stats::{Share, permille, shares};
+pub use stats::{Share, daily_average, permille, shares, signed_percent};
 pub use transaction::{Effect, Transaction, TxKind, TxStatus};
 
 /// Version of the engine crate, surfaced through the bridge for diagnostics.

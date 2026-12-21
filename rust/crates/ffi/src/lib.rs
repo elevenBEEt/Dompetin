@@ -600,6 +600,27 @@ pub fn compute_period_report(
     )?))
 }
 
+/// Average per day of `total` over `days` (≥ 1).
+#[uniffi::export]
+pub fn daily_average(total: MoneyRecord, days: i64) -> Result<MoneyRecord, EngineError> {
+    Ok(to_record(finance::daily_average(to_money(&total)?, days)?))
+}
+
+/// Signed whole percent of `part` in `whole`; `None` when `whole` ≤ 0.
+#[uniffi::export]
+pub fn signed_percent(part: MoneyRecord, whole: MoneyRecord) -> Result<Option<i64>, EngineError> {
+    Ok(finance::signed_percent(
+        to_money(&part)?,
+        to_money(&whole)?,
+    )?)
+}
+
+/// `part` as permille of `whole`, clamped to 0..=1000 (progress bars).
+#[uniffi::export]
+pub fn ratio_permille(part: MoneyRecord, whole: MoneyRecord) -> Result<i64, EngineError> {
+    Ok(finance::permille(to_money(&part)?, to_money(&whole)?)?)
+}
+
 /// Parses text like "kopi 25k" / "gaji 1,5 juta" (IDR only in v1).
 #[uniffi::export]
 pub fn parse_quick_add(
