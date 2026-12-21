@@ -3,13 +3,10 @@ name: Release APK
 # Builds and publishes dompetin-<versionName>-debug.apk as a GitHub Release (tag v<versionName>).
 # Start it either by pushing a tag v<versionName>, or from the Actions tab: "Release APK" -> "Run workflow"
 # (that creates the tag on the chosen branch itself, so no git access is needed).
-# A push to the development branch that changes android/app/build.gradle.kts (a version bump) also
-# publishes, once per versionName; pushes that keep an already-released version are skipped.
+# Branch pushes never publish: the user decides when a signed release is built.
 on:
   push:
     tags: ["v*"]
-    branches: ["claude/jolly-cray-vta67d"]
-    paths: ["android/app/build.gradle.kts"]
   workflow_dispatch:
 
 permissions:
