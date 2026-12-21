@@ -229,3 +229,11 @@ caught. Retraining gives identical files. On-device accuracy with ML Kit: **unve
 manifest gate OK. **Correction (found while building 0.4.8):** the app, database and design tests were reported as passed
 but had not been run: check.sh only built them, and old result files were counted. One app test failed on 0.4.7: a clear
 receipt lost its quick accept button because the shop model was unsure. Balances were not affected. check.sh runs them now.
+
+### 0.4.8 – every photo read twice, parser v6 (ADR 0011)
+- Original and a cleaned copy (OpenCV, on the phone) are parsed separately and compared per field. Measurements: ADR 0011.
+- Big photos are scaled to 2,560 px instead of being halved until they fit.
+- `scripts/check.sh` passed: Rust ffi 7, finance 37 + 28 (1 ignored), receipt 6 + 33 + 9; Gradle app 68, bridge 10,
+  database 39, designsystem 2, no failures. APK 0.4.8 / 17: manifest gate OK, photo library present for all three ABIs.
+- Unverified: ML Kit's gain, reading time and memory on a real phone.
+- Next: shop model is too unsure about Indonesian shop headers (no quick accept on some clear receipts); learned chooser.

@@ -16,6 +16,7 @@ SDK setup: download Google `commandlinetools-linux-*_latest.zip`, `sdkmanager --
 | Everything runnable here | `scripts/check.sh` |
 | Rust fmt / lint / tests | `cd rust && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` |
 | Native libs + Kotlin bindings | `scripts/build-native.sh [debug\|release]` (generated output is git-ignored) |
+| Photo clean-up library (OpenCV) | `scripts/build-photo.sh` (all ABIs; first run downloads and builds OpenCV, then cached) |
 | Bridge round-trip (real Rust via JNA, JVM) | `cd android && ./gradlew :core:bridge:testDebugUnitTest` (needs `target/debug/libdompetin_ffi.so`, produced by `build-native.sh`) |
 | Build APKs | `./gradlew :app:assembleDebug :app:assembleRelease` (release is **unsigned**; no keys in git) |
 | Privacy gate | `scripts/check-manifest.sh [apk]` – fails on INTERNET/SMS/notification-listener/microphone |
