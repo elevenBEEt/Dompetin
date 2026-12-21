@@ -1,6 +1,15 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.4.4 – 2026-12-21
+- Fix: bank and e-wallet receipts (QRIS, transfers, GoPay-style screenshots) were read wrong. The bank's name ("BCA")
+  was taken as the shop and an account number as the amount. Now:
+  - the shop comes from "Pembayaran ke", "Penerima", "Ke" or "Merchant", and bank and app names are skipped;
+  - the amount printed with "Rp" wins, and account, card, terminal and reference numbers are never amounts;
+  - admin fees ("Biaya Admin") aren't taken as the amount.
+- Receipt reader version 2. Receipts already in the Inbox keep their reading; tap "Try reading again" to re-read one.
+- Local debug build: installs over 0.4.3.
+
 ## 0.4.3 – 2026-12-21
 - Scan button (top right) now asks: Take a photo, or Choose from gallery.
 - Gallery / Upload works like bank QRIS scanners: your phone offers Gallery or Files, and Gallery opens straight to

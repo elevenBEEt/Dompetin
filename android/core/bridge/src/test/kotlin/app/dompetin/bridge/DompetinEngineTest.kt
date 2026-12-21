@@ -119,7 +119,7 @@ class LedgerBridgeTest {
                 line("25.000", 400, 82),
             ),
         )
-        assertEquals(1, r.parserVersion)
+        assertEquals(2, r.parserVersion)
         assertEquals("Toko Contoh", r.merchant?.value)
         assertEquals(Money.idr(25_000), r.total?.value)
         assertEquals(null, r.date)

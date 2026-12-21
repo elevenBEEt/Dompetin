@@ -15,7 +15,7 @@ pub use date::{DateMatch, find_dates};
 use label::{Label, classify};
 
 /// Bumped whenever parsing behaviour changes; stored with every receipt for reproducibility.
-pub const PARSER_VERSION: u32 = 1;
+pub const PARSER_VERSION: u32 = 2;
 
 /// One OCR line with its bounding box in image pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -239,27 +239,71 @@ fn find_total(out: &mut Extraction) {
             tier: Tier::Low,
         })
     } else {
-        // Last resort: the largest amount on a row that isn't change, cash, a count or a date.
-        let best = rows
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| matches!(classify(&r.text), None | Some(Label::Total)))
-            .filter(|(_, r)| date::find_dates(&r.text).is_empty())
-            .filter_map(|(i, r)| amount::rightmost_amount(&r.text).map(|a| (a, i)))
-            .max_by_key(|(a, _)| *a);
-        best.map(|(a, i)| {
-            out.warnings.push(Warning::NoTotalLabel);
-            Field {
-                value: a,
-                row: i,
-                tier: Tier::Low,
-            }
-        })
+        last_resort(out)
     };
     if total.is_none() {
         out.warnings.push(Warning::NoTotal);
     }
     out.total = total;
+}
+
+/// No total line (bank, QRIS and e-wallet receipts): an amount printed with "Rp"/"IDR" wins; long bare digit runs
+/// (account, card and reference numbers) are never amounts.
+fn last_resort(out: &mut Extraction) -> Option<Field<i64>> {
+    let candidates: Vec<(i64, usize, bool)> = out
+        .rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| matches!(classify(&r.text), None | Some(Label::Total)))
+        .filter(|(_, r)| date::find_dates(&r.text).is_empty())
+        .filter_map(|(i, r)| {
+            let marked = has_currency(&r.text);
+            if !marked && long_digit_run(&r.text) {
+                return None;
+            }
+            amount::rightmost_amount(&r.text)
+                .filter(|a| *a > 0)
+                .map(|a| (a, i, marked))
+        })
+        .collect();
+    let marked: Vec<&(i64, usize, bool)> = candidates.iter().filter(|c| c.2).collect();
+    let (pool, sure): (Vec<&(i64, usize, bool)>, bool) = if marked.is_empty() {
+        (candidates.iter().collect(), false)
+    } else {
+        let first = marked.first().map(|c| c.0);
+        let one_amount = marked.iter().all(|c| Some(c.0) == first);
+        (marked, one_amount)
+    };
+    let best = pool.into_iter().max_by_key(|c| c.0)?;
+    if !sure {
+        out.warnings.push(Warning::NoTotalLabel);
+    }
+    Some(Field {
+        value: best.0,
+        row: best.1,
+        tier: if sure { Tier::Medium } else { Tier::Low },
+    })
+}
+
+fn has_currency(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower.contains("rp") || lower.contains("idr")
+}
+
+/// 8+ digits with no thousands separators: an account, card, phone or reference number, not a price.
+fn long_digit_run(text: &str) -> bool {
+    let mut run = 0usize;
+    for c in text.chars() {
+        if c.is_ascii_digit() {
+            run = run.saturating_add(1);
+            if run >= 8 {
+                return true;
+            }
+        } else if c != ' ' || run == 0 {
+            run = 0;
+        }
+    }
+    false
 }
 
 fn find_date(out: &mut Extraction) {
@@ -294,7 +338,125 @@ const NOT_MERCHANT: &[&str] = &[
     "trx", "kode", "pos",
 ];
 
+/// Bank and e-wallet apps print their own name and a status line at the top; those are never the shop.
+const APP_HEADERS: &[&str] = &[
+    "bca",
+    "bri",
+    "bni",
+    "btn",
+    "bsi",
+    "mandiri",
+    "livin",
+    "brimo",
+    "cimb",
+    "niaga",
+    "permata",
+    "danamon",
+    "jago",
+    "seabank",
+    "blu",
+    "ocbc",
+    "maybank",
+    "jenius",
+    "gopay",
+    "gojek",
+    "ovo",
+    "dana",
+    "shopeepay",
+    "linkaja",
+    "qris",
+    "berhasil",
+    "sukses",
+    "success",
+    "successful",
+    "bukti",
+    "detail",
+    "transaksi",
+    "transfer",
+    "m-banking",
+    "mbanking",
+    "pembayaran",
+    "payment",
+];
+
+/// "Pembayaran ke  IDM INDOMARET", "Penerima: Budi", "Merchant  Kopi Nusantara" (value on the row, or the next row).
+const MERCHANT_LABELS: &[&str] = &[
+    "pembayaran ke",
+    "bayar ke",
+    "transfer ke",
+    "dibayar ke",
+    "dikirim ke",
+    "kirim ke",
+    "paid to",
+    "pay to",
+    "nama penerima",
+    "penerima",
+    "nama merchant",
+    "merchant name",
+    "nama toko",
+    "merchant",
+    "toko",
+    "kepada",
+    "ke",
+];
+
+/// Labels that are also ordinary words in shop names: they need a colon or a separate OCR block after them.
+const GENERIC_LABELS: &[&str] = &["merchant", "toko", "ke", "kepada"];
+
+fn labelled_merchant(out: &Extraction) -> Option<(usize, String)> {
+    out.rows.iter().enumerate().find_map(|(i, row)| {
+        let lower = row.text.trim().to_lowercase();
+        if [
+            "merchant pan",
+            "merchant id",
+            "merchant city",
+            "merchant location",
+            "kota merchant",
+        ]
+        .iter()
+        .any(|k| lower.starts_with(k))
+        {
+            return None;
+        }
+        let label = MERCHANT_LABELS.iter().find(|l| {
+            let Some(after) = lower.strip_prefix(*l) else {
+                return false;
+            };
+            // "Toko Contoh" is a shop name; "Toko: Contoh", "Toko  Contoh" (two OCR blocks) is a label.
+            let generic = GENERIC_LABELS.contains(l);
+            after.is_empty()
+                || after.starts_with(':')
+                || after.starts_with("  ")
+                || (!generic && after.starts_with(' '))
+        })?;
+        let rest = row
+            .text
+            .trim()
+            .get(label.len()..)?
+            .trim_start_matches([' ', ':', '-'])
+            .trim();
+        let (value, at) = if rest.is_empty() {
+            let next_i = i.checked_add(1)?;
+            (out.rows.get(next_i)?.text.trim(), next_i)
+        } else {
+            (rest, i)
+        };
+        let letters = value.chars().filter(|c| c.is_alphabetic()).count();
+        let digits = value.chars().filter(|c| c.is_ascii_digit()).count();
+        (letters >= 3 && digits.saturating_mul(2) < letters && classify(value).is_none())
+            .then(|| (at, tidy_name(value)))
+    })
+}
+
 fn find_merchant(out: &mut Extraction) {
+    if let Some((row, value)) = labelled_merchant(out) {
+        out.merchant = Some(Field {
+            value,
+            row,
+            tier: Tier::Medium,
+        });
+        return;
+    }
     let found = out.rows.iter().enumerate().take(6).find_map(|(i, row)| {
         let text = row.text.trim();
         let lower = text.to_lowercase();
@@ -310,7 +472,10 @@ fn find_merchant(out: &mut Extraction) {
                 lower.contains(k)
             }
         });
+        let header = words.iter().any(|w| APP_HEADERS.contains(w))
+            && words.iter().filter(|w| !w.is_empty()).count() <= 3;
         let ok = letters >= 3
+            && !header
             && digits.saturating_mul(2) < letters
             && !bad
             && classify(text).is_none()

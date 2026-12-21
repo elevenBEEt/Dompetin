@@ -224,3 +224,49 @@ fn never_panics_on_odd_input() {
         let _ = parse_receipt(&lines(text));
     }
 }
+
+// Bank / e-wallet e-receipts (screenshots): no "Total" line, an app name on top and long ID numbers.
+
+#[test]
+fn bank_qris_payment_screenshot() {
+    let r = parse_receipt(&lines(
+        "BCA\nRp 6.900\n21/12/2026 - 21:06:39 WIB\nPembayaran ke || TOKO SERBA ADA 7\nPengakuisisi || BCA\nLokasi Merchant || JAKARTA UTARA\nMerchant PAN || 9360001412345678\nTerminal ID || A1B2C3D4\nDari || 1234567890\nCustomer PAN || 9360001498765432",
+    ));
+    let total = r.total.unwrap_or_else(unreachable_total);
+    assert_eq!(total.value, 6_900);
+    assert_eq!(total.tier, Tier::Medium);
+    assert_eq!(
+        r.merchant.as_ref().map(|m| m.value.as_str()),
+        Some("Toko Serba Ada 7")
+    );
+    assert_eq!(r.date.as_ref().map(|d| d.value), Some(day(2026, 12, 21)));
+    assert!(
+        !r.warnings.contains(&Warning::NoTotalLabel),
+        "{:?}",
+        r.warnings
+    );
+}
+
+#[test]
+fn ewallet_payment_screenshot() {
+    let r = parse_receipt(&lines(
+        "Pembayaran berhasil\nRp25.000\nKe || Kopi Nusantara\nMetode || Saldo\nID Transaksi || 88001234567\n21 Des 2026 08:15",
+    ));
+    assert_eq!(r.total.map(|t| t.value), Some(25_000));
+    assert_eq!(
+        r.merchant.as_ref().map(|m| m.value.as_str()),
+        Some("Kopi Nusantara")
+    );
+}
+
+#[test]
+fn bank_transfer_screenshot_ignores_account_and_fee() {
+    let r = parse_receipt(&lines(
+        "Transfer Berhasil\nRp 150.000\nPenerima || BUDI SANTOSO\nNo. Rekening || 1234567890\nBiaya Admin || Rp 0\nNo. Referensi || 556677889900\n21/12/2026 10:00",
+    ));
+    assert_eq!(r.total.map(|t| t.value), Some(150_000));
+    assert_eq!(
+        r.merchant.as_ref().map(|m| m.value.as_str()),
+        Some("Budi Santoso")
+    );
+}

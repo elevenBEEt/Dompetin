@@ -162,3 +162,13 @@ Scan opens "Add a receipt" (Take a photo / Choose from gallery). Gallery and Upl
 phone shows its own Gallery/Files chooser. `PickImage` (OpenDocument + start folder) removed. Evidence: `InteractionTest`
 9/9 (scan → sheet → gallery starts GET_CONTENT image/*), app suite 65/65; render inspected: real-add-receipt. The
 sheet is a new screen in mockup style (visual QA pending on device).
+
+### 0.4.4 – receipt reader v2: bank / e-wallet e-receipts (user report "It's not good.")
+Reproduced on a synthetic copy of a bank QRIS layout: shop "Bca", amount = the account number on the "Dari" row.
+Parser v2 (`PARSER_VERSION = 2`): an `Identifier` label (PAN, terminal, ref, rekening, dari, ID…) keeps ID rows out of
+totals; admin-fee rows are ignored; with no total line, an amount marked "Rp"/"IDR" wins (one distinct amount →
+Medium, no warning) and bare runs of 8+ digits never count; the shop comes from labelled rows ("Pembayaran ke",
+"Penerima", "Ke", "Merchant"; generic labels need a colon or a separate OCR block), and bank/app header names are
+skipped. Evidence: `cargo test --workspace` (receipt 14 incl. 3 new synthetic e-receipt tests, ffi 7, finance 37 + 28),
+`cargo clippy --workspace --all-targets -D warnings` clean; Gradle app 65, bridge 9, database 39, designsystem 2, all
+pass; debug APK 0.4.4 / 13 checked with aapt2 + manifest gate. Not verified on real phone OCR output yet.

@@ -15,8 +15,10 @@ pub enum Label {
     Tender,
     /// "Kembali", "Kembalian", "Change".
     Change,
-    /// Item counts and similar rows that mention "total" but are not money totals.
+    /// Item counts, fees and similar rows that are not the money total.
     Ignore,
+    /// Account, card, terminal and reference numbers (bank / e-wallet receipts): never an amount.
+    Identifier,
 }
 
 fn words(lower: &str) -> Vec<&str> {
@@ -57,6 +59,10 @@ pub fn classify(text: &str) -> Option<Label> {
     {
         return Some(Label::TotalStrong);
     }
+    // Fees on transfer / e-wallet receipts ("Biaya Admin Rp 0") are not the amount paid.
+    if any(&["biaya", "admin", "fee"]) && !any(&["total"]) {
+        return Some(Label::Ignore);
+    }
     if any(&["ppn", "pajak", "tax", "pb1", "vat", "service", "srv"]) || lower.contains("dpp") {
         return Some(Label::Tax);
     }
@@ -65,11 +71,47 @@ pub fn classify(text: &str) -> Option<Label> {
     ]) {
         return Some(Label::Discount);
     }
-    if any(&["total", "jumlah", "amount", "tagihan", "ttl"]) {
+    if any(&["total", "jumlah", "amount", "tagihan", "ttl", "nominal"]) {
         return Some(Label::Total);
     }
     if any(&["tunai", "cash"]) {
         return Some(Label::Cash);
+    }
+    if any(&[
+        "pan",
+        "terminal",
+        "tid",
+        "mid",
+        "nmid",
+        "rrn",
+        "ref",
+        "referensi",
+        "reference",
+        "trace",
+        "approval",
+        "appr",
+        "rekening",
+        "rek",
+        "account",
+        "acc",
+        "va",
+        "nik",
+        "npwp",
+        "dari",
+        "id",
+        "no",
+        "nomor",
+        "number",
+        "kode",
+        "code",
+        "invoice",
+        "inv",
+        "telp",
+        "hp",
+        "phone",
+        "nohp",
+    ]) {
+        return Some(Label::Identifier);
     }
     if any(&[
         "bayar",
