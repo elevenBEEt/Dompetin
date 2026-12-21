@@ -1,6 +1,14 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.4.6 – 2026-12-21
+- The amount on a receipt is now picked by a small trained model that runs on the phone, instead of hand-written rules
+  alone. On 1,362 test receipts it never trained on: right total 72.5% → 84.0%, wrong without a "Check this" 24 → 13.
+- Fix: when the amount and the date were read as one line ("Rp 6.900 21 Des 2026"), part of the date could be taken as
+  the amount.
+- Receipt reader version 4. Tap "Try reading again" on receipts already in the Inbox.
+- Local debug build: installs over 0.4.5.
+
 ## 0.4.5 – 2026-12-21
 - Receipt reader tested against real receipts: CORD, 200 public photos of Indonesian receipts. Totals right on 97% of
   them (was 91%), and fewer wrong totals slip through without a "Check this" flag.

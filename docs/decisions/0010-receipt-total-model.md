@@ -1,0 +1,36 @@
+# 0010 – A small trained model picks the receipt total (0.4.6, parser v4)
+
+Status: **chosen by the user** (2026-12-21: hand-written picking isn't good enough, use a really small model, test it
+honestly).
+
+## Decision
+- ML Kit still reads the text (ADR 0009). The rules still read every field. A trained scorer then chooses the total
+  among the amounts printed on the receipt.
+- Model: 300 boosted decision trees (depth 4, 8,748 nodes, 65 layout features), stored as plain arrays in
+  `rust/crates/receipt/src/total_model.rs`. Inference is about 60 lines of Rust. **No new app dependency**, on-device.
+- The model only ranks integers read from the receipt. It never produces an amount.
+- Guards that beat the model's confidence: a receipt that contradicts itself and any total under Rp 1.000 stay "Check
+  this"; cash minus change stands when the total isn't printed; with nothing found by the rules, an unsure model
+  stays silent.
+
+## Data and protocol
+- CORD v2 (Indonesian photos, official splits) and SROIE 2019 (Malaysian photos; official test, part of train as dev),
+  each as annotated text and as Tesseract OCR of the photo. Both CC-BY-4.0, downloaded by the tool, never committed.
+- Generated Indonesian bank / e-wallet receipts with invented data, split by layout.
+- Features come from the same Rust code in training and in the app; a unit test checks Rust gives the trainer's
+  probabilities.
+- Fit on train; model and cut-offs chosen on dev, capped at the rules' number of unflagged wrong totals. The model was
+  committed (a173309) before the test split was scored.
+
+## Known limits
+- No public set has real Indonesian e-receipts, so those test layouts are ours, clean and easy: they show no
+  regression, not real-world accuracy. An amount fused with the date line is only covered by a training layout and a
+  hand-written test.
+- Earlier rules were written while looking at CORD's test receipts, so CORD test scores are flattering to both sides.
+- Photo text came from Tesseract, not ML Kit (ML Kit can't run here). Accuracy on a phone is unmeasured.
+- SROIE amounts are nearly all under 1.000 (ringgit), so the under-Rp 1.000 guard flags them all; SROIE shows picking
+  accuracy, not flagging.
+
+## Alternatives
+Layout transformers (Donut, LayoutLM: hundreds of MB), Gemini Nano (few phones), more hand-written rules (72.5% on the
+same test receipts).

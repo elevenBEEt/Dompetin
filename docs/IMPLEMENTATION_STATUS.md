@@ -187,3 +187,22 @@ subtotal-only bills, a "Grand Total" amount on the card line below, OCR-split th
 never an amount, totals under Rp 1.000 Low. Evidence: `cargo test --workspace` (receipt 21: 1 unit + 20, ffi 7,
 finance 37 + 28), clippy clean; the tilted-photo test fails on v2 (picks Rp 100.000) and passes on v3; Gradle app 65,
 bridge 9, database 39, designsystem 2 pass; APK 0.4.5 / 14 aapt2 + manifest gate OK.
+
+### 0.4.6 – trained total scorer, parser v4 (ADR 0010)
+Test split, scored once after the model was committed (a173309), `tools/receipt-model/run.sh --score`:
+
+| Source | Receipts | Right: rules → model | Wrong, not flagged: rules → model |
+|---|---|---|---|
+| CORD, annotated text | 95 | 93 → 95 | 0 → 0 |
+| CORD photos, Tesseract | 95 | 27 → 30 | 8 → 3 |
+| SROIE, annotated text | 361 | 253 → 331 | 3 → 0 |
+| SROIE photos, Tesseract | 361 | 171 → 244 | 11 → 8 |
+| Generated e-receipts, unseen layouts | 450 | 443 → 444 | 2 → 2 |
+| **All** | 1,362 | 987 (72.5%) → 1,144 (84.0%) | 24 → 13 |
+
+Right and not flagged: 553 → 548. Limits of these numbers: ADR 0010. Tests proven by breaking the code: model off,
+tree branch flipped, each guard removed; every one fails a test. Not caught: `<` for `<=` at a tree branch (cut-offs
+lie between observed values). Shop and date still use rules. On-device accuracy: **unverified**.
+`scripts/check.sh` passes: Rust ffi 7, finance 37 + 28 (1 ignored), receipt 4 + 23; Gradle app 65, bridge 9, database 39,
+designsystem 2. APK 0.4.6 / 15 aapt2 + manifest gate OK. Native library (arm64) 615 KB → 745 KB. Retraining reproduces
+the committed model exactly.
