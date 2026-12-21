@@ -111,15 +111,18 @@ class LedgerBridgeTest {
     @Test
     fun parsesSyntheticReceipt() = runTest {
         fun line(t: String, left: Int, top: Int) = OcrLine(t, left, top, left + 300, top + 30)
-        val r = engine.parseReceipt(
-            listOf(
-                line("TOKO CONTOH", 0, 0),
-                line("12/08/2026 10:15", 0, 40),
-                line("TOTAL", 0, 80),
-                line("25.000", 400, 82),
-            ),
+        val original = listOf(
+            line("TOKO CONTOH", 0, 0),
+            line("12/08/2026 10:15", 0, 40),
+            line("TOTAL", 0, 80),
+            line("25.000", 400, 82),
         )
-        assertEquals(5, r.parserVersion)
+        val r = engine.parseReceipt(OcrReadings(original))
+        // The cleaned copy says something else: both must reach the engine, and then it asks.
+        val other = original.dropLast(1) + line("26.000", 400, 82)
+        assertEquals(Confidence.Low, engine.parseReceipt(OcrReadings(original, other)).total?.confidence)
+        assertTrue(engine.parseReceipt(OcrReadings(original, original)).total!!.confidence != Confidence.Low)
+        assertEquals(6, r.parserVersion)
         assertEquals("Toko Contoh", r.merchant?.value)
         assertEquals(Money.idr(25_000), r.total?.value)
         assertEquals(null, r.date)

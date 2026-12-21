@@ -5,6 +5,7 @@ import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import app.dompetin.bridge.NativeDompetinEngine
 import app.dompetin.bridge.OcrLine
+import app.dompetin.bridge.OcrReadings
 import app.dompetin.database.DompetinDatabase
 import app.dompetin.database.LedgerRepository
 import app.dompetin.database.ReceiptRepository
@@ -193,9 +194,9 @@ class ReceiptFlowTest {
     private class FakeOcr : ReceiptOcr {
         @Volatile var next: List<String> = emptyList()
         @Volatile var fail = false
-        override suspend fun read(path: String): List<OcrLine> {
+        override suspend fun read(path: String): OcrReadings {
             if (fail) throw OcrFailed("no-text")
-            return next.mapIndexed { i, t -> OcrLine(t, 10, 20 + i * 30, 400, 40 + i * 30) }
+            return OcrReadings(next.mapIndexed { i, t -> OcrLine(t, 10, 20 + i * 30, 400, 40 + i * 30) })
         }
     }
 }

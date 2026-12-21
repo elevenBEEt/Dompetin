@@ -781,10 +781,8 @@ fn idr_record(minor: i64) -> MoneyRecord {
     to_record(Money::new(minor, Currency::IDR))
 }
 
-/// Reads merchant, total and date from OCR lines. Never fails: missing fields come back empty with warnings.
-#[uniffi::export]
-pub fn parse_receipt(lines: Vec<OcrLineRecord>) -> ReceiptExtractRecord {
-    let input: Vec<receipt::OcrLine> = lines
+fn ocr_lines(lines: Vec<OcrLineRecord>) -> Vec<receipt::OcrLine> {
+    lines
         .into_iter()
         .map(|l| receipt::OcrLine {
             text: l.text,
@@ -793,8 +791,17 @@ pub fn parse_receipt(lines: Vec<OcrLineRecord>) -> ReceiptExtractRecord {
             right: l.right,
             bottom: l.bottom,
         })
-        .collect();
-    let e = receipt::parse_receipt(&input);
+        .collect()
+}
+
+/// Reads merchant, total and date from the OCR lines of a photo as it is and of its cleaned copy (empty if there is
+/// none). Never fails: missing fields come back empty with warnings.
+#[uniffi::export]
+pub fn parse_receipt(
+    original: Vec<OcrLineRecord>,
+    cleaned: Vec<OcrLineRecord>,
+) -> ReceiptExtractRecord {
+    let e = receipt::parse_readings(&ocr_lines(original), &ocr_lines(cleaned));
     ReceiptExtractRecord {
         parser_version: receipt::PARSER_VERSION,
         rows: e
@@ -1050,13 +1057,16 @@ mod tests {
             right: left.saturating_add(300),
             bottom: top.saturating_add(30),
         };
-        let r = parse_receipt(vec![
-            line("TOKO CONTOH", 0, 0),
-            line("2026-08-12 10:15", 0, 40),
-            line("TOTAL", 0, 80),
-            line("25.000", 400, 82),
-        ]);
-        assert_eq!(r.parser_version, 5);
+        let r = parse_receipt(
+            vec![
+                line("TOKO CONTOH", 0, 0),
+                line("2026-08-12 10:15", 0, 40),
+                line("TOTAL", 0, 80),
+                line("25.000", 400, 82),
+            ],
+            vec![],
+        );
+        assert_eq!(r.parser_version, 6);
         assert_eq!(r.merchant.map(|m| m.value).as_deref(), Some("Toko Contoh"));
         assert_eq!(r.total.map(|t| t.value), Some(idr(25_000)));
         assert!(r.date.is_some());

@@ -1,0 +1,111 @@
+//! Two readings of the same photo, as it is and after the gentle clean-up (ADR 0011), combined field by field.
+//! The two texts are never mixed: each is parsed on its own, then the surer answer wins. When the readings differ, the
+//! user is asked. When they agree nothing gets surer: one text reader can make the same mistake twice.
+
+use crate::{Extraction, Field, OcrLine, Row, Tier, Warning, parse_receipt};
+
+/// Reads a receipt from both readings. Coordinates must be of the same image size. An empty reading is ignored.
+pub fn parse_readings(original: &[OcrLine], cleaned: &[OcrLine]) -> Extraction {
+    let first = parse_receipt(original);
+    if cleaned.is_empty() {
+        return first;
+    }
+    let second = parse_receipt(cleaned);
+    if original.is_empty() {
+        return second;
+    }
+    combine(first, second)
+}
+
+/// The surer field (the original's when equally sure) and whether it came from the second reading.
+fn surer<T>(
+    first: Option<Field<T>>,
+    second: Option<Field<T>>,
+    same: impl Fn(&T, &T) -> bool,
+) -> Option<(Field<T>, bool)> {
+    match (first, second) {
+        (None, None) => None,
+        (Some(f), None) => Some((ask(f), false)),
+        (None, Some(s)) => Some((ask(s), true)),
+        (Some(f), Some(s)) => {
+            let agree = same(&f.value, &s.value);
+            let from_second = s.tier > f.tier;
+            let pick = if from_second { s } else { f };
+            Some((if agree { pick } else { ask(pick) }, from_second))
+        }
+    }
+}
+
+fn ask<T>(mut field: Field<T>) -> Field<T> {
+    field.tier = Tier::Low;
+    field
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    let plain = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    plain(a) == plain(b)
+}
+
+fn combine(mut first: Extraction, mut second: Extraction) -> Extraction {
+    let total = surer(first.total.take(), second.total.take(), |a, b| a == b);
+    let date = surer(first.date.take(), second.date.take(), |a, b| a == b);
+    let shop = surer(first.merchant.take(), second.merchant.take(), |a, b| {
+        same_name(a, b)
+    });
+    // The reading that gave the total also gives the amounts and warnings that explain it.
+    let swap = total.as_ref().is_some_and(|(_, s)| *s);
+    let (mut out, other) = if swap {
+        (second, first)
+    } else {
+        (first, second)
+    };
+    out.warnings.retain(|w| !about_date_or_shop(w));
+    let from = |from_second: bool| from_second != swap;
+    out.total = total.map(|(f, _)| f);
+    if let Some((f, s)) = date {
+        out.date = Some(if from(s) {
+            bring(&mut out.rows, &other.rows, f)
+        } else {
+            f
+        });
+    } else {
+        let unclear = other
+            .warnings
+            .iter()
+            .find(|w| matches!(w, Warning::AmbiguousDate(_)))
+            .cloned();
+        out.warnings.push(unclear.unwrap_or(Warning::NoDate));
+    }
+    if let Some((f, s)) = shop {
+        out.merchant = Some(if from(s) {
+            bring(&mut out.rows, &other.rows, f)
+        } else {
+            f
+        });
+    } else {
+        out.warnings.push(Warning::NoMerchant);
+    }
+    out.category_hint = out.category_hint.or(other.category_hint);
+    out
+}
+
+fn about_date_or_shop(w: &Warning) -> bool {
+    matches!(
+        w,
+        Warning::NoDate | Warning::NoMerchant | Warning::AmbiguousDate(_)
+    )
+}
+
+/// Moves a field to rows that don't have its text yet: the line it was read from is added at the end.
+fn bring<T>(rows: &mut Vec<Row>, from: &[Row], mut field: Field<T>) -> Field<T> {
+    if let Some(row) = from.get(field.row) {
+        field.row = rows.len();
+        rows.push(row.clone());
+    }
+    field
+}

@@ -74,6 +74,7 @@ jobs:
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF_TYPE}" = "branch" ]; then
             source scripts/env.sh
             scripts/build-native.sh release
+            scripts/build-photo.sh
             (cd android && ./gradlew --no-daemon :app:assembleDebug)
             scripts/check-manifest.sh android/app/build/outputs/apk/debug/app-debug.apk
           else

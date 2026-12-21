@@ -9,6 +9,7 @@ mod amount;
 mod date;
 mod features;
 mod label;
+mod readings;
 mod scorer;
 mod shop;
 mod shop_model;
@@ -18,12 +19,13 @@ pub use amount::parse_amount;
 pub use date::{DateMatch, find_dates};
 pub use features::{Candidate, FEATURE_NAMES, FEATURES, total_candidates};
 
+pub use readings::parse_readings;
 pub use shop::{SHOP_FEATURE_NAMES, SHOP_FEATURES, ShopCandidate, shop_candidates};
 
 use label::{Label, classify};
 
 /// Bumped whenever parsing behaviour changes; stored with every receipt for reproducibility.
-pub const PARSER_VERSION: u32 = 5;
+pub const PARSER_VERSION: u32 = 6;
 
 /// One OCR line with its bounding box in image pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]

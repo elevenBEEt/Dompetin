@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.ExifInterface
 import app.dompetin.bridge.OcrLine
+import app.dompetin.bridge.OcrReadings
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -36,7 +37,7 @@ interface ReceiptFiles {
 
 /** On-device text recognition. Throws [OcrFailed] if nothing could be read. */
 interface ReceiptOcr {
-    suspend fun read(path: String): List<OcrLine>
+    suspend fun read(path: String): OcrReadings
 }
 
 class OcrFailed(val reason: String, cause: Throwable? = null) : Exception(reason, cause)
@@ -84,31 +85,68 @@ class AndroidReceiptFiles(context: Context) : ReceiptFiles {
 }
 
 /**
+ * Scanner-style clean-up (ADR 0011): removes shadows and lifts faded print. Runs our own small native library, built on
+ * the parts of OpenCV it needs; nothing leaves the phone. Reading works without it, just less well.
+ */
+object PhotoCleaner {
+    private val loaded = runCatching { System.loadLibrary("dompetin_photo") }.isSuccess
+
+    /** Cleans [bitmap] (ARGB_8888, mutable) in place. False if it couldn't; the bitmap is then unchanged. */
+    fun tryClean(bitmap: Bitmap): Boolean = loaded && runCatching { clean(bitmap) }.getOrDefault(false)
+
+    private external fun clean(bitmap: Bitmap): Boolean
+}
+
+/** Size to decode a photo at: the smallest halving that is still at least [max] px, then the exact size to scale to. */
+internal data class DecodeSize(val sample: Int, val width: Int, val height: Int)
+
+/** Halving alone lost detail: a 5,200 px photo came out at 1,300 px instead of [max]. [sample] is a power of two. */
+internal fun decodeSize(width: Int, height: Int, max: Int): DecodeSize {
+    val long = maxOf(width, height)
+    if (long <= max) return DecodeSize(1, width, height)
+    var sample = 1
+    while (long / (sample * 2) >= max) sample *= 2
+    fun scaled(side: Int) = (side.toLong() * max / long).toInt().coerceAtLeast(1)
+    return DecodeSize(sample, scaled(width), scaled(height))
+}
+
+/**
  * ML Kit Text Recognition v2, Latin model bundled in the APK (ADR 0009): works offline from first launch, sends
  * nothing (the app has no network permission and its usage-logging backend is removed from the manifest).
- * Images are decoded at most [MAX_SIDE] px on the long side so memory stays bounded.
+ * Reads every photo twice, as it is and cleaned up; the engine compares the two (ADR 0011).
+ * Images are at most [MAX_SIDE] px on the long side so memory stays bounded.
  */
 class MlKitReceiptOcr : ReceiptOcr {
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
-    override suspend fun read(path: String): List<OcrLine> {
+    override suspend fun read(path: String): OcrReadings {
         val (bitmap, rotation) = withContext(Dispatchers.IO) { decode(path) }
         try {
-            val text = suspendCancellableCoroutine { cont ->
-                recognizer.process(InputImage.fromBitmap(bitmap, rotation))
-                    .addOnSuccessListener { cont.resume(it) }
-                    .addOnFailureListener { cont.resumeWithException(OcrFailed("ocr", it)) }
+            val original = lines(bitmap, rotation)
+            // Same pixels, cleaned in place: no second full-size bitmap in memory. If this reading fails, the first stands.
+            val cleaned = if (withContext(Dispatchers.Default) { PhotoCleaner.tryClean(bitmap) }) {
+                try { lines(bitmap, rotation) } catch (_: OcrFailed) { emptyList() }
+            } else {
+                emptyList()
             }
-            val lines = text.textBlocks.flatMap { block ->
-                block.lines.mapNotNull { line ->
-                    val box = line.boundingBox ?: return@mapNotNull null
-                    OcrLine(line.text, box.left, box.top, box.right, box.bottom)
-                }
-            }
-            if (lines.isEmpty()) throw OcrFailed("no-text")
-            return lines
+            if (original.isEmpty() && cleaned.isEmpty()) throw OcrFailed("no-text")
+            return OcrReadings(original, cleaned)
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    private suspend fun lines(bitmap: Bitmap, rotation: Int): List<OcrLine> {
+        val text = suspendCancellableCoroutine { cont ->
+            recognizer.process(InputImage.fromBitmap(bitmap, rotation))
+                .addOnSuccessListener { cont.resume(it) }
+                .addOnFailureListener { cont.resumeWithException(OcrFailed("ocr", it)) }
+        }
+        return text.textBlocks.flatMap { block ->
+            block.lines.mapNotNull { line ->
+                val box = line.boundingBox ?: return@mapNotNull null
+                OcrLine(line.text, box.left, box.top, box.right, box.bottom)
+            }
         }
     }
 
@@ -116,10 +154,15 @@ class MlKitReceiptOcr : ReceiptOcr {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
         if (bounds.outWidth <= 0) throw OcrFailed("unreadable")
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > MAX_SIDE) sample *= 2
-        val bitmap = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: throw OcrFailed("unreadable")
+        val size = decodeSize(bounds.outWidth, bounds.outHeight, MAX_SIDE)
+        val decoded = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply {
+            inSampleSize = size.sample
+            inMutable = true
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }) ?: throw OcrFailed("unreadable")
+        val bitmap = if (maxOf(decoded.width, decoded.height) <= MAX_SIDE) decoded else {
+            Bitmap.createScaledBitmap(decoded, size.width, size.height, true).also { if (it !== decoded) decoded.recycle() }
+        }
         val rotation = runCatching {
             when (ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
                 ExifInterface.ORIENTATION_ROTATE_90 -> 90

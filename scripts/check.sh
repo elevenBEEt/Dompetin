@@ -8,7 +8,8 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 "$ROOT/scripts/build-native.sh" release
+"$ROOT/scripts/build-photo.sh"
 cd "$ROOT/android"
-./gradlew --no-daemon :core:bridge:testDebugUnitTest :app:assembleDebug :app:assembleRelease :core:database:assembleDebugAndroidTest
+./gradlew --no-daemon :core:bridge:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :core:database:assembleDebugAndroidTest
 "$ROOT/scripts/check-manifest.sh"
 echo "ALL CHECKS PASSED (device/instrumented tests not executed)"

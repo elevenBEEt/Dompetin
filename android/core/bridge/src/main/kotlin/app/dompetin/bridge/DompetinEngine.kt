@@ -143,7 +143,7 @@ interface DompetinEngine {
     fun matchRule(rules: List<CategoryRule>, merchant: String): String?
 
     /** Reads merchant, total and date from OCR lines. Never throws for odd input; gaps come back as warnings. */
-    suspend fun parseReceipt(lines: List<OcrLine>): ReceiptExtraction
+    suspend fun parseReceipt(readings: OcrReadings): ReceiptExtraction
 }
 
 class NativeDompetinEngine(
@@ -276,8 +276,9 @@ class NativeDompetinEngine(
     override fun matchRule(rules: List<CategoryRule>, merchant: String): String? =
         nativeMatchRule(rules.map { RuleRecord(it.id, it.merchantContains, it.category, it.enabled) }, merchant)
 
-    override suspend fun parseReceipt(lines: List<OcrLine>): ReceiptExtraction = withContext(dispatcher) {
-        val r = nativeParseReceipt(lines.map { OcrLineRecord(it.text, it.left, it.top, it.right, it.bottom) })
+    override suspend fun parseReceipt(readings: OcrReadings): ReceiptExtraction = withContext(dispatcher) {
+        fun records(lines: List<OcrLine>) = lines.map { OcrLineRecord(it.text, it.left, it.top, it.right, it.bottom) }
+        val r = nativeParseReceipt(records(readings.original), records(readings.cleaned))
         ReceiptExtraction(
             parserVersion = r.parserVersion.toInt(),
             rows = r.rows.map { it.text },

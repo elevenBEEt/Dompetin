@@ -11,6 +11,8 @@ for r in csv.reader(open(sys.argv[1], newline=''), delimiter='\t', quoting=csv.Q
 sure = lambda t: t in ('High', 'Medium')
 for field in ('total', 'date', 'date-id', 'shop'):
     by = data.get(field, {})
+    if not by:
+        continue
     groups = collections.OrderedDict((k, v) for k, v in by.items() if k.startswith(('cord', 'sroie')))
     for style in ('synth', 'hard'):
         rows = [r for k, v in by.items() if k.startswith(style) for r in v]
