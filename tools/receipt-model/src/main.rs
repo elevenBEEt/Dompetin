@@ -1,6 +1,7 @@
 //! Dev tool (never shipped). Reads receipts in the prepare.py format on stdin and runs the app's own Rust code.
 //!   features : one CSV row per total candidate (id, split, source, value, row, is_total, features…)
 //!   shop-features : the same for shop names
+//!   totals   : one TSV row per receipt with the app's total itself (cleanup_score.py)
 //!   eval     : one TSV row per receipt and field, rules next to the app
 use receipt::{FEATURE_NAMES, OcrLine, SHOP_FEATURE_NAMES, parse_receipt, parse_receipt_rules, shop_candidates, total_candidates};
 use std::io::{BufRead, Write};
@@ -126,6 +127,16 @@ fn main() {
                 }
             }
         }
-        _ => eprintln!("usage: receipt-model features|shop-features|eval < receipts.tsv"),
+        "totals" => {
+            // split, source, id, true total, app's total, tier, true total was readable at all (for cleanup_score.py)
+            for r in &receipts {
+                let Some(t) = r.total else { continue };
+                let e = parse_receipt(&r.lines);
+                let seen = total_candidates(&parse_receipt_rules(&r.lines)).iter().any(|c| c.value == t);
+                let (v, tier) = e.total.map_or(("-".into(), "-".into()), |x| (x.value.to_string(), format!("{:?}", x.tier)));
+                writeln!(out, "{}\t{}\t{}\t{t}\t{v}\t{tier}\t{}", r.split, r.source, r.id, u8::from(seen)).unwrap();
+            }
+        }
+        _ => eprintln!("usage: receipt-model features|shop-features|eval|totals < receipts.tsv"),
     }
 }
