@@ -1,6 +1,9 @@
 """Reads every photo with RapidOCR (Apache-2.0, offline models in the wheel): a closer stand-in for ML Kit than Tesseract.
 Writes <work>/rapid/<id>.tsv (text, left, top, right, bottom). Resumable. Usage: python3 -I ocr_rapid.py <work> [workers]"""
-import glob, multiprocessing as mp, os, sys
+import os
+
+os.environ.update(OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
+import glob, multiprocessing as mp, sys
 
 W = sys.argv[1]
 engine = None
@@ -8,8 +11,20 @@ engine = None
 
 def start():
     global engine
+    import cv2
+    cv2.setNumThreads(1)  # one process per core already; more threads only fight each other
+    # RapidOCR doesn't pass its thread settings on (each session took every core), so set them where ONNX Runtime reads them.
+    import onnxruntime as ort
+    make = ort.InferenceSession
+
+    def single(*args, **kw):
+        opts = kw.get('sess_options') or ort.SessionOptions()
+        opts.intra_op_num_threads = opts.inter_op_num_threads = 1
+        kw['sess_options'] = opts
+        return make(*args, **kw)
+    ort.InferenceSession = single
     from rapidocr_onnxruntime import RapidOCR
-    engine = RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1)
+    engine = RapidOCR()
 
 
 def read(png):
