@@ -31,8 +31,8 @@ P = PRD §34 priority where stated (P0 reliability, P1, P2; blank = core scope).
 | OCR-007 | Evaluation harness, frozen set, measured report | 20.6, 37.4 | P0 | NS |
 | DB-001 | Room schema v1, UUIDs, indexes, versioned migrations preserving data | 19 | | IP (v3; v1→v3 and v2→v3 migration tests) |
 | DB-002 | Failed/interrupted writes leave no partial records | 23.3, 27.12 | | IP (write transactions + rollback test) |
-| BAK-001 | Full backup/restore with staging validation + safety backup | 22, 34 | P0 | NS |
-| BAK-002 | Optional password-encrypted backup; CSV clearly unencrypted | 34, 37.3 | P0 | NS |
+| BAK-001 | Full backup/restore with staging validation + safety backup | 22, 34 | P0 | IP – built 0.3.0 (ADR 0008); device test pending, no receipt images yet |
+| BAK-002 | Optional password-encrypted backup; CSV clearly unencrypted | 34, 37.3 | P0 | IP – built 0.3.0 (AES-GCM/PBKDF2; CSV = entries only) |
 | PRV-001 | No INTERNET use, analytics, SMS/notification access, uploads, PII logs | 21 | | IP (manifest gate passes on release APK; rest ongoing) |
 | UI-001 | Design tokens/components from mockup (blocked by C1) | 35 | | B |
 | UI-002 | 4-tab nav, header Settings, back/predictive-back, state preserved | 6 | | IP (device unverified) |

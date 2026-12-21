@@ -98,3 +98,28 @@ interface RuleDao {
     @Query("DELETE FROM rules WHERE id = :id")
     suspend fun delete(id: String): Int
 }
+
+/** Whole-table reads and replacement for backup/restore (PRD §22). Only used inside one write transaction. */
+@Dao
+interface BackupDao {
+    @Query("SELECT * FROM settings ORDER BY `key`") suspend fun settings(): List<SettingEntity>
+    @Query("SELECT * FROM accounts ORDER BY created_at, id") suspend fun accounts(): List<AccountEntity>
+    @Query("SELECT * FROM categories ORDER BY id") suspend fun categories(): List<CategoryEntity>
+    @Query("SELECT * FROM transactions ORDER BY created_at, id") suspend fun transactions(): List<TransactionEntity>
+    @Query("SELECT * FROM obligations ORDER BY created_at, id") suspend fun obligations(): List<ObligationEntity>
+    @Query("SELECT * FROM rules ORDER BY created_at, id") suspend fun rules(): List<RuleEntity>
+
+    @Query("DELETE FROM obligations") suspend fun clearObligations()
+    @Query("DELETE FROM transactions") suspend fun clearTransactions()
+    @Query("DELETE FROM rules") suspend fun clearRules()
+    @Query("DELETE FROM categories") suspend fun clearCategories()
+    @Query("DELETE FROM accounts") suspend fun clearAccounts()
+    @Query("DELETE FROM settings") suspend fun clearSettings()
+
+    @Insert suspend fun insertSettings(rows: List<SettingEntity>)
+    @Insert suspend fun insertAccounts(rows: List<AccountEntity>)
+    @Insert suspend fun insertCategories(rows: List<CategoryEntity>)
+    @Insert suspend fun insertTransactions(rows: List<TransactionEntity>)
+    @Insert suspend fun insertObligations(rows: List<ObligationEntity>)
+    @Insert suspend fun insertRules(rows: List<RuleEntity>)
+}

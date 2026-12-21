@@ -10,6 +10,9 @@ import app.dompetin.bridge.PeriodKind
 import app.dompetin.bridge.TxKind
 import app.dompetin.bridge.TxStatus
 import app.dompetin.bridge.nativeengine.EngineException
+import app.dompetin.database.BackupException
+import app.dompetin.database.BackupStore
+import app.dompetin.database.CsvExport
 import app.dompetin.database.LedgerRepository
 import app.dompetin.database.NewAccount
 import app.dompetin.database.TransactionEntity
@@ -20,6 +23,7 @@ import app.dompetin.ui.AccountRowUi
 import app.dompetin.ui.ActivityFilter
 import app.dompetin.ui.ActivityRowUi
 import app.dompetin.ui.AppUi
+import app.dompetin.ui.BackupCheck
 import app.dompetin.ui.BadgeUi
 import app.dompetin.ui.BillRowUi
 import app.dompetin.ui.BreakdownUi
@@ -39,6 +43,8 @@ import app.dompetin.ui.StatsUi
 import app.dompetin.ui.TxDetailUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -65,6 +71,7 @@ class AppController(
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
+    private val backups: BackupStore? = null,
 ) : LedgerActions {
     private val _state = MutableStateFlow<AppUi?>(null)
     val state: StateFlow<AppUi?> = _state
@@ -233,6 +240,7 @@ class AppController(
             bills = bills,
             reserve = fmt(repo.savingsReserve()),
             safePeriodIndex = repo.safePeriod().ordinal,
+            lastBackup = repo.setting(KEY_LAST_BACKUP)?.toLongOrNull()?.let { "Last backup: ${localDateTime(it)}" } ?: "Not backed up yet",
         )
 
         val defaultAccount = repo.setting(LedgerRepository.KEY_DEFAULT_ACCOUNT)?.takeIf { id -> accounts.any { it.id == id } }
@@ -493,6 +501,81 @@ class AppController(
 
     override fun setStatsPeriod(index: Int) = run({}) { statsIndex = index.coerceIn(0, periodLabels.size - 1) }
 
+    // ---------- backup (PRD §22) ----------
+
+    private fun localDateTime(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone()).format(fullDate)
+    private fun store() = backups ?: throw UserError("Backup isn't available here.")
+
+    override fun backup(password: String?, write: suspend (ByteArray) -> Unit, done: (String?) -> Unit) = run(done) {
+        val bytes = withContext(Dispatchers.Default) { store().export(password?.takeIf { it.isNotEmpty() }) }
+        writeFile(write, bytes)
+        repo.putSetting(KEY_LAST_BACKUP, clock().toString())
+    }
+
+    override fun checkBackup(read: suspend () -> ByteArray, password: String?, done: (BackupCheck) -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = try {
+                val bytes = withContext(Dispatchers.IO) { read() }
+                val (_, p) = withContext(Dispatchers.Default) { store().inspect(bytes, password?.takeIf { it.isNotEmpty() }) }
+                val accounts = if (p.accounts == 1) "1 account" else "${p.accounts} accounts"
+                val entries = if (p.entries == 1) "1 entry" else "${p.entries} entries"
+                BackupCheck.Ready("Backup from ${localDateTime(p.createdAt)} · $accounts · $entries")
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                when (t) {
+                    is BackupException.PasswordNeeded -> BackupCheck.NeedsPassword(wrongPassword = false)
+                    is BackupException.WrongPassword -> BackupCheck.NeedsPassword(wrongPassword = true)
+                    else -> BackupCheck.Failed(backupMessage(t))
+                }
+            }
+            done(result)
+        }
+    }
+
+    override fun restoreBackup(read: suspend () -> ByteArray, password: String?, done: (String?) -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val err = mutex.withLock {
+                val e = try {
+                    val bytes = withContext(Dispatchers.IO) { read() }
+                    store().restore(bytes, password?.takeIf { it.isNotEmpty() })
+                    null
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    backupMessage(t)
+                }
+                runCatching { refresh() }
+                e
+            }
+            done(err)
+        }
+    }
+
+    override fun exportCsv(write: suspend (ByteArray) -> Unit, done: (String?) -> Unit) = run(done) {
+        val snapshot = store().snapshot()
+        val day = DateTimeFormatter.ISO_LOCAL_DATE
+        val bytes = CsvExport.write(snapshot) { ms -> localDate(ms).format(day) }
+        writeFile(write, bytes)
+    }
+
+    private suspend fun writeFile(write: suspend (ByteArray) -> Unit, bytes: ByteArray) = try {
+        withContext(Dispatchers.IO) { write(bytes) }
+    } catch (e: java.io.IOException) {
+        throw UserError("Couldn't save the file there. Try another place.")
+    } catch (e: SecurityException) {
+        throw UserError("Couldn't save the file there. Try another place.")
+    }
+
+    private fun backupMessage(t: Throwable): String = when (t) {
+        is BackupException.NotABackup -> "That file isn't a Dompetin backup."
+        is BackupException.TooNew -> "This backup was made by a newer version of Dompetin. Update the app first."
+        is BackupException.Damaged -> "This backup file is damaged, so nothing was restored."
+        is BackupException.WrongPassword -> "Wrong password."
+        is BackupException.PasswordNeeded -> "This backup needs its password."
+        is java.io.IOException, is SecurityException -> "Couldn't read or write that file. Nothing was changed."
+        is UserError -> t.message ?: "Couldn't do that."
+        else -> "The backup couldn't be restored. Your data wasn't changed."
+    }
+
     private fun message(t: Throwable): String = when (t) {
         is UserError -> t.message ?: "Check the entry."
         is EngineException.InvalidAmountText -> "Enter an amount, like 25000 or 25k."
@@ -507,4 +590,6 @@ class AppController(
         is IllegalArgumentException -> t.message ?: "Check the entry."
         else -> "Couldn't save that. Nothing was changed."
     }
+
+    private companion object { const val KEY_LAST_BACKUP = "last_backup_at" }
 }

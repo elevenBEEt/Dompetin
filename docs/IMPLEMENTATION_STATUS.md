@@ -106,9 +106,20 @@ empty activity no longer mentions scanning. Device QA pending.
 - Five-option type control in the entry sheet is tight at large font scale (unverified on device).
 
 ### Not built yet (PRD gaps)
-Receipt OCR + Inbox drafts (M4), CSV export, backup/restore (P0, BAK-001/002), history search/bookmarks, rules UI
+Receipt OCR + Inbox drafts (M4), history search/bookmarks, rules UI
 (engine done), custom stats period and history drawer, split editor UI (engine done), credit-card cycle UI (engine done),
 overdue IOU dates, localisation (id-en), perf measurements on a phone.
 
 ### Unverified
 Everything on a real device: install as an update over 0.1.3 (same signing key expected), real time zone, TalkBack, large fonts.
+
+## Backup, restore, CSV – built, shipped as 0.3.0 (local debug build, awaiting your test)
+Rules in ADR 0008.
+| Item | State | Evidence |
+|---|---|---|
+| `.dompetin` format (gzip JSON, SHA-256; optional AES-256-GCM + PBKDF2 310k), validation, safety copy (keep 3), atomic replace + Rust ledger check | Built | `BackupTest` 8/8 (round trip, wrong/needed password, damaged/foreign file unchanged, engine-rejected restore rolls back, broken refs and newer schema rejected, safety copy rotation, CSV, deterministic) |
+| Controller: back up, check (preview / password), restore, CSV, error sentences, "Last backup" | Built | `AppControllerTest` 10/10 |
+| Settings "Backup" card, Back up / Restore password / Restore confirm sheets, system file picker | Built | `RealDataScreenshotTest` 16/16; renders inspected: settings-full, backup, restore-password, restore-confirm |
+
+Gaps: no receipt images in backups yet (none exist), no button to restore the automatic safety copy, CSV is entries
+only (no filtered/account/IOU exports). Unverified on device: the file picker, Google Drive as target, large files.

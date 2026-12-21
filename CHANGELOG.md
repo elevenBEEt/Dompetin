@@ -1,6 +1,15 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.3.0 – 2026-12-21
+- Backup: Settings → Backup → "Back up now" saves everything to one `.dompetin` file wherever you choose
+  (Downloads, Drive folder, USB). Optional password (AES-256); without it the app can't open the file, and nobody
+  can recover it.
+- Restore: pick a backup, see its date and contents, confirm. It replaces what's in the app; a copy of your current
+  data is kept on the phone first, and a damaged, foreign or wrong-password file changes nothing.
+- Export CSV: your entries as a spreadsheet file (not encrypted; Excel-safe).
+- Local debug build: installs over the local 0.2.1, not over a GitHub-built copy.
+
 ## 0.2.1 – 2026-12-21
 - Fix: the keyboard covered the entry form (and the other sheets) so you couldn't reach Note or Save. Sheets now sit above the keyboard and scroll.
 

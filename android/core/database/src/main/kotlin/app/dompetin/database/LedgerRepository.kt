@@ -157,7 +157,7 @@ class LedgerRepository(
     suspend fun netSpending(currency: Money): Money =
         engine.netSpending(postedLedger(), currency)
 
-    private suspend fun verifyLedger() {
+    internal suspend fun verifyLedger() {
         val accounts = db.accounts().all().map { it.toLedger() }
         engine.balances(accounts, postedLedger())
     }

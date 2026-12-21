@@ -118,6 +118,7 @@ class RealDataScreenshotTest {
         shot("home-breakdown", dark = true) { HomeScreen(ui.home, ActivityFilter.All, {}, "", {}, {}, {}, null, initialShowHow = true) }
     }
     @Test fun settings() { seed(); val ui = c.state.value!!; shot("settings") { SettingsScreen(ThemeChoice.System, {}, "0.2.0", {}, ui.settings, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) } }
+    @Test @Config(qualifiers = "w411dp-h2400dp") fun settingsFull() { seed(); val ui = c.state.value!!; shot("settings-full") { SettingsScreen(ThemeChoice.System, {}, "0.3.0", {}, ui.settings, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) } }
     @Test fun entrySheet() {
         seed()
         val ui = c.state.value!!
@@ -128,6 +129,9 @@ class RealDataScreenshotTest {
         val ui = c.state.value!!
         shot("entry-lent", dark = true) { EntrySheet(ui.form!!, EntryDraft(EntryKind.Lent, "100000", person = "Father"), {}, { _, _ -> }) }
     }
+    @Test fun backupSheet() = shot("backup") { BackupSheet({}, {}) }
+    @Test fun restorePasswordSheet() = shot("restore-password") { RestorePasswordSheet(true, {}, {}) }
+    @Test fun restoreConfirmSheet() = shot("restore-confirm") { RestoreConfirmSheet("Backup from 20 Jan 2024, 10:00 · 2 accounts · 14 entries", {}, {}) }
     @Test fun accountSheet() = shot("account") { AccountSheet(true, {}, { _, _, _, _, _ -> }) }
     @Test fun repaySheet() {
         seed()

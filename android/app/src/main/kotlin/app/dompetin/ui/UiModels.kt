@@ -163,7 +163,16 @@ data class SettingsUi(
     val bills: List<BillRowUi>,
     val reserve: String,
     val safePeriodIndex: Int,
+    val lastBackup: String = "Not backed up yet",
 )
+
+/** Result of reading a backup file before restoring it. */
+sealed class BackupCheck {
+    /** [summary] e.g. "Backup from 21 Dec 2026, 10:00 · 3 accounts · 42 entries". */
+    data class Ready(val summary: String) : BackupCheck()
+    data class NeedsPassword(val wrongPassword: Boolean) : BackupCheck()
+    data class Failed(val message: String) : BackupCheck()
+}
 
 enum class AccountKindUi(val label: String) { Cash("Cash"), Bank("Bank"), EWallet("E-wallet"), Savings("Savings"), CreditCard("Credit card"), Other("Other") }
 
@@ -187,4 +196,9 @@ interface LedgerActions {
     fun setReserve(text: String, done: (String?) -> Unit)
     fun setSafePeriod(index: Int)
     fun setStatsPeriod(index: Int)
+    /** Backup (PRD §22). File access is passed in so the UI owns the system file picker. */
+    fun backup(password: String?, write: suspend (ByteArray) -> Unit, done: (String?) -> Unit)
+    fun checkBackup(read: suspend () -> ByteArray, password: String?, done: (BackupCheck) -> Unit)
+    fun restoreBackup(read: suspend () -> ByteArray, password: String?, done: (String?) -> Unit)
+    fun exportCsv(write: suspend (ByteArray) -> Unit, done: (String?) -> Unit)
 }

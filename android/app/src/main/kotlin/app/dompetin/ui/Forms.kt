@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +47,7 @@ fun Field(
     placeholder: String = "",
     numeric: Boolean = false,
     modifier: Modifier = Modifier,
+    password: Boolean = false,
 ) {
     val c = DompetinTheme.colors
     Column(modifier.fillMaxWidth()) {
@@ -60,9 +62,11 @@ fun Field(
                 textStyle = DompetinType.body.copy(color = c.label),
                 cursorBrush = SolidColor(c.safe),
                 keyboardOptions = KeyboardOptions(
-                    keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
-                    capitalization = if (numeric) KeyboardCapitalization.None else KeyboardCapitalization.Sentences,
+                    keyboardType = when { numeric -> KeyboardType.Number; password -> KeyboardType.Password; else -> KeyboardType.Text },
+                    capitalization = if (numeric || password) KeyboardCapitalization.None else KeyboardCapitalization.Sentences,
+                    autoCorrectEnabled = !password,
                 ),
+                visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
             )
         }
@@ -260,5 +264,56 @@ private fun LabeledSwitch(checked: Boolean, onChange: (Boolean) -> Unit, label: 
     Row(verticalAlignment = Alignment.CenterVertically) {
         DompetinSwitch(checked, onChange, label)
         Txt(label, DompetinType.body, DompetinTheme.colors.label, modifier = Modifier.padding(start = 12.dp))
+    }
+}
+
+/** Back up now: optional password, then the system "save as" picker. The password is never stored. */
+@Composable
+fun BackupSheet(onCancel: () -> Unit, onChoose: (String?) -> Unit) {
+    var pw by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SheetHeader("Back up now", "Everything in Dompetin goes into one file. You choose where to save it.")
+        Field("Password (optional)", pw, { pw = it; error = null }, placeholder = "Leave empty for no password", password = true)
+        if (pw.isNotEmpty()) {
+            Field("Repeat password", again, { again = it; error = null }, password = true)
+            Txt("If you forget this password, the backup can't be opened. Nobody can recover it.", DompetinType.caption, DompetinTheme.colors.labelSecondary)
+        } else {
+            Txt("Without a password, anyone who gets the file can read your entries.", DompetinType.caption, DompetinTheme.colors.labelSecondary)
+        }
+        ErrorLine(error)
+        SaveRow("Save backup", onCancel, {
+            if (pw.isNotEmpty() && pw != again) error = "The passwords don't match." else onChoose(pw.ifEmpty { null })
+        })
+    }
+}
+
+@Composable
+fun RestorePasswordSheet(wrong: Boolean, onCancel: () -> Unit, onSubmit: (String) -> Unit) {
+    var pw by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SheetHeader("Enter the backup password", "This backup was saved with a password.")
+        Field("Password", pw, { pw = it }, password = true)
+        ErrorLine(if (wrong) "Wrong password. Try again." else null)
+        SaveRow("Continue", onCancel, { if (pw.isNotEmpty()) onSubmit(pw) }, enabled = pw.isNotEmpty())
+    }
+}
+
+@Composable
+fun RestoreConfirmSheet(summary: String, onCancel: () -> Unit, onRestore: (report: (String?) -> Unit) -> Unit) {
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SheetHeader("Restore this backup?", summary)
+        Txt(
+            "Everything in Dompetin now will be replaced by this backup. A copy of your current data is kept on this phone first, and if anything goes wrong nothing is changed.",
+            DompetinType.body, DompetinTheme.colors.label,
+        )
+        ErrorLine(error)
+        SaveRow(if (busy) "Restoring…" else "Restore", onCancel, {
+            busy = true
+            onRestore { err -> busy = false; error = err }
+        }, enabled = !busy)
     }
 }

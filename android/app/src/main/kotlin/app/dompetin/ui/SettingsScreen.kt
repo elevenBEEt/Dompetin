@@ -29,6 +29,9 @@ data class SettingsActions(
     val onRemoveBill: (BillRowUi) -> Unit,
     val onReserve: () -> Unit,
     val onSafePeriod: (Int) -> Unit,
+    val onBackup: () -> Unit = {},
+    val onRestore: () -> Unit = {},
+    val onExportCsv: () -> Unit = {},
 )
 
 /** Settings (C8, designed in the mockup's style). */
@@ -110,6 +113,22 @@ fun SettingsScreen(
                     }
                 }
                 PillButton("Add bill", ButtonKind.Secondary, actions.onAddBill, Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        }
+        if (ui != null && actions != null) {
+            SectionTitle("Backup")
+            Card {
+                Txt(ui.lastBackup, DompetinType.button, c.label)
+                Txt(
+                    "Save a copy of everything to a file you choose, for example in Downloads or Google Drive. Keep it somewhere safe: uninstalling Dompetin deletes its data.",
+                    DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
+                )
+                PillButton("Back up now", ButtonKind.Primary, actions.onBackup, Modifier.fillMaxWidth())
+                PillButton("Restore from a backup", ButtonKind.Secondary, actions.onRestore, Modifier.fillMaxWidth().padding(top = 8.dp))
+                Hairline()
+                Txt("Export entries as CSV", DompetinType.button, c.label, modifier = Modifier.padding(top = 12.dp))
+                Txt("A spreadsheet of your entries. It isn't encrypted, so anyone with the file can read it.", DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+                PillButton("Export CSV", ButtonKind.Secondary, actions.onExportCsv, Modifier.fillMaxWidth())
             }
         }
         SectionTitle("Appearance")

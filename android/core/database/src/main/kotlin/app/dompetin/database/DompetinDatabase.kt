@@ -51,9 +51,12 @@ abstract class DompetinDatabase : RoomDatabase() {
     abstract fun transactions(): TransactionDao
     abstract fun obligations(): ObligationDao
     abstract fun rules(): RuleDao
+    abstract fun backup(): BackupDao
 
     companion object {
         const val FILE_NAME = "dompetin.db"
+        /** Must equal `@Database(version)`; backups record it and refuse files from a newer schema. */
+        const val SCHEMA_VERSION = 3
 
         fun build(context: Context): DompetinDatabase =
             Room.databaseBuilder<DompetinDatabase>(context.applicationContext, FILE_NAME)

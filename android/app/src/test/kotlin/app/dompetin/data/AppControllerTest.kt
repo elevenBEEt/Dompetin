@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import app.dompetin.bridge.NativeDompetinEngine
+import app.dompetin.database.BackupStore
 import app.dompetin.database.DompetinDatabase
 import app.dompetin.database.LedgerRepository
 import app.dompetin.ui.AccountKindUi
 import app.dompetin.ui.AppUi
+import app.dompetin.ui.BackupCheck
 import app.dompetin.ui.EntryDraft
 import app.dompetin.ui.EntryKind
 import app.dompetin.ui.OwedDirection
@@ -30,6 +32,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
+import java.io.IOException
 import java.time.ZoneOffset
 
 /**
@@ -46,6 +50,7 @@ class AppControllerTest {
     private lateinit var c: AppController
     private var now = 19_742L * 86_400_000L + 10 * 3_600_000L
     private var tick = now
+    private lateinit var safety: File
 
     @Before
     fun setUp() {
@@ -54,7 +59,8 @@ class AppControllerTest {
         val engine = NativeDompetinEngine()
         val repo = LedgerRepository(db, engine, clock = { tick++ }, zone = { ZoneOffset.UTC })
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        c = AppController(repo, engine, scope, clock = { now }, zone = { ZoneOffset.UTC })
+        safety = File(context.filesDir, "controller-backups").also { it.deleteRecursively() }
+        c = AppController(repo, engine, scope, clock = { now }, zone = { ZoneOffset.UTC }, backups = BackupStore(db, repo, safety, clock = { now }))
         runBlocking { c.start().join() }
     }
 
@@ -203,5 +209,62 @@ class AppControllerTest {
         assertNull(act { done -> c.setSafePeriod(0); c.refreshAsync().invokeOnCompletion { done(null) } })
         assertEquals(0, ui.settings!!.safePeriodIndex)
         assertTrue(ui.home.dailyLine!!.endsWith("for today"))
+    }
+
+    private fun check(bytes: ByteArray, password: String?): BackupCheck = runBlocking {
+        val d = CompletableDeferred<BackupCheck>()
+        c.checkBackup({ bytes }, password) { d.complete(it) }
+        withTimeout(20_000) { d.await() }
+    }
+
+    @Test
+    fun backupThenRestoreBringsBackTheLedgerAndKeepsASafetyCopy() {
+        account()
+        assertEquals("Not backed up yet", ui.settings!!.lastBackup)
+        var file = ByteArray(0)
+        assertNull(act { c.backup("pin 1234", { file = it }, it) })
+        assertTrue(file.isNotEmpty())
+        assertTrue(ui.settings!!.lastBackup.startsWith("Last backup:"))
+
+        // Spend after the backup, then restore: the spend is gone, the safety copy holds it.
+        assertNull(act { c.save(EntryDraft(amountText = "25000", categoryId = "cat-food", accountId = cash()), it) })
+        assertEquals("Rp 975.000", ui.home.safeToSpend)
+
+        assertEquals(BackupCheck.NeedsPassword(wrongPassword = false), check(file, null))
+        assertEquals(BackupCheck.NeedsPassword(wrongPassword = true), check(file, "nope"))
+        val ready = check(file, "pin 1234") as BackupCheck.Ready
+        assertTrue(ready.summary.contains("1 account"))
+        assertTrue(ready.summary.contains("0 entries"))
+
+        assertEquals("Wrong password.", act { c.restoreBackup({ file }, "nope", it) })
+        assertEquals("Rp 975.000", ui.home.safeToSpend)
+        assertNull(act { c.restoreBackup({ file }, "pin 1234", it) })
+        assertEquals("Rp 1.000.000", ui.home.safeToSpend)
+        assertTrue(ui.home.activity.isEmpty())
+        assertEquals(1, safety.listFiles()!!.count { it.name.endsWith(".dompetin") })
+    }
+
+    @Test
+    fun badFilesAndFailedWritesChangeNothing() {
+        account()
+        val before = ui.home.safeToSpend
+        assertEquals(BackupCheck.Failed("That file isn't a Dompetin backup."), check("date,amount\n".toByteArray(), null))
+        assertEquals("That file isn't a Dompetin backup.", act { c.restoreBackup({ ByteArray(10) }, null, it) })
+        assertEquals("Couldn't read or write that file. Nothing was changed.", act { c.restoreBackup({ throw IOException("gone") }, null, it) })
+        assertEquals(before, ui.home.safeToSpend)
+        assertEquals("Couldn't save the file there. Try another place.", act { c.backup(null, { throw IOException("full") }, it) })
+        assertEquals("Not backed up yet", ui.settings!!.lastBackup)
+    }
+
+    @Test
+    fun csvExportHasPostedEntries() {
+        account()
+        assertNull(act { c.save(EntryDraft(amountText = "25000", note = "=lunch", categoryId = "cat-food", accountId = cash()), it) })
+        var csv = ""
+        assertNull(act { c.exportCsv({ csv = String(it, Charsets.UTF_8) }, it) })
+        val lines = csv.removePrefix("\uFEFF").trim().lines()
+        assertEquals(2, lines.size)
+        assertTrue(lines[1].startsWith("2024-01-20,"))
+        assertTrue(lines[1].contains("'=lunch"))
     }
 }
