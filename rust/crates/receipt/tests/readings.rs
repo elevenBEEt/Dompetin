@@ -120,3 +120,14 @@ fn an_unclear_date_keeps_its_warning_once() {
     let r = parse_readings(&lines("TOKO CONTOH\nTOTAL || 25.000"), &lines(text));
     assert_eq!(r.warnings.iter().filter(unclear).count(), 1);
 }
+
+/// A letter misread in the cleaned copy is no reason to doubt a name the original is sure of.
+#[test]
+fn a_sure_shop_name_stands() {
+    let text = "KOPI NUSANTARA\nMall Contoh Lt. 2\nJakarta Utara\nTelp: 021-5551234\nKasir: Dewi\nNo: 00123\n20/01/2024 09:12\nEs Kopi || 25.000\nTOTAL || 25.000";
+    let once = parse_receipt(&lines(text)).merchant.unwrap();
+    assert!(once.tier > Tier::Low);
+    let blurred = text.replace("NUSANTARA", "NU5ANTRA");
+    let r = parse_readings(&lines(text), &lines(&blurred));
+    assert_eq!(r.merchant.unwrap(), once);
+}

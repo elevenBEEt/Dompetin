@@ -1,5 +1,5 @@
 """Second looks at the training photos (train + dev only; `--test` does the test photos, once, after freezing).
-    python3 -I ocr_second.py <work> [--test]
+    python3 -I ocr_second.py <work> [--test] [--quick]      --quick: only the cleaned copy, only RapidOCR
 <work>/second/<engine>-gentle/<id>.tsv : the whole photo again after the gentle clean-up (cleanup.py)
 <work>/second/<engine>-zoom/<id>.tsv   : only the strip around "Total", cleaned and enlarged
 Coordinates are those of the first reading (rapid: photo shrunk to 1600 px, tess: full photo), so the same price sits in the
@@ -12,6 +12,7 @@ import multiprocessing as mp, re
 import cv2
 
 W = sys.argv[1]
+QUICK = '--quick' in sys.argv
 LABEL = re.compile(r'\b(grand\s*)?t[o0]ta[l1i]|\bjumlah|\btagihan|\bbayar|\bamount', re.I)
 SUB = re.compile(r'sub|item|qty|disc|quant', re.I)
 
@@ -39,7 +40,7 @@ def save(path, lines):
 
 
 def job(rid):
-    done = [W + '/second/%s-%s/%s.tsv' % (e, k, rid) for e in ('rapid', 'tess') for k in ('gentle', 'zoom')]
+    done = [W + '/second/%s-%s/%s.tsv' % (e, k, rid) for e in (('rapid',) if QUICK else ('rapid', 'tess')) for k in (('gentle',) if QUICK else ('gentle', 'zoom'))]
     if all(map(os.path.exists, done)):
         return
     img = cv2.imread(W + '/img/' + rid + '.png')
@@ -47,8 +48,12 @@ def job(rid):
     page = c.stretch(c.flatten(small))
     k = max(img.shape[:2]) / max(small.shape[:2])
     for e, read, unit in (('rapid', c.rapid, 1.0), ('tess', c.tesseract, k)):
+        if QUICK and e != 'rapid':
+            continue
         full = [(t, *(v * unit for v in b)) for t, *b in read(page)]
         save(W + '/second/%s-gentle/%s.tsv' % (e, rid), full)
+        if QUICK:
+            continue
         zoom, s = [], strip([(t, *(v / unit for v in b)) for t, *b in full], *small.shape[:2])
         if s:
             top, bottom, tall = s

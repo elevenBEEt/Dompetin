@@ -54,9 +54,12 @@ fn same_name(a: &str, b: &str) -> bool {
 fn combine(mut first: Extraction, mut second: Extraction) -> Extraction {
     let total = surer(first.total.take(), second.total.take(), |a, b| a == b);
     let date = surer(first.date.take(), second.date.take(), |a, b| a == b);
-    let shop = surer(first.merchant.take(), second.merchant.take(), |a, b| {
-        same_name(a, b)
-    });
+    // Two spellings of one shop differ easily, and asking each time gained nothing on the practice receipts: a name the
+    // original is sure of stands.
+    let shop = match first.merchant.take() {
+        Some(f) if f.tier > Tier::Low => Some((f, false)),
+        f => surer(f, second.merchant.take(), |a, b| same_name(a, b)),
+    };
     // The reading that gave the total also gives the amounts and warnings that explain it.
     let swap = total.as_ref().is_some_and(|(_, s)| *s);
     let (mut out, other) = if swap {

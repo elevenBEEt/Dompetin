@@ -118,14 +118,24 @@ class LedgerBridgeTest {
             line("25.000", 400, 82),
         )
         val r = engine.parseReceipt(OcrReadings(original))
-        // The cleaned copy says something else: both must reach the engine, and then it asks.
-        val other = original.dropLast(1) + line("26.000", 400, 82)
-        assertEquals(Confidence.Low, engine.parseReceipt(OcrReadings(original, other)).total?.confidence)
-        assertTrue(engine.parseReceipt(OcrReadings(original, original)).total!!.confidence != Confidence.Low)
         assertEquals(6, r.parserVersion)
         assertEquals("Toko Contoh", r.merchant?.value)
         assertEquals(Money.idr(25_000), r.total?.value)
         assertEquals(null, r.date)
         assertTrue(r.warnings.any { it is ReceiptWarning.AmbiguousDate })
+    }
+
+    /** Sure when read once; both copies must reach the engine, because it has to ask when they differ. */
+    @Test
+    fun bothReadingsReachTheEngine() = runTest {
+        fun page(price: String) = listOf("Kedai Mie" to null, "21 Des 2026" to null, "Mie Ayam" to price, "Total" to price, "QRIS" to price)
+            .flatMapIndexed { i, (label, amount) ->
+                listOfNotNull(label to 0, amount?.let { it to 400 }).map { (t, left) -> OcrLine(t, left, i * 40, left + 300, i * 40 + 30) }
+            }
+        suspend fun total(r: OcrReadings) = engine.parseReceipt(r).total!!
+        assertEquals(Confidence.High, total(OcrReadings(page("25.000"))).confidence)
+        assertEquals(Confidence.High, total(OcrReadings(page("25.000"), page("25.000"))).confidence)
+        assertEquals(Confidence.Low, total(OcrReadings(page("25.000"), page("26.000"))).confidence)
+        assertEquals(Money.idr(26_000), total(OcrReadings(emptyList(), page("26.000"))).value)
     }
 }

@@ -51,7 +51,7 @@ class ReceiptFlowTest {
     private val files = FakeFiles()
     private val ocr = FakeOcr()
 
-    private val goodReceipt = listOf("TOKO MAJU JAYA", "20/01/2024 09:12", "Roti 15.000", "Susu 10.000", "TOTAL 25.000", "TUNAI 50.000", "KEMBALI 25.000")
+    private val goodReceipt = listOf("KOPI NUSANTARA", "Mall Contoh Lt. 2", "Jakarta Utara", "Telp: 021-5551234", "Kasir: Dewi", "No: 00123", "20/01/2024 09:12", "Roti 15.000", "Susu 10.000", "TOTAL 25.000", "TUNAI 50.000", "KEMBALI 25.000")
 
     @Before
     fun setUp() {
@@ -101,7 +101,7 @@ class ReceiptFlowTest {
     fun aReadReceiptWaitsInTheInboxAndNeverMovesTheBalance() {
         val id = import(goodReceipt)
         val card = ui.receipts!!.single()
-        assertEquals("Toko Maju Jaya", card.title)
+        assertEquals("Kopi Nusantara", card.title)
         assertEquals("Rp 25.000", card.amount)
         assertEquals("Rp 1.000.000", ui.home.safeToSpend)
         assertTrue(card.quickAccept)
@@ -110,6 +110,17 @@ class ReceiptFlowTest {
         assertEquals("20/01/2024", r.date.text)
         assertFalse(r.amount.check)
         assertNull(r.duplicate)
+    }
+
+    /** Nothing but a first line says who the shop is: the amount is right, but the receipt has to be opened first. */
+    @Test
+    fun aDoubtfulShopNameHasNoQuickAccept() {
+        val id = import(listOf("TOKO MAJU JAYA") + goodReceipt.drop(6))
+        val card = ui.receipts!!.single()
+        assertEquals("Rp 25.000", card.amount)
+        assertFalse(card.quickAccept)
+        assertTrue(review(id)!!.merchant.check)
+        assertEquals("Rp 1.000.000", ui.home.safeToSpend)
     }
 
     @Test
