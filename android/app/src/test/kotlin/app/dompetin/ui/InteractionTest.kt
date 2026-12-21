@@ -6,6 +6,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
 import app.dompetin.demo.DemoData
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -58,5 +61,47 @@ class InteractionTest {
         compose.onNodeWithText("Appearance").assertIsDisplayed()
         compose.onNodeWithText("Dark").performClick()
         compose.onNodeWithText("Stored on this device only").assertIsDisplayed()
+    }
+
+    @Test fun statsTabsSwitchTheBreakdown() {
+        launch(tab = 3)
+        compose.onNodeWithText("Spending & Income").assertIsDisplayed()
+        compose.onAllNodesWithText("Spending")[0].performClick()
+        compose.onNodeWithText("Spending Breakdown").assertIsDisplayed()
+        compose.onAllNodesWithText("Bills")[0].assertIsDisplayed()
+        compose.onAllNodesWithText("Income")[0].performClick()
+        compose.onNodeWithText("Income Breakdown").assertIsDisplayed()
+        compose.onAllNodesWithText("Freelance Client")[0].assertIsDisplayed()
+        compose.onAllNodesWithText("Owed")[0].performClick()
+        compose.onNodeWithText("Owed Breakdown").assertIsDisplayed()
+    }
+
+    @Test fun swipingTheStatsPillStepsTheBreakdown() {
+        launch(tab = 3)
+        // Mockup: swipe right = next, swipe left = previous.
+        compose.onAllNodesWithText("All")[0].performTouchInput { swipe(center, center + Offset(150f, 0f)) }
+        compose.onNodeWithText("Spending Breakdown").assertIsDisplayed()
+        compose.onAllNodesWithText("Spending")[0].performTouchInput { swipe(center, center - Offset(150f, 0f)) }
+        compose.onNodeWithText("Spending & Income").assertIsDisplayed()
+    }
+
+    @Test fun swipingTheHomePillStepsTheFilter() {
+        launch(tab = 0)
+        compose.onNodeWithText("Kopi Kenangan").assertIsDisplayed()
+        compose.onAllNodesWithText("All")[0].performTouchInput { swipe(center, center + Offset(150f, 0f)) } // All -> Review
+        assertEquals(0, compose.onAllNodesWithText("Kopi Kenangan").fetchSemanticsNodes().size)
+    }
+
+    /** Nav labels render after page content, so the last match is the nav item (page titles can repeat the word). */
+    private fun navLabel(text: String) = compose.onAllNodesWithText(text).let { it[it.fetchSemanticsNodes().size - 1] }
+
+    @Test fun swipingTheNavStepsTheTab() {
+        launch(tab = 0)
+        navLabel("Inbox").performTouchInput { swipe(center, center + Offset(150f, 0f)) }
+        compose.onNodeWithText("Accept Food").assertIsDisplayed() // Home -> Inbox
+        navLabel("Inbox").performTouchInput { swipe(center, center + Offset(150f, 0f)) }
+        compose.onNodeWithText("Total Owed to Me").assertIsDisplayed() // Inbox -> Owed
+        navLabel("Owed").performTouchInput { swipe(center, center - Offset(150f, 0f)) }
+        compose.onNodeWithText("Accept Food").assertIsDisplayed() // Owed -> Inbox
     }
 }

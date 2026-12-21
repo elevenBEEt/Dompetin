@@ -35,9 +35,11 @@ import app.dompetin.designsystem.cardSurface
 import app.dompetin.designsystem.fg
 
 @Composable
-fun StatsScreen(ui: StatsUi) {
+fun StatsScreen(ui: StatsUi, initialMode: StatsMode = StatsMode.All) {
     val c = DompetinTheme.colors
-    var seg by rememberSaveable { mutableIntStateOf(0) }
+    var seg by rememberSaveable { mutableIntStateOf(initialMode.ordinal) }
+    val mode = StatsMode.entries[seg]
+    val b = ui.breakdowns.getValue(mode)
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ScreenTitle("Stats")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -66,14 +68,17 @@ fun StatsScreen(ui: StatsUi) {
         }
         Card {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Txt("Spending & Income", DompetinType.heroLabel, c.labelSecondary)
-                Txt(ui.itemCount, DompetinType.body, c.labelSecondary)
+                Txt(b.title, DompetinType.heroLabel, c.labelSecondary)
+                Txt(b.itemCount, DompetinType.body, c.labelSecondary)
             }
-            Box(Modifier.padding(top = 10.dp)) { SegmentedControl(listOf("All", "Spending", "Income", "Owed"), seg, { seg = it }) }
+            Box(Modifier.padding(top = 10.dp)) { SegmentedControl(StatsMode.entries.map { it.label }, seg, { seg = it }) }
+            if (b.segments.isEmpty()) {
+                Txt(b.emptyText, DompetinType.body, c.labelSecondary, Modifier.padding(vertical = 24.dp).fillMaxWidth(), align = TextAlign.Center)
+            } else Column {
             Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Donut(ui)
+                Donut(b)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ui.segments.forEach { s ->
+                    b.segments.forEach { s ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(Modifier.size(10.dp).clip(CircleShape).background(s.tone.fg()))
                             Txt(s.label, DompetinType.body.copy(fontSize = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp)), c.label, Modifier.weight(1f), maxLines = 1)
@@ -83,15 +88,16 @@ fun StatsScreen(ui: StatsUi) {
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                ui.segments.forEach { s ->
+                b.segments.forEach { s ->
                     Column {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Txt(s.label, DompetinType.body.copy(fontSize = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp)), c.label)
                             Txt(s.amount, DompetinType.rowAmount, c.label)
                         }
-                        ProgressTrack(s.fraction, Modifier.padding(top = 6.dp), fill = s.tone.fg())
+                        ProgressTrack(s.barFraction, Modifier.padding(top = 6.dp), fill = s.tone.fg())
                     }
                 }
+            }
             }
         }
     }
@@ -107,7 +113,7 @@ private fun Kpi(label: String, value: String, valueColor: androidx.compose.ui.gr
 }
 
 @Composable
-private fun Donut(ui: StatsUi) {
+private fun Donut(ui: BreakdownUi) {
     val c = DompetinTheme.colors
     val colors = ui.segments.map { it.tone.fg() }
     Box(Modifier.size(110.dp), contentAlignment = Alignment.Center) {
@@ -122,7 +128,7 @@ private fun Donut(ui: StatsUi) {
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Txt("Volume", DompetinType.caption, c.labelSecondary)
+            Txt(ui.centerLabel, DompetinType.caption, c.labelSecondary)
             Txt(ui.volume, DompetinType.rowAmount, c.label)
         }
     }

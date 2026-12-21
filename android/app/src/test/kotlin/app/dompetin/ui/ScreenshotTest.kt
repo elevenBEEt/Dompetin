@@ -4,6 +4,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import app.dompetin.demo.DemoData
 import com.github.takahirom.roborazzi.captureRoboImage
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.dompetin.designsystem.DompetinTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,4 +45,17 @@ class ScreenshotTest {
     @Test fun statsDark() = shot("stats", 3, dark = true)
     @Test fun reviewLight() = shot("review", 1, "i1", dark = false)
     @Test fun reviewDark() = shot("review", 1, "i1", dark = true)
+
+    private fun statsMode(mode: StatsMode) {
+        compose.setContent {
+            DompetinTheme(dark = false) {
+                androidx.compose.foundation.layout.Box(Modifier.padding(16.dp)) { StatsScreen(DemoData.stats, mode) }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/stats-${mode.name.lowercase()}-light.png")
+    }
+
+    @Test fun statsSpendingLight() = statsMode(StatsMode.Spending)
+    @Test fun statsOwedLight() = statsMode(StatsMode.Owed)
 }

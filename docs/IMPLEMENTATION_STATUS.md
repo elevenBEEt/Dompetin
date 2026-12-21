@@ -58,6 +58,15 @@ M2 – design system + mock-data UI. Needs from you: nothing blocking (C1–C4/C
 - Strings hard-coded English (no resources / id-en localisation yet). Nav badge not announced to TalkBack yet. Sheet drag-to-dismiss and reduced-motion not exercised.
 - Release `MainActivity` is still the M1 diagnostic shell: the real UI is wired to data in M5.
 
+### Found by user testing, fixed in 0.1.1
+- Stats tabs only moved the highlight (selection was stored but never used) → now switch the breakdown (fixtures per tab). Verified: `InteractionTest.statsTabsSwitchTheBreakdown`, rendered `stats-spending-light.png`, `stats-owed-light.png`.
+- Pill swipe (mockup `attachPillSwipe`) was not built → added for Home filter, Stats tabs, bottom nav. Verified in JVM touch tests; **feel on a real device unverified**. Direction follows the mockup (swipe right = next), which is the opposite of the usual convention – tell me if you want it flipped.
+- Two identical launcher icons (debug listed MainActivity + DemoActivity) → one entry.
+- Breakdown colours use the app tones, not the mockup's per-tab palettes (income/owed variants) – small deviation.
+
+### Mockup interactions still not built (audit of mockup JS)
+Stats history drawer (search, show more), Settings-style editors for balance/limit (dropped, C3), recipient-memory rules, CSV export, theme circle-reveal animation, quick-add chip suggestions/live preview, split rows add/remove in the review sheet, voice (dropped), Simulate/Reset Demo (never ship). Real data behind every tab = M3/M5.
+
 ### Needs your approval (C8)
 Settings screen (Appearance, Privacy statement, Version) and the Inbox empty state were designed in mockup style by me.
 

@@ -55,7 +55,20 @@ data class OwedPersonUi(
 
 data class OwedUi(val total: String, val people: List<OwedPersonUi>)
 
-data class StatsSegmentUi(val label: String, val percent: String, val amount: String, val fraction: Float, val tone: Tone)
+/** [fraction] = share of the whole (donut, percent); [barFraction] = amount relative to the largest row (bar width, as in the mockup). */
+data class StatsSegmentUi(val label: String, val percent: String, val amount: String, val fraction: Float, val barFraction: Float, val tone: Tone)
+
+enum class StatsMode(val label: String) { All("All"), Spending("Spending"), Income("Income"), Owed("Owed") }
+
+/** One tab of the Stats breakdown. All numbers arrive preformatted from the data layer (never computed in Kotlin). */
+data class BreakdownUi(
+    val title: String,
+    val centerLabel: String,
+    val volume: String,
+    val itemCount: String,
+    val segments: List<StatsSegmentUi>,
+    val emptyText: String,
+)
 
 data class StatsUi(
     val dailyAvg: String,
@@ -66,9 +79,7 @@ data class StatsUi(
     val surplusSpent: String,
     val keptPct: String,
     val keptFraction: Float,
-    val volume: String,
-    val segments: List<StatsSegmentUi>,
-    val itemCount: String,
+    val breakdowns: Map<StatsMode, BreakdownUi>,
 )
 
 data class ReviewSheetUi(
