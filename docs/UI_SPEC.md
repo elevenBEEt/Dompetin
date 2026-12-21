@@ -54,3 +54,11 @@ Home (hero, quick-add + preview pills + chips, segmented filter All/Review/Owed/
 | Screen | Reference captured | Implemented | Rendered + compared | Status |
 |---|---|---|---|---|
 | all | yes (light+dark; split drawer, owed expanded, stats drawer **not yet captured**) | no | no | pending – M2 |
+
+
+## Contrast fixes (APPROVED by user, v0.1.2)
+Measured WCAG ratios before → after (text on white/canvas/secondary fill; dark on surface/secondary):
+- Light `labelSecondary` #6E6E73 → #5E5E63 (4.42 → ≥5.2 on secondary fill). Light `labelTertiary` #8E8E93 → #6A6A6F (3.26 → 5.4 on white, 4.7 on secondary fill).
+- Dark `labelSecondary` #98989D → #A8A8AD. Dark `labelTertiary` #6E6E73 → #9A9AA0 (3.36 → 6.1 on surface).
+- New `transferText` token (#5E5E63 light / #A8A8AD dark) used for Transfer badge + avatar text; the grey fill colour #8E8E93 stays for fills/dots.
+- **Still below 4.5:1 and NOT changed (needs your approval):** light `review` amber #D97706 as text (3.2 on white, 2.8 on its tint); light `safe` green #1E8E4E on its tint (3.6) and on canvas (3.8); light `error` on its tint (4.0); dark `owed` on tint (4.0). Candidate fixes: darker text-only variants, like `transferText`.

@@ -97,7 +97,7 @@ fun FloatingNav(items: List<NavItem>, selectedIndex: Int, onSelect: (Int) -> Uni
     BoxWithConstraints(
         modifier.fillMaxWidth().padding(horizontal = 14.dp).height(65.dp)
             .pillSwipe { d -> (selectedIndex + d).takeIf { it in items.indices }?.let(onSelect) }
-            .cardSurface(DompetinShapes.nav, c.glass.copy(alpha = 0.95f)),
+            .cardSurface(DompetinShapes.nav, c.glass.copy(alpha = 0.97f)),
     ) {
         val itemW = (maxWidth - 12.dp) / items.size
         val thumbX = animateDpAsState(6.dp + itemW * selectedIndex, motionSpec(280), label = "nav").value

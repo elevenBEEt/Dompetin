@@ -1,10 +1,12 @@
 name: Release APK
 
-# Push a tag like v0.1.2 (must equal versionName in android/app/build.gradle.kts) to build and publish
-# dompetin-<version>-debug.apk as a GitHub Release. Obtainium (or a browser) can then install/update from it.
+# Builds and publishes dompetin-<versionName>-debug.apk as a GitHub Release (tag v<versionName>).
+# Start it either by pushing a tag v<versionName>, or from the Actions tab: "Release APK" -> "Run workflow"
+# (that creates the tag on the chosen branch itself, so no git access is needed).
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -16,11 +18,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Tag must match versionName
+      - name: Read versionName (a pushed tag must match it)
         run: |
           V=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts)
-          [ "v$V" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} != versionName v$V"; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "v$V" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} != versionName v$V"; exit 1
+          fi
+          if gh release view "v$V" >/dev/null 2>&1; then echo "Release v$V already exists: bump versionName"; exit 1; fi
           echo "VERSION=$V" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - uses: actions/setup-java@v4
         with:
@@ -60,5 +67,5 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk "dompetin-${VERSION}-debug.apk"
           NOTES=$(awk -v v="## ${VERSION} " 'index($0,v)==1{f=1;next} /^## /{f=0} f' CHANGELOG.md)
-          gh release create "${GITHUB_REF_NAME}" "dompetin-${VERSION}-debug.apk" \
+          gh release create "v${VERSION}" "dompetin-${VERSION}-debug.apk" --target "${GITHUB_SHA}" \
             --title "Dompetin ${VERSION} (debug build)" --notes "${NOTES:-See CHANGELOG.md}" --prerelease

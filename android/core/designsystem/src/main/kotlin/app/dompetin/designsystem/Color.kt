@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 /**
  * Colour tokens measured from docs/design-reference/mockup.html (see docs/UI_SPEC.md "Design tokens").
  * Do not tweak values here without updating UI_SPEC.md and getting approval.
+ * Text colours marked "contrast fix" were darkened/lightened with user approval (v0.1.2) to meet 4.5:1.
  */
 data class DompetinColors(
     val canvas: Color,
@@ -26,6 +27,8 @@ data class DompetinColors(
     val reviewTint: Color,
     val transfer: Color,
     val transferTint: Color,
+    /** Text on the Transfer tint: the grey fill colour fails 4.5:1 as text, so text gets its own darker token. */
+    val transferText: Color,
     val error: Color,
     val errorTint: Color,
     val switchOff: Color,
@@ -41,8 +44,8 @@ val LightColors = DompetinColors(
     glassBorder = Color(0xA6FFFFFF), // .65
     scrim = Color(0x57000000), // .34
     label = Color(0xFF1D1D1F),
-    labelSecondary = Color(0xFF6E6E73),
-    labelTertiary = Color(0xFF8E8E93),
+    labelSecondary = Color(0xFF5E5E63), // contrast fix (was #6E6E73, 4.4:1 on secondary fill)
+    labelTertiary = Color(0xFF6A6A6F), // contrast fix (was #8E8E93, 3.3:1 on white)
     hairline = Color(0x0F000000), // .06
     safe = Color(0xFF1E8E4E),
     safeTint = Color(0x1F1E8E4E), // .12
@@ -52,6 +55,7 @@ val LightColors = DompetinColors(
     reviewTint = Color(0x1FD97706),
     transfer = Color(0xFF8E8E93),
     transferTint = Color(0x248E8E93), // .14
+    transferText = Color(0xFF5E5E63),
     error = Color(0xFFD93025),
     errorTint = Color(0x1CD93025), // .11
     switchOff = Color(0xFFD1D1D6), // sampled from reference screenshot (approx.), see UI_SPEC deviations
@@ -67,8 +71,8 @@ val DarkColors = DompetinColors(
     glassBorder = Color(0x1FFFFFFF), // .12
     scrim = Color(0x94000000), // .58
     label = Color(0xFFF5F5F7),
-    labelSecondary = Color(0xFF98989D),
-    labelTertiary = Color(0xFF6E6E73),
+    labelSecondary = Color(0xFFA8A8AD), // contrast fix (was #98989D)
+    labelTertiary = Color(0xFF9A9AA0), // contrast fix (was #6E6E73, 3.4:1 on surface)
     hairline = Color(0x14FFFFFF), // .08
     safe = Color(0xFF34C759),
     safeTint = Color(0x2934C759), // .16
@@ -78,6 +82,7 @@ val DarkColors = DompetinColors(
     reviewTint = Color(0x29FF9F0A),
     transfer = Color(0xFF98989D),
     transferTint = Color(0x2998989D),
+    transferText = Color(0xFFA8A8AD),
     error = Color(0xFFFF453A),
     errorTint = Color(0x29FF453A),
     switchOff = Color(0xFF39393D), // sampled approx.

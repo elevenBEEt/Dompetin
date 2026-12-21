@@ -7,6 +7,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import app.dompetin.designsystem.DompetinTheme
 import org.junit.Rule
 import org.junit.Test
@@ -58,4 +59,15 @@ class ScreenshotTest {
 
     @Test fun statsSpendingLight() = statsMode(StatsMode.Spending)
     @Test fun statsOwedLight() = statsMode(StatsMode.Owed)
+
+    /** Launcher icon preview: foreground over background at 108dp, as the launcher composes it (before mask). */
+    @Test fun launcherIcon() {
+        compose.setContent {
+            androidx.compose.foundation.layout.Box(Modifier.padding(16.dp)) {
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.dompetin.R.drawable.ic_launcher_background), null, Modifier.size(216.dp))
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(app.dompetin.R.drawable.ic_launcher_foreground), null, Modifier.size(216.dp))
+            }
+        }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/launcher-icon.png")
+    }
 }

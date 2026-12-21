@@ -35,7 +35,7 @@ Decisions in force: ADR 0001 (name), 0002 (planning decisions), 0003 (M1 toolcha
 ### Next
 M2 – design system + mock-data UI. Needs from you: nothing blocking (C1–C4/C6 decided; C2/C3 assumed). I will start with tokens + Home and show screenshots produced by JVM screenshot tests (device QA remains pending).
 
-## M2 – UI with mock data (built, awaiting approval)
+## M2 – UI with mock data (APPROVED by user; polish shipped as 0.1.2)
 | Item | State | Evidence |
 |---|---|---|
 | `core:designsystem`: tokens, Inter, icons, primitives, segmented control, floating nav, bottom sheet, undo toast, motion (reduced-motion aware) | Built | `:core:designsystem:assembleDebug` |
@@ -67,7 +67,10 @@ M2 – design system + mock-data UI. Needs from you: nothing blocking (C1–C4/C
 ### Mockup interactions still not built (audit of mockup JS)
 Stats history drawer (search, show more), Settings-style editors for balance/limit (dropped, C3), recipient-memory rules, CSV export, theme circle-reveal animation, quick-add chip suggestions/live preview, split rows add/remove in the review sheet, voice (dropped), Simulate/Reset Demo (never ship). Real data behind every tab = M3/M5.
 
-### Needs your approval (C8)
+### Approved by user
+Settings screen, Inbox empty state, contrast fixes (see UI_SPEC "Contrast fixes"; amber/green text still below 4.5:1, flagged), launcher icon, M2. Release pipeline: GitHub Actions → `dompetin-<version>-debug.apk` (see docs/RELEASING.md); v0.1.1 built and published by CI (run passed); not yet verified that an update installs over it.
+
+### (was) Needs your approval (C8)
 Settings screen (Appearance, Privacy statement, Version) and the Inbox empty state were designed in mockup style by me.
 
 ### Next

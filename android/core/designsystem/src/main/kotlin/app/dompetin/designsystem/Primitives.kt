@@ -46,6 +46,10 @@ fun Tone.fg(): Color = with(DompetinTheme.colors) {
     when (this@fg) { Tone.Safe -> safe; Tone.Owed -> owed; Tone.Review -> review; Tone.Transfer -> transfer; Tone.Error -> error; Tone.Neutral -> label }
 }
 
+/** Colour for TEXT in this tone (Transfer's grey fill is too light as text). Fills/dots keep [fg]. */
+@Composable
+fun Tone.text(): Color = if (this == Tone.Transfer) DompetinTheme.colors.transferText else fg()
+
 @Composable
 fun Tone.tint(): Color = with(DompetinTheme.colors) {
     when (this@tint) { Tone.Safe -> safeTint; Tone.Owed -> owedTint; Tone.Review -> reviewTint; Tone.Transfer -> transferTint; Tone.Error -> errorTint; Tone.Neutral -> secondary }
@@ -89,14 +93,14 @@ fun Badge(text: String, tone: Tone, modifier: Modifier = Modifier, dot: Boolean 
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (dot) Box(Modifier.size(6.dp).clip(CircleShape).background(tone.fg()))
-        Txt(text, DompetinType.badge, tone.fg())
+        Txt(text, DompetinType.badge, tone.text())
     }
 }
 
 @Composable
 fun Avatar(initials: String, tone: Tone, modifier: Modifier = Modifier, size: Dp = 38.dp) {
     Box(modifier.size(size).clip(CircleShape).background(tone.tint()), contentAlignment = Alignment.Center) {
-        Txt(initials, DompetinType.chip.copy(fontSize = DompetinType.chip.fontSize), tone.fg())
+        Txt(initials, DompetinType.chip.copy(fontSize = DompetinType.chip.fontSize), tone.text())
     }
 }
 
