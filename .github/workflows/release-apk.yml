@@ -1,0 +1,64 @@
+name: Release APK
+
+# Push a tag like v0.1.2 (must equal versionName in android/app/build.gradle.kts) to build and publish
+# dompetin-<version>-debug.apk as a GitHub Release. Obtainium (or a browser) can then install/update from it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag must match versionName
+        run: |
+          V=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts)
+          [ "v$V" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} != versionName v$V"; exit 1; }
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Rust toolchain (pinned by rust/rust-toolchain.toml) and cargo-ndk
+        run: |
+          cd rust && rustup show
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Android SDK components
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
+
+      - name: Decode shared signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.DOMPETIN_KEYSTORE_B64 }}
+        run: |
+          [ -n "$KEYSTORE_B64" ] || { echo "Secret DOMPETIN_KEYSTORE_B64 is missing"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/dompetin.jks"
+          echo "DOMPETIN_KEYSTORE_FILE=$RUNNER_TEMP/dompetin.jks" >> "$GITHUB_ENV"
+
+      - name: Verify (Rust tests, native libs, Gradle build, privacy gate)
+        env:
+          DOMPETIN_KEYSTORE_PASSWORD: ${{ secrets.DOMPETIN_KEYSTORE_PASSWORD }}
+          DOMPETIN_KEY_ALIAS: dompetin
+          DOMPETIN_KEY_PASSWORD: ${{ secrets.DOMPETIN_KEYSTORE_PASSWORD }}
+        run: |
+          scripts/check.sh
+          cd android && ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Name and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dompetin-${VERSION}-debug.apk"
+          NOTES=$(awk -v v="## ${VERSION} " 'index($0,v)==1{f=1;next} /^## /{f=0} f' CHANGELOG.md)
+          gh release create "${GITHUB_REF_NAME}" "dompetin-${VERSION}-debug.apk" \
+            --title "Dompetin ${VERSION} (debug build)" --notes "${NOTES:-See CHANGELOG.md}" --prerelease

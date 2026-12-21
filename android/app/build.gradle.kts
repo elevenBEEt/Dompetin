@@ -14,8 +14,22 @@ android {
         versionCode = 2
         versionName = "0.1.1"
     }
+    // Shared test-build key so updates install over the previous build (Android rejects a different signer).
+    // The keystore is never in git: CI/local export these variables. Without them the normal debug key is used.
+    val sharedKeystore = System.getenv("DOMPETIN_KEYSTORE_FILE")
+    if (sharedKeystore != null) {
+        signingConfigs.create("shared") {
+            storeFile = file(sharedKeystore)
+            storePassword = System.getenv("DOMPETIN_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("DOMPETIN_KEY_ALIAS")
+            keyPassword = System.getenv("DOMPETIN_KEY_PASSWORD")
+        }
+    }
     buildTypes {
-        debug { applicationIdSuffix = ".debug" }
+        debug {
+            applicationIdSuffix = ".debug"
+            if (sharedKeystore != null) signingConfig = signingConfigs.getByName("shared")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
