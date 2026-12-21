@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Dompetin"
-include(":app", ":core:bridge", ":core:database")
+include(":app", ":core:bridge", ":core:database", ":core:designsystem")

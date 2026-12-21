@@ -1,0 +1,82 @@
+package app.dompetin.designsystem
+
+import androidx.compose.ui.graphics.Color
+
+/**
+ * Colour tokens measured from docs/design-reference/mockup.html (see docs/UI_SPEC.md "Design tokens").
+ * Do not tweak values here without updating UI_SPEC.md and getting approval.
+ */
+data class DompetinColors(
+    val canvas: Color,
+    val surface: Color,
+    val secondary: Color,
+    val elevated: Color,
+    val glass: Color,
+    val glassBorder: Color,
+    val scrim: Color,
+    val label: Color,
+    val labelSecondary: Color,
+    val labelTertiary: Color,
+    val hairline: Color,
+    val safe: Color,
+    val safeTint: Color,
+    val owed: Color,
+    val owedTint: Color,
+    val review: Color,
+    val reviewTint: Color,
+    val transfer: Color,
+    val transferTint: Color,
+    val error: Color,
+    val errorTint: Color,
+    val isDark: Boolean,
+)
+
+val LightColors = DompetinColors(
+    canvas = Color(0xFFF5F5F7),
+    surface = Color(0xFFFFFFFF),
+    secondary = Color(0xFFEFEFF4),
+    elevated = Color(0xFFFFFFFF),
+    glass = Color(0xC7FFFFFF), // rgba(255,255,255,.78)
+    glassBorder = Color(0xA6FFFFFF), // .65
+    scrim = Color(0x57000000), // .34
+    label = Color(0xFF1D1D1F),
+    labelSecondary = Color(0xFF6E6E73),
+    labelTertiary = Color(0xFF8E8E93),
+    hairline = Color(0x0F000000), // .06
+    safe = Color(0xFF1E8E4E),
+    safeTint = Color(0x1F1E8E4E), // .12
+    owed = Color(0xFF5856D6),
+    owedTint = Color(0x1F5856D6),
+    review = Color(0xFFD97706),
+    reviewTint = Color(0x1FD97706),
+    transfer = Color(0xFF8E8E93),
+    transferTint = Color(0x248E8E93), // .14
+    error = Color(0xFFD93025),
+    errorTint = Color(0x1CD93025), // .11
+    isDark = false,
+)
+
+val DarkColors = DompetinColors(
+    canvas = Color(0xFF000000),
+    surface = Color(0xFF1C1C1E),
+    secondary = Color(0xFF2C2C2E),
+    elevated = Color(0xFF242426),
+    glass = Color(0xC71C1C1E),
+    glassBorder = Color(0x1FFFFFFF), // .12
+    scrim = Color(0x94000000), // .58
+    label = Color(0xFFF5F5F7),
+    labelSecondary = Color(0xFF98989D),
+    labelTertiary = Color(0xFF6E6E73),
+    hairline = Color(0x14FFFFFF), // .08
+    safe = Color(0xFF34C759),
+    safeTint = Color(0x2934C759), // .16
+    owed = Color(0xFF7D7AFF),
+    owedTint = Color(0x2E7D7AFF), // .18
+    review = Color(0xFFFF9F0A),
+    reviewTint = Color(0x29FF9F0A),
+    transfer = Color(0xFF98989D),
+    transferTint = Color(0x2998989D),
+    error = Color(0xFFFF453A),
+    errorTint = Color(0x29FF453A),
+    isDark = true,
+)
