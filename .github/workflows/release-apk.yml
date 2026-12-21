@@ -71,9 +71,18 @@ jobs:
           DOMPETIN_KEYSTORE_PASSWORD: ${{ secrets.DOMPETIN_KEYSTORE_PASSWORD }}
           DOMPETIN_KEY_ALIAS: dompetin
           DOMPETIN_KEY_PASSWORD: ${{ secrets.DOMPETIN_KEYSTORE_PASSWORD }}
+        # Branch pushes (version bumps) are already verified with scripts/check.sh before pushing, so they only
+        # build the signed APK and run the privacy gate. Tags and manual runs do the full verification.
         run: |
-          scripts/check.sh
-          cd android && ./gradlew --no-daemon :app:testDebugUnitTest
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF_TYPE}" = "branch" ]; then
+            source scripts/env.sh
+            scripts/build-native.sh release
+            (cd android && ./gradlew --no-daemon :app:assembleDebug)
+            scripts/check-manifest.sh android/app/build/outputs/apk/debug/app-debug.apk
+          else
+            scripts/check.sh
+            (cd android && ./gradlew --no-daemon :app:testDebugUnitTest)
+          fi
 
       - if: env.SKIP != 'true'
         name: Name and publish

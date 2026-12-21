@@ -1,6 +1,9 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.2.1 – 2026-12-21
+- Fix: the keyboard covered the entry form (and the other sheets) so you couldn't reach Note or Save. Sheets now sit above the keyboard and scroll.
+
 ## 0.2.0 – 2026-12-21
 First build with real data. Everything you enter is stored on the phone and survives updates.
 - Accounts: add (cash, bank, e-wallet, savings, credit card) with today's balance, include/exclude from Safe to Spend, archive.

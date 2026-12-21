@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,7 +50,8 @@ import kotlin.math.roundToInt
 @Composable
 fun BottomSheet(visible: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val c = DompetinTheme.colors
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    // imePadding: the sheet sits above the keyboard (and its scroll area shrinks) instead of being covered by it.
+    BoxWithConstraints(modifier.fillMaxSize().imePadding()) {
         val maxSheetHeight = maxHeight * 0.92f
         AnimatedVisibility(visible, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
             Box(
