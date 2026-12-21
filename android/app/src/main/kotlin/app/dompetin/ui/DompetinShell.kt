@@ -79,6 +79,9 @@ private val draftSaver = listSaver<EntryDraft?, String?>(
     restore = { l -> if (l.isEmpty()) null else EntryDraft(EntryKind.valueOf(l[0]!!), l[1] ?: "", l[2] ?: "", l[3], l[4], l[5], l[6] ?: "", l[7]) },
 )
 
+/** Result of an image shared into the app; a new instance (new [seq]) shows again even with the same text. */
+data class SharedNotice(val seq: Int, val message: String, val openInbox: Boolean)
+
 private data class ToastUi(val message: String, val undo: (() -> Unit)?)
 
 private const val TAB_HOME = 0
@@ -95,16 +98,17 @@ fun DompetinShell(
     initialTab: Int = 0,
     initialReviewId: String? = null,
     initialTheme: ThemeChoice = ThemeChoice.System,
+    shared: SharedNotice? = null,
 ) {
     var theme by rememberSaveable { mutableStateOf(initialTheme) }
     val dark = when (theme) { ThemeChoice.System -> isSystemInDarkTheme(); ThemeChoice.Light -> false; ThemeChoice.Dark -> true }
     DompetinTheme(dark) {
-        ShellContent(ui, actions, theme, { theme = it }, versionName, notice, initialTab, initialReviewId)
+        ShellContent(ui, actions, theme, { theme = it }, versionName, notice, initialTab, initialReviewId, shared)
     }
 }
 
 @Composable
-private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit, versionName: String, notice: String?, initialTab: Int, initialReviewId: String?) {
+private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit, versionName: String, notice: String?, initialTab: Int, initialReviewId: String?, shared: SharedNotice?) {
     val c = DompetinTheme.colors
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -188,7 +192,8 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
             if (ok && receiptActions != null) receiptActions.importReceipt({ try { file.readBytes() } finally { file.delete() } }, ::importDone) else file.delete()
         }
     }
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    // The file browser (not the photo picker): it shows Screenshots, Downloads, Drive and gallery apps on every phone.
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && receiptActions != null) receiptActions.importReceipt({ (resolver.openInputStream(uri) ?: throw IOException("no stream")).use { it.readBytes() } }, ::importDone)
     }
     fun scan() {
@@ -197,7 +202,15 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
         val launched = runCatching { takePicture.launch(ReceiptCamera.uriFor(context, file)) }.isSuccess
         if (!launched) { cameraFile = null; file.delete(); toast = ToastUi("No camera app found. Upload a photo instead.", null) }
     }
-    fun upload() = pickImage.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    fun upload() {
+        if (runCatching { pickImage.launch(arrayOf("image/*")) }.isFailure) toast = ToastUi("No file browser found on this phone.", null)
+    }
+    // A receipt shared into Dompetin from another app (screenshot → Share → Dompetin) lands here.
+    LaunchedEffect(shared) {
+        val s = shared ?: return@LaunchedEffect
+        toast = ToastUi(s.message, null)
+        if (s.openInbox) { tab = TAB_INBOX; settingsOpen = false }
+    }
     val onScan: (() -> Unit)? = if (receiptActions != null) ::scan else actions.onScan
     val onUpload: (() -> Unit)? = if (receiptActions != null) ::upload else actions.onUpload
     // The open receipt is re-read whenever the queue changes (e.g. it finished reading while the sheet was open).

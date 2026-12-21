@@ -1,5 +1,8 @@
 package app.dompetin
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,13 +13,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.dompetin.designsystem.DompetinTheme
 import app.dompetin.ui.AppActions
 import app.dompetin.ui.DompetinShell
+import app.dompetin.ui.SharedNotice
+import java.io.IOException
 
 /** The real app: every number on screen comes from the Rust engine over the Room ledger. */
 class MainActivity : ComponentActivity() {
+    private var shared by mutableStateOf<SharedNotice?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -28,15 +37,57 @@ class MainActivity : ComponentActivity() {
             onAccept = {}, onUndoAccept = {}, onQuickAdd = {}, onScan = null, onUpload = null,
             onPartialPay = {}, onMarkRepaid = {}, ledger = controller, receipts = controller,
         )
+        if (savedInstanceState == null) handleShare(intent)
         setContent {
             val ui by controller.state.collectAsState()
             val current = ui
             if (current == null) {
                 DompetinTheme(isSystemInDarkTheme()) { Box(Modifier.fillMaxSize().background(DompetinTheme.colors.canvas)) }
             } else {
-                DompetinShell(current, actions, versionName = version)
+                DompetinShell(current, actions, versionName = version, shared = shared)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShare(intent)
+    }
+
+    /**
+     * Images shared from another app (screenshots of e-wallet or shop receipts) go to the receipt Inbox. The bytes are
+     * copied right away while the temporary read grant lasts; only images, at most 10 per share.
+     */
+    private fun handleShare(intent: Intent?) {
+        if (intent == null || (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE)) return
+        intent.action = null // handled once, also after rotation
+        val uris = sharedUris(intent).take(MAX_SHARED)
+        if (uris.isEmpty()) { shared = SharedNotice((shared?.seq ?: 0) + 1, "Only images can be added as receipts.", false); return }
+        val controller = (application as DompetinApp).controller
+        var left = uris.size
+        var failed: String? = null
+        uris.forEach { uri ->
+            controller.importReceipt({ (contentResolver.openInputStream(uri) ?: throw IOException("no stream")).use { it.readBytes() } }) { err ->
+                if (err != null) failed = err
+                if (--left == 0) {
+                    val ok = failed == null
+                    val text = failed ?: if (uris.size == 1) "Added to Inbox. Reading it now…" else "Added ${uris.size} receipts to Inbox. Reading them now…"
+                    shared = SharedNotice((shared?.seq ?: 0) + 1, text, ok || uris.size > 1)
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun sharedUris(intent: Intent): List<Uri> {
+        if (intent.type?.startsWith("image/") != true) return emptyList()
+        return when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(
+                if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableExtra(Intent.EXTRA_STREAM),
+            )
+            else -> (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)).orEmpty()
+        }.filter { it.scheme == "content" }
     }
 
     override fun onResume() {
@@ -50,4 +101,6 @@ class MainActivity : ComponentActivity() {
         // Leaving the app (not rotating): the daily automatic backup, if it is on and anything changed (ADR 0008).
         if (!isChangingConfigurations) (application as DompetinApp).controller.autoBackupIfDue()
     }
+
+    private companion object { const val MAX_SHARED = 10 }
 }

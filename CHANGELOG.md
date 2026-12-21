@@ -1,6 +1,13 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.4.1 – 2026-12-21
+- Fix: Upload only offered camera photos on some phones. It now opens the file browser, with Screenshots, Downloads,
+  Drive and your gallery apps.
+- Share to Dompetin: take a screenshot (GoPay, Tokopedia, bank transfer…), tap Share, choose Dompetin. It goes to the
+  Inbox and is read like any receipt. Up to 10 images at once; images only.
+- Local debug build: installs over 0.4.0.
+
 ## 0.4.0 – 2026-12-21
 - Receipt scanning: tap the scan button (top right) or Inbox → Scan receipt to take a photo, or Upload to pick one.
   The text is read on the phone (no internet, ADR 0009) and the receipt waits in the Inbox.

@@ -147,3 +147,8 @@ Rules in ADR 0009.
 Deviations: receipts post as Expense only (no split/transfer from a receipt yet); the photo isn't highlighted per field
 (OCR text listed instead); Inbox filters (All / Needs Review / IOU / Transfer) not built; photos not in backups.
 Visual QA vs mockup: Inbox card follows the mockup card; the review sheet is a new screen in mockup style (pending your look).
+
+### 0.4.1 – screenshots (user report: Upload showed only camera photos)
+Upload uses the system file browser (`OpenDocument`, `image/*`) instead of the photo picker. New share target
+(`SEND` / `SEND_MULTIPLE`, `image/*`, content URIs only, max 10, `singleTask`). Evidence: `ShareTargetTest` 2/2; app
+suite 63/63. Unverified on device: the file browser on your phone, sharing from GoPay/Tokopedia/Gallery.
