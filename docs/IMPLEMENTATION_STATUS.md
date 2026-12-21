@@ -152,3 +152,7 @@ Visual QA vs mockup: Inbox card follows the mockup card; the review sheet is a n
 Upload uses the system file browser (`OpenDocument`, `image/*`) instead of the photo picker. New share target
 (`SEND` / `SEND_MULTIPLE`, `image/*`, content URIs only, max 10, `singleTask`). Evidence: `ShareTargetTest` 2/2; app
 suite 63/63. Unverified on device: the file browser on your phone, sharing from GoPay/Tokopedia/Gallery.
+
+### 0.4.2 – Upload started in the backup folder (user report)
+`ReceiptCamera.PickImage` sets `EXTRA_INITIAL_URI` to Pictures/Screenshots (or DCIM/Screenshots, Pictures, DCIM).
+Evidence: `PickImageTest` 1/1, app suite 64/64. Unverified on device: that the phone's file browser honours the start folder.

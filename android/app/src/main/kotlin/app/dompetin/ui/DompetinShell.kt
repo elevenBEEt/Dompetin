@@ -192,8 +192,8 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
             if (ok && receiptActions != null) receiptActions.importReceipt({ try { file.readBytes() } finally { file.delete() } }, ::importDone) else file.delete()
         }
     }
-    // The file browser (not the photo picker): it shows Screenshots, Downloads, Drive and gallery apps on every phone.
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    // The file browser (not the photo picker), opened in the Screenshots folder; Downloads, Drive and gallery apps are in its menu.
+    val pickImage = rememberLauncherForActivityResult(ReceiptCamera.PickImage()) { uri ->
         if (uri != null && receiptActions != null) receiptActions.importReceipt({ (resolver.openInputStream(uri) ?: throw IOException("no stream")).use { it.readBytes() } }, ::importDone)
     }
     fun scan() {

@@ -1,6 +1,11 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.4.2 – 2026-12-21
+- Fix: Upload opened in the backup folder (the file browser remembers the last folder the app used). It now always
+  starts in your Screenshots folder (or Pictures/DCIM if there's none); images only.
+- Local debug build: installs over 0.4.1.
+
 ## 0.4.1 – 2026-12-21
 - Fix: Upload only offered camera photos on some phones. It now opens the file browser, with Screenshots, Downloads,
   Drive and your gallery apps.
