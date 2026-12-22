@@ -62,13 +62,13 @@ impl Forest {
 }
 
 impl Model {
-    /// The best candidate and how sure the model is. The first one wins a tie.
+    /// The best candidate, how sure the model is, and its raw score. The first one wins a tie.
     pub fn best<'a, C, V: PartialEq>(
         &self,
         candidates: &'a [C],
         features: impl Fn(&C) -> &[f32],
         value: impl Fn(&C) -> V,
-    ) -> Option<(&'a C, Tier)> {
+    ) -> Option<(&'a C, Tier, f64)> {
         let scored: Vec<(&C, f64)> = candidates
             .iter()
             .filter_map(|c| self.ranker.score(features(c)).map(|s| (c, s)))
@@ -113,7 +113,7 @@ impl Model {
         } else {
             Tier::Low
         };
-        Some((pick, tier))
+        Some((pick, tier, top))
     }
 }
 

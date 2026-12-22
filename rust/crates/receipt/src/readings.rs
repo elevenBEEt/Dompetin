@@ -2,19 +2,21 @@
 //! The two texts are never mixed: each is parsed on its own, then the surer answer wins. When the readings differ, the
 //! user is asked. When they agree nothing gets surer: one text reader can make the same mistake twice.
 
-use crate::{Extraction, Field, OcrLine, Row, Tier, Warning, parse_receipt};
+use crate::{Extraction, Field, OcrLine, Row, Tier, Warning, parse_scored};
 
 /// Reads a receipt from both readings. Coordinates must be of the same image size. An empty reading is ignored.
 pub fn parse_readings(original: &[OcrLine], cleaned: &[OcrLine]) -> Extraction {
-    let first = parse_receipt(original);
+    let (first, first_score) = parse_scored(original);
     if cleaned.is_empty() {
         return first;
     }
-    let second = parse_receipt(cleaned);
+    let (second, second_score) = parse_scored(cleaned);
     if original.is_empty() {
         return second;
     }
-    combine(first, second)
+    // Both copies show the same receipt, so the model's scores for their amounts can be compared directly.
+    let cleaned_total_better = first_score.zip(second_score).map(|(f, s)| s > f);
+    combine(first, second, cleaned_total_better)
 }
 
 /// The surer field (the original's when equally sure) and whether it came from the second reading.
@@ -51,8 +53,22 @@ fn same_name(a: &str, b: &str) -> bool {
     plain(a) == plain(b)
 }
 
-fn combine(mut first: Extraction, mut second: Extraction) -> Extraction {
-    let total = surer(first.total.take(), second.total.take(), |a, b| a == b);
+fn combine(
+    mut first: Extraction,
+    mut second: Extraction,
+    cleaned_total_better: Option<bool>,
+) -> Extraction {
+    let total = match (
+        first.total.take(),
+        second.total.take(),
+        cleaned_total_better,
+    ) {
+        // Different amounts: show the one the model scores higher, and ask.
+        (Some(f), Some(s), Some(better)) if f.value != s.value => {
+            Some((ask(if better { s } else { f }), better))
+        }
+        (f, s, _) => surer(f, s, |a, b| a == b),
+    };
     let date = surer(first.date.take(), second.date.take(), |a, b| a == b);
     // Two spellings of one shop differ easily, and asking each time gained nothing on the practice receipts: a name the
     // original is sure of stands.

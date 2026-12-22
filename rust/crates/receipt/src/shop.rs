@@ -1,7 +1,7 @@
 //! Every row that could be the shop's name, described by numbers a trained model scores (ADR 0010).
 //!
-//! The public training receipts are Malaysian and call the *legal company* the shop. People here look for "Indomaret",
-//! not "PT Indomarco Prismatama", so nothing in these features says "company type" (PT, CV, Sdn Bhd) on purpose.
+//! The public training receipts are Malaysian and call the *legal company* (Sdn Bhd) the shop. People here look for the
+//! brand, not "PT … Tbk", so the Indonesian company words have their own feature and the Malaysian ones have none.
 
 use crate::label::classify;
 use crate::{Extraction, Row, Tier, date, is_app_header, is_not_merchant, tidy_name};
@@ -15,7 +15,7 @@ pub struct ShopCandidate {
 
 /// Shop names stand at the top; deeper rows are items.
 const ROWS: usize = 12;
-pub const SHOP_FEATURES: usize = 38;
+pub const SHOP_FEATURES: usize = 43;
 pub const SHOP_FEATURE_NAMES: [&str; SHOP_FEATURES] = [
     "row",
     "candidate_index",
@@ -55,6 +55,11 @@ pub const SHOP_FEATURE_NAMES: [&str; SHOP_FEATURES] = [
     "rules_high",
     "rules_medium",
     "rules_low",
+    "company",
+    "company_below",
+    "company_above",
+    "city",
+    "till_word",
 ];
 
 const ADDRESS: &[&str] = &[
@@ -94,6 +99,85 @@ const ADDRESS: &[&str] = &[
 const CONTACT: &[&str] = &[
     "telp", "tel", "tlp", "phone", "hp", "fax", "wa", "whatsapp", "npwp", "gst", "reg", "email",
     "www", "http", "https", "com", "id", "invoice", "receipt", "struk", "nota", "cashier", "kasir",
+];
+const COMPANY: &[&str] = &["pt", "cv", "tbk", "persero"];
+const CITY: &[&str] = &[
+    "jakarta",
+    "bandung",
+    "surabaya",
+    "bekasi",
+    "bogor",
+    "depok",
+    "tangerang",
+    "semarang",
+    "yogyakarta",
+    "jogja",
+    "sleman",
+    "solo",
+    "surakarta",
+    "malang",
+    "medan",
+    "palembang",
+    "makassar",
+    "denpasar",
+    "bali",
+    "batam",
+    "padang",
+    "pekanbaru",
+    "lampung",
+    "balikpapan",
+    "samarinda",
+    "pontianak",
+    "banjarmasin",
+    "manado",
+    "cirebon",
+    "sidoarjo",
+    "cibubur",
+    "bsd",
+    "selatan",
+    "utara",
+    "barat",
+    "timur",
+    "pusat",
+];
+/// What the till prints about itself, the paper or the visit.
+const TILL: &[&str] = &[
+    "struk",
+    "nota",
+    "bon",
+    "bill",
+    "check",
+    "receipt",
+    "invoice",
+    "copy",
+    "kasir",
+    "cashier",
+    "csr",
+    "opr",
+    "operator",
+    "shift",
+    "pos",
+    "order",
+    "queue",
+    "antrian",
+    "meja",
+    "table",
+    "tbl",
+    "pax",
+    "tamu",
+    "server",
+    "waiter",
+    "served",
+    "customer",
+    "pelanggan",
+    "nama",
+    "dine",
+    "take",
+    "away",
+    "takeaway",
+    "pramuniaga",
+    "npwp",
+    "trans",
 ];
 const GREETING: &[&str] = &[
     "selamat", "welcome", "terima", "thank", "thanks", "datang", "kasih", "dear",
@@ -190,6 +274,7 @@ struct Facts {
     letters: usize,
     address: bool,
     contact: bool,
+    company: bool,
 }
 
 fn facts(row: &Row) -> Facts {
@@ -205,6 +290,7 @@ fn facts(row: &Row) -> Facts {
         letters: row.text.chars().filter(|c| c.is_alphabetic()).count(),
         address: has(ADDRESS),
         contact: has(CONTACT),
+        company: has(COMPANY),
         words,
     }
 }
@@ -311,6 +397,11 @@ pub fn shop_candidates(rules: &Extraction) -> Vec<ShopCandidate> {
             tier(Tier::High),
             tier(Tier::Medium),
             tier(Tier::Low),
+            b(has(COMPANY)),
+            b(below(1).is_some_and(|f| f.company) || below(2).is_some_and(|f| f.company)),
+            b(all.iter().take(i).any(|f| f.company)),
+            b(has(CITY)),
+            b(has(TILL)),
         ];
         out.push(ShopCandidate {
             value,

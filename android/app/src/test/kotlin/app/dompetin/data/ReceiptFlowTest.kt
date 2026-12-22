@@ -112,15 +112,24 @@ class ReceiptFlowTest {
         assertNull(r.duplicate)
     }
 
-    /** Nothing but a first line says who the shop is: the amount is right, but the receipt has to be opened first. */
+    /** The shop's name is torn off: the amount is right, but the receipt has to be opened first. */
     @Test
     fun aDoubtfulShopNameHasNoQuickAccept() {
-        val id = import(listOf("TOKO MAJU JAYA") + goodReceipt.drop(6))
+        val id = import(listOf("JL Imam Bonjol No. 224", "Makassar", "Kasir RINA") + goodReceipt.drop(6))
         val card = ui.receipts!!.single()
         assertEquals("Rp 25.000", card.amount)
         assertFalse(card.quickAccept)
         assertTrue(review(id)!!.merchant.check)
         assertEquals("Rp 1.000.000", ui.home.safeToSpend)
+    }
+
+    /** 0.4.7 and 0.4.8 doubted this name, so a clear receipt had no quick accept button. */
+    @Test
+    fun aClearShopNameHasQuickAccept() {
+        import(listOf("TOKO MAJU JAYA", "Jl. Kenanga No. 5 Bandung") + goodReceipt.drop(6))
+        val card = ui.receipts!!.single()
+        assertEquals("Toko Maju Jaya", card.title)
+        assertTrue(card.quickAccept)
     }
 
     @Test

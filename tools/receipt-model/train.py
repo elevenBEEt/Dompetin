@@ -14,7 +14,7 @@ import lightgbm as lgb
 
 TARGET, src, out_rs = sys.argv[1:4]
 LEAVES = {'total': 16, 'shop': 8}[TARGET]
-fam = lambda s: s.split('-')[0] if s.startswith(('cord', 'sroie')) else 'generated'
+fam = lambda s: s.split('-')[0] if s.startswith(('cord', 'sroie', 'head')) else 'generated'
 with open(src, newline='') as fh:
     rd = csv.reader(fh)
     names = next(rd)[6:]
@@ -37,7 +37,7 @@ DEV = [g for g in groups if g[0] == 'dev']
 # Each receipt weighs the same however many numbers it prints; CORD and SROIE 3 each, all generated layouts together 2.
 per = collections.Counter(g[2] for g in TR)
 fams = collections.Counter(fam(s) for s in per)
-FAMILY = {'cord': 3.0, 'sroie': 3.0, 'generated': 2.0}
+FAMILY = {'cord': 3.0, 'sroie': 3.0, 'generated': 2.0, 'head': 3.0}
 weight = lambda g: FAMILY[fam(g[2])] / fams[fam(g[2])] / per[g[2]]
 
 
@@ -76,12 +76,18 @@ print('%s: %d dev receipts, right %d (%.1f%%); rules right %d' % (TARGET, n, sum
 rules_hidden = sum(1 for _, ok, sure in rules if not ok and sure)
 print('rules: right and not flagged %d, wrong and not flagged %d' % (sum(1 for _, ok, s in rules if ok and s), rules_hidden))
 # Not flagged and wrong: for amounts at most 1% of receipts and never more than the rules; for shops at most 5%.
-budget = min(rules_hidden, n // 100) if TARGET == 'total' else n // 20
+# Shops: in each family on its own, so easy receipts of one kind can't pay for mistakes on the other.
+kinds = [res] if TARGET == 'total' else [[r for r in res if fam(r[0]) == f] for f in sorted({fam(r[0]) for r in res})]
+budget = lambda rs: min(rules_hidden, n // 100) if TARGET == 'total' else len(rs) // 20
 
 
-def cut(k, allowed):
+def cut(k, part):
+    return max(cut_in(rs, k, budget(rs) // part) for rs in kinds)
+
+
+def cut_in(rs, k, allowed):
     best, wrong = float('inf'), 0
-    for r in sorted(res, key=lambda r: -r[k]):
+    for r in sorted(rs, key=lambda r: -r[k]):
         wrong += not r[1]
         if wrong > allowed:
             break
@@ -91,7 +97,7 @@ def cut(k, allowed):
 
 options = []
 for k, label in ((2, 'Share'), (3, 'Lead'), (4, 'Checker')):
-    med, high = cut(k, budget), cut(k, budget // 3)
+    med, high = cut(k, 1), cut(k, 3)
     kept = sum(1 for r in res if r[1] and r[k] >= med)
     print('  %-8s right and not flagged %4d, wrong and not flagged %3d' % (label, kept, sum(1 for r in res if not r[1] and r[k] >= med)))
     options.append((kept, label, k, high, med))

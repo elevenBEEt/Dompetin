@@ -131,3 +131,22 @@ fn a_sure_shop_name_stands() {
     let r = parse_readings(&lines(text), &lines(&blurred));
     assert_eq!(r.merchant.unwrap(), once);
 }
+
+/// Both copies are unsure and differ. The items add up to 30.000, so the model scores that amount higher, whichever copy
+/// shows it; the user is still asked.
+#[test]
+fn unsure_copies_show_the_amount_that_fits_the_receipt() {
+    let seen = |total: &str| {
+        lines(&format!(
+            "Kedai Mie\n21 Des 2026\nMie Ayam || 25.000\nEs Teh || 5.000\nTctal || {total}"
+        ))
+    };
+    let (right, wrong) = (seen("30.000"), seen("80.000"));
+    for one in [&right, &wrong] {
+        assert_eq!(parse_receipt(one).total.unwrap().tier, Tier::Low);
+    }
+    for (a, b) in [(&right, &wrong), (&wrong, &right)] {
+        let total = parse_readings(a, b).total.unwrap();
+        assert_eq!((total.value, total.tier), (30_000, Tier::Low));
+    }
+}

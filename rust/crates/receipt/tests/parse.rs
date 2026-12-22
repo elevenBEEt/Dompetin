@@ -609,3 +609,56 @@ fn model_finds_the_shop_below_stray_words() {
         );
     }
 }
+
+const SLIP: &str = "20/01/2024 09:12\nRoti || 15.000\nSusu || 10.000\nTOTAL || 25.000\nTUNAI || 50.000\nKEMBALI || 25.000";
+
+/// Parser v6 found these names but doubted them, so clear receipts lost their quick accept button.
+#[test]
+fn a_clear_indonesian_header_gives_a_sure_name() {
+    for (header, name) in [
+        (
+            "TOKO MAJU JAYA\nJl. Kenanga No. 5 Bandung",
+            "Toko Maju Jaya",
+        ),
+        (
+            "TOKO MAJU JAYA\nJl. Kenanga No. 5 Bandung\nTelp 022-1234567",
+            "Toko Maju Jaya",
+        ),
+        (
+            "INDOTOKO\nPT INDOTOKO PRISMA TAMA\nJL. MELATI RAYA NO. 5, JAKARTA\nNPWP 01.234.567.8-901.000",
+            "Indotoko",
+        ),
+        (
+            "Warung Bu Sri\nJl. Melati 7 Yogyakarta\n0812-3456-7890",
+            "Warung Bu Sri",
+        ),
+        (
+            "PT CONTOH PANGAN SEJAHTERA\nWARUNG BU SRI\nJl. Melati 7 Yogyakarta\n0812-3456-7890",
+            "Warung Bu Sri",
+        ),
+    ] {
+        let shop = parse_receipt(&lines(&format!("{header}\n{SLIP}"))).merchant;
+        assert!(
+            shop.as_ref()
+                .is_some_and(|m| m.value == name && m.tier > Tier::Low),
+            "{name}: {shop:?}"
+        );
+    }
+}
+
+/// With the name torn off, the best line left is an address or a till line: never a sure shop.
+#[test]
+fn a_torn_off_name_is_never_sure() {
+    for header in [
+        "JL Imam Bonjol No. 224\nMakassar\nKasir RINA",
+        "Pelanggan: Umum\nJL. TEUKU UMAR NO. 124\nMALANG\nTelp 0341-555000",
+        "NPWP 01.234.567.8-901.000\nJalan Merdeka 5\nDepok",
+    ] {
+        let r = parse_receipt(&lines(&format!("{header}\n{SLIP}")));
+        assert!(
+            r.merchant.as_ref().is_none_or(|m| m.tier == Tier::Low),
+            "{:?}",
+            r.merchant
+        );
+    }
+}

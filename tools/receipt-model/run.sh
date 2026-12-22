@@ -15,7 +15,8 @@ if [ ! -s "$W/receipts.tsv" ]; then
   python3 -I prepare.py "$W" --tesseract   # adds the RapidOCR readings
 fi
 python3 -I synth.py "$W/synth.tsv" 100
-cat "$W/receipts.tsv" "$W/synth.tsv" > "$W/all.tsv"
+python3 -I headers.py "$W"   # Indonesian shop headers on the CORD photos
+cat "$W/receipts.tsv" "$W/synth.tsv" "$W/headers.tsv" > "$W/all.tsv"
 if [ $SCORE = 1 ]; then
   ./target/release/receipt-model eval < "$W/all.tsv" > "$W/eval.tsv"
   python3 -I score.py "$W/eval.tsv" dev; python3 -I score.py "$W/eval.tsv" test

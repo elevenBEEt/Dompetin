@@ -1066,7 +1066,7 @@ mod tests {
             ],
             vec![],
         );
-        assert_eq!(r.parser_version, 6);
+        assert_eq!(r.parser_version, 7);
         assert_eq!(r.merchant.map(|m| m.value).as_deref(), Some("Toko Contoh"));
         assert_eq!(r.total.map(|t| t.value), Some(idr(25_000)));
         assert!(r.date.is_some());

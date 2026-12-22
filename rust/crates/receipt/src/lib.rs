@@ -25,7 +25,7 @@ pub use shop::{SHOP_FEATURE_NAMES, SHOP_FEATURES, ShopCandidate, shop_candidates
 use label::{Label, classify};
 
 /// Bumped whenever parsing behaviour changes; stored with every receipt for reproducibility.
-pub const PARSER_VERSION: u32 = 6;
+pub const PARSER_VERSION: u32 = 7;
 
 /// One OCR line with its bounding box in image pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,15 +97,20 @@ pub struct Extraction {
 
 /// Reads a receipt. The rules read every field; the trained scorer then has the last word on the total.
 pub fn parse_receipt(lines: &[OcrLine]) -> Extraction {
+    parse_scored(lines).0
+}
+
+/// Also the model's raw score of the total, to compare two readings of one receipt. `None` if the model didn't pick it.
+fn parse_scored(lines: &[OcrLine]) -> (Extraction, Option<f64>) {
     let mut out = parse_receipt_rules(lines);
-    apply_total_model(&mut out);
+    let score = apply_total_model(&mut out);
     apply_shop_model(&mut out);
-    out
+    (out, score)
 }
 
 /// Lets the model choose among the amounts printed on the receipt. Its confidence never overrules a receipt that
 /// contradicts itself, and it never fills in a total the rules couldn't find unless it is sure.
-fn apply_total_model(out: &mut Extraction) {
+fn apply_total_model(out: &mut Extraction) -> Option<f64> {
     let candidates: Vec<Candidate> = total_candidates(out)
         .into_iter()
         .filter(|c| c.value > 0)
@@ -117,19 +122,17 @@ fn apply_total_model(out: &mut Extraction) {
             .iter()
             .all(|c| c.value != t.value && !(c.row == t.row && c.repaired))
     }) {
-        return;
+        return None;
     }
-    let Some((pick, mut tier)) = total_model::MODEL.best(&candidates, |c| &c.features, |c| c.value)
-    else {
-        return;
-    };
+    let (pick, mut tier, score) =
+        total_model::MODEL.best(&candidates, |c| &c.features, |c| c.value)?;
     // An unsure guess is only worth showing (as "Check this") when the receipt itself calls that line a total.
     let labelled = || {
         let row = out.rows.get(pick.row);
         row.is_some_and(|r| matches!(classify(&r.text), Some(Label::TotalStrong | Label::Total)))
     };
     if out.total.is_none() && tier == Tier::Low && !labelled() {
-        return;
+        return None;
     }
     let contradicted = out
         .warnings
@@ -146,6 +149,7 @@ fn apply_total_model(out: &mut Extraction) {
         row: pick.row,
         tier,
     });
+    Some(score)
 }
 
 /// Lets the model choose the shop among the top rows. A name printed after "Penerima" or "Merchant" stands: nothing
@@ -155,7 +159,7 @@ fn apply_shop_model(out: &mut Extraction) {
         return;
     }
     let candidates = shop_candidates(out);
-    let Some((pick, tier)) =
+    let Some((pick, tier, _)) =
         shop_model::MODEL.best(&candidates, |c| &c.features, |c| c.value.clone())
     else {
         return;
@@ -174,6 +178,14 @@ fn apply_shop_model(out: &mut Extraction) {
         tier = tier.min(Tier::Medium);
     }
     let pick = brand.unwrap_or(pick);
+    // An address or a till line can be the best of a header whose name is torn off, but it is never a sure name.
+    if out
+        .rows
+        .get(pick.row)
+        .is_some_and(|r| is_not_merchant(&r.text) || r.text.contains(": "))
+    {
+        tier = Tier::Low;
+    }
     out.warnings.retain(|w| *w != Warning::NoMerchant);
     out.merchant = Some(Field {
         value: pick.value.clone(),
@@ -843,7 +855,9 @@ fn tidy_name(text: &str) -> String {
     words
         .iter()
         .map(|w| {
-            if !all_caps || w.chars().count() <= 2 {
+            // "RM", "PT", "UD" are abbreviations; "BU", "DI" are words.
+            let syllable = w.chars().nth(1).is_some_and(|c| "AEIOU".contains(c));
+            if !all_caps || (w.chars().count() <= 2 && !syllable) {
                 return (*w).to_string();
             }
             let mut cs = w.chars();

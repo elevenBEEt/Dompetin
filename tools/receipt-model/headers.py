@@ -82,11 +82,14 @@ def header(split):
     greet = [(pick(v['greet']), 1.0)] if chance(0.25) else []
     meta = [((m % digits(4)) if '%s' in m else m, 1.0) for m in rng.sample(v['meta'], rng.randint(0, 3))]
     if split == 'train':
-        out = pick([greet + big + tag + branch + company + where, greet + big + company + branch + where + tag, greet + big + branch + tag + where]) + meta
+        out = pick([greet + big + tag + branch + company + where, greet + big + company + branch + where + tag, greet + big + branch + tag + where,
+                    company + big + branch + where, meta[:1] + greet + big + where + company]) + meta[1:]
     else:  # other orders: the company first, the address before the name, the till's lines on top
         out = pick([company + greet + big + where + branch + tag, greet + big + tag + where + company, meta[:1] + big + where, big + where + greet + branch]) + meta[1:]
     if chance(0.1):  # a logo read as rubbish
         out.insert(0, (pick(['oO', 'W~', 'aS)', 'CC0', 'Mee', 'Rl|I']), pick([1.5, 2.5])))
+    if chance(0.12):  # card slips: the bank stands above the shop
+        out.insert(0, (pick(['BCA', 'BANK MANDIRI', 'BRI', 'QRIS'] if split == 'train' else ['BNI', 'BANK BRI', 'CIMB NIAGA', 'BCA']), pick([1.0, 1.6])))
     if chance(0.07):  # the name is torn off or unreadable
         out = [l for l in out if l[0] != line and not l[0].startswith(('PT', 'IG', 'www'))]
         truth = '(none)'
@@ -163,6 +166,26 @@ def misread(t):
     return t.replace(' ', '', 1) if chance(0.08) else t
 
 
+def put(o, rid, split, src, lines, truth, ls):
+    """Writes one receipt: the header above the photo's own lines."""
+    h = sorted(b - t for _, _, t, _, b in ls)[len(ls) // 2]
+    left, right, top = min(l[1] for l in ls), max(l[3] for l in ls), min(l[2] for l in ls)
+    centred, gap = chance(0.8), rng.uniform(1.15, 1.7)
+    y = top - rng.uniform(0.3, 2) * h - sum(s * h * gap for _, s in lines)
+    made = []
+    for t, s in lines:
+        t = misread(t)
+        w = len(t) * h * s * rng.uniform(0.45, 0.55)
+        x = (left + right) / 2 - w / 2 + rng.uniform(-0.5, 0.5) * h if centred else left
+        made.append((t, x, y, x + w, y + h * s * rng.uniform(0.85, 1.1)))
+        y += s * h * gap
+    down = max(0, -min(m[2] for m in made))  # keep everything on the page
+    over = max(0, -min(m[1] for m in made))
+    o.write('### %s\t%s\thead-%s\t-\t-\t%s\n' % (rid, split, src.split('-')[1], truth))
+    for t, l, tp, r, b in made + ls:
+        o.write('%s\t%d\t%d\t%d\t%d\n' % (t, l + over, tp + down, r + over, b + down))
+
+
 def main():
     heads, body, cur = {}, collections.OrderedDict(), None
     for l in open(W + '/receipts.tsv'):
@@ -181,28 +204,17 @@ def main():
             if len(ls) < 4:
                 continue
             _, split, src = heads[rid][:3]
-            if split == 'test':
-                lines, truth = exam(seen[src] % len(EXAM))
-                seen[src] += 1
-            else:
-                lines, truth = header(split)
-            h = sorted(b - t for _, _, t, _, b in ls)[len(ls) // 2]
-            left, right, top = min(l[1] for l in ls), max(l[3] for l in ls), min(l[2] for l in ls)
-            centred, gap = chance(0.8), rng.uniform(1.15, 1.7)
-            y = top - rng.uniform(0.3, 2) * h - sum(s * h * gap for _, s in lines)
-            made = []
-            for t, s in lines:
-                t = misread(t)
-                w = len(t) * h * s * rng.uniform(0.45, 0.55)
-                x = (left + right) / 2 - w / 2 + rng.uniform(-0.5, 0.5) * h if centred else left
-                made.append((t, x, y, x + w, y + h * s * rng.uniform(0.85, 1.1)))
-                y += s * h * gap
-            down = max(0, -min(m[2] for m in made))  # keep everything on the page
-            over = max(0, -min(m[1] for m in made))
-            o.write('### %s-head\t%s\thead-%s\t-\t-\t%s\n' % (rid, split, src.split('-')[1], truth))
-            for t, l, tp, r, b in made + ls:
-                o.write('%s\t%d\t%d\t%d\t%d\n' % (t, l + over, tp + down, r + over, b + down))
-            count[split, truth == '(none)'] += 1
+            for v in range(1 if split == 'test' else 3):  # three shops per practice photo
+                rng.seed('%s %d' % (rid, v))  # a receipt stays the same whatever else changes
+                if split == 'test':
+                    lines, truth = exam(seen[src] % len(EXAM))
+                    seen[src] += 1
+                else:
+                    lines = []
+                    while not lines:
+                        lines, truth = header(split)
+                put(o, '%s-head%d' % (rid, v), split, src, lines, truth, ls)
+                count[split, truth == '(none)'] += 1
     print(dict(count))
 
 
