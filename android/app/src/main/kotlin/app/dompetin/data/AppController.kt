@@ -146,6 +146,9 @@ class AppController(
     private fun compact(m: Money) = engine.formatCompact(m)
     private fun localDate(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(zone()).toLocalDate()
     private val monthDay = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
+    private val monthDayYear = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
+    /** The year is shown unless it is this year, so an old receipt never looks recent. */
+    private fun dateText(d: LocalDate) = d.format(if (d.year == localDate(clock()).year) monthDay else monthDayYear)
     private val time = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
     private val fullDate = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH)
 
@@ -156,7 +159,7 @@ class AppController(
         return when (d) {
             today -> "Today, $t"
             today.minusDays(1) -> "Yesterday, $t"
-            else -> d.format(monthDay)
+            else -> dateText(d)
         }
     }
 
@@ -165,7 +168,7 @@ class AppController(
         return when (day) {
             today -> "Today"
             today - 1 -> "Yesterday"
-            else -> LocalDate.ofEpochDay(day).format(monthDay)
+            else -> dateText(LocalDate.ofEpochDay(day))
         }
     }
 
@@ -271,7 +274,7 @@ class AppController(
             val overdue = b.dueDay < repo.today()
             BillRowUi(
                 b.id, b.name, fmt(Money(b.amountMinor, b.currencyCode, b.currencyScale)),
-                (if (overdue) "Overdue since " else "Due ") + LocalDate.ofEpochDay(b.dueDay).format(monthDay) + (if (b.recurring) ", monthly" else ""),
+                (if (overdue) "Overdue since " else "Due ") + dateText(LocalDate.ofEpochDay(b.dueDay)) + (if (b.recurring) ", monthly" else ""),
                 b.recurring, overdue,
             )
         }
@@ -453,14 +456,18 @@ class AppController(
         }
     }
 
+    private fun kindsOf(mode: StatsMode): Set<TxKind> = when (mode) {
+        StatsMode.All -> TxKind.entries.toSet()
+        StatsMode.Spending -> setOf(TxKind.Expense, TxKind.Refund)
+        StatsMode.Income -> setOf(TxKind.Income)
+        StatsMode.Owed -> setOf(TxKind.MoneyLent, TxKind.MoneyBorrowed, TxKind.IouRepaymentReceived, TxKind.IouRepaymentPaid)
+    }
+
     private suspend fun historyFilter(q: HistoryQuery): HistoryFilter {
-        val owed = setOf(TxKind.MoneyLent, TxKind.MoneyBorrowed, TxKind.IouRepaymentReceived, TxKind.IouRepaymentPaid)
         val kinds = when (q.mode) {
-            StatsMode.Spending -> setOf(TxKind.Expense, TxKind.Refund)
-            StatsMode.Income -> setOf(TxKind.Income)
-            StatsMode.Owed -> owed
+            StatsMode.Spending, StatsMode.Income, StatsMode.Owed -> kindsOf(q.mode)
             StatsMode.All -> when (q.type) {
-                null -> TxKind.entries.toSet()
+                null -> kindsOf(q.mode)
                 HistoryType.Expense -> setOf(TxKind.Expense)
                 HistoryType.Income -> setOf(TxKind.Income)
                 HistoryType.Transfer -> setOf(TxKind.Transfer)
@@ -505,21 +512,22 @@ class AppController(
 
     private suspend fun sum(xs: List<Money>): Money = xs.fold(zero) { a, b -> engine.add(a, b) }
 
-    private suspend fun breakdown(title: String, center: String, items: List<Pair<String, Money>>, empty: String): BreakdownUi {
+    private suspend fun breakdown(title: String, center: String, items: List<Pair<String, Money>>, entries: Int, empty: String): BreakdownUi {
         val nonZero = items.filter { it.second.minor > 0 }
         val shares = engine.shares(nonZero.map { it.second })
         val tones = listOf(Tone.Safe, Tone.Owed, Tone.Review, Tone.Transfer, Tone.Error, Tone.Neutral)
         val segs = nonZero.zip(shares).mapIndexed { i, (item, sh) ->
             StatsSegmentUi(item.first, "${sh.percent}%", fmt(item.second), sh.percent / 100f, sh.barPermille / 1000f, tones[i % tones.size])
         }
-        val n = segs.size
-        return BreakdownUi(title, center, compact(sum(nonZero.map { it.second })), if (n == 1) "1 item" else "$n items", segs, empty)
+        return BreakdownUi(title, center, compact(sum(nonZero.map { it.second })), if (entries == 1) "1 item" else "$entries items", segs, empty)
     }
 
     private suspend fun stats(d: Dashboard): StatsUi {
         val today = repo.today()
         val p = statsPeriod(statsIndex, today)
         val r = repo.report(p)
+        val kinds = repo.history(HistoryFilter(fromDay = p.startDay, toDay = p.endDay)).entries.map { TxKind.valueOf(it.type) }
+        fun count(mode: StatsMode) = kindsOf(mode).let { of -> kinds.count { it in of } }
         val elapsed = (minOf(today, p.endDay) - p.startDay + 1).coerceAtLeast(1)
         val left = if (today in p.startDay..p.endDay) p.endDay - today + 1 else 0
         val up = r.net.minor >= 0
@@ -535,10 +543,10 @@ class AppController(
             keptPct = when { kept == null -> "No income"; kept >= 0 -> "$kept% kept"; else -> "Overspent" },
             keptFraction = engine.ratioPermille(r.net, r.income) / 1000f,
             breakdowns = mapOf(
-                StatsMode.All to breakdown("Spending & Income", "Volume", listOf("Income" to r.income, "Spending" to r.spent, "Lent Out" to r.lent, "Transfers" to r.transferred), "No activity in this period."),
-                StatsMode.Spending to breakdown("Spending Breakdown", "Spent", r.spendingByCategory.map { it.label to it.amount }, "No spending in this period."),
-                StatsMode.Income to breakdown("Income Breakdown", "Income", r.incomeByCategory.map { it.label to it.amount }, "No income in this period."),
-                StatsMode.Owed to breakdown("Owed Breakdown", "Owed", d.iou.map { it.counterparty to it.owedToMe }, "Nobody owes you right now."),
+                StatsMode.All to breakdown("Spending & Income", "Volume", listOf("Income" to r.income, "Spending" to r.spent, "Lent Out" to r.lent, "Transfers" to r.transferred), count(StatsMode.All), "No activity in this period."),
+                StatsMode.Spending to breakdown("Spending Breakdown", "Spent", r.spendingByCategory.map { it.label to it.amount }, count(StatsMode.Spending), "No spending in this period."),
+                StatsMode.Income to breakdown("Income Breakdown", "Income", r.incomeByCategory.map { it.label to it.amount }, count(StatsMode.Income), "No income in this period."),
+                StatsMode.Owed to breakdown("Owed Breakdown", "Owed", d.iou.map { it.counterparty to it.owedToMe }, count(StatsMode.Owed), "Nobody owes you right now."),
             ),
             periodLabels = periodLabels,
             periodIndex = statsIndex,
@@ -1027,7 +1035,7 @@ class AppController(
         val duplicate = when {
             dups.sameImage.isNotEmpty() -> "You've added this photo before. Saving it again would record the spending twice."
             dups.similarEntries.isNotEmpty() -> dups.similarEntries.first().let { t ->
-                "There's already an entry for ${fmt(Money(t.amountMinor, t.currencyCode, t.currencyScale))} on ${localDate(t.transactionDate).format(monthDay)}" +
+                "There's already an entry for ${fmt(Money(t.amountMinor, t.currencyCode, t.currencyScale))} on ${dateText(localDate(t.transactionDate))}" +
                     (t.merchant?.let { " ($it)" } ?: "") + ". Check it isn't the same purchase."
             }
             else -> null

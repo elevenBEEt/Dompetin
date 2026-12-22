@@ -3,7 +3,6 @@ package app.dompetin.designsystem
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import app.dompetin.designsystem.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
@@ -11,14 +10,14 @@ import androidx.compose.ui.unit.sp
 
 /**
  * Type scale from UI_SPEC. Sizes are sp so the system font scale applies (PRD §16.3).
- * Numbers use tabular figures. Inter variable (latin subset, OFL) per ADR 0004 – the face the mockup actually rendered (C10).
+ * Numbers use tabular figures. Inter (latin subset, OFL) per ADR 0004 – the face the mockup actually rendered (C10).
  */
 object DompetinType {
-    private val weights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
+    /** One fixed file per weight: a variable file showed every weight as Regular on a real phone (ADR 0004). */
     val inter: FontFamily = FontFamily(
-        weights.map { w ->
-            Font(R.font.inter_variable, weight = w, variationSettings = FontVariation.Settings(FontVariation.weight(w.weight)))
-        },
+        Font(R.font.inter_regular, FontWeight.Normal),
+        Font(R.font.inter_medium, FontWeight.Medium),
+        Font(R.font.inter_semibold, FontWeight.SemiBold),
     )
     private val ui: FontFamily = inter
     private const val tnum = "tnum"

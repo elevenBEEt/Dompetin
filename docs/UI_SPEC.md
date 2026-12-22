@@ -68,6 +68,8 @@ Follows the mockup: accordion button, search, In/Out/Net line, 14px rows, "Show 
 Deviations, checked on JVM renders (light + dark, not on a device):
 - PRD §7.5 filters (absent in the mockup) sit behind a "Filters" chip in the existing chip style; also "Bookmarked", "Clear".
 - Rows are grouped under day headings (PRD), so the row shows the account where the mockup shows the date.
+- History covers all time by default (0.5.1; a user's older receipt looked lost); the Stats period is a filter. The card's
+  item count stays the period's.
 - Search field 48 high instead of 38 (hit target). The totals line wraps instead of cutting an amount.
 - "Show more" adds 20 instead of 5; no inner 320px scroll area (the page itself scrolls).
 - Entry sheet: Date field and Bookmarks chips. Entry details: Duplicate / Bookmark row. Settings: Bookmarks section.

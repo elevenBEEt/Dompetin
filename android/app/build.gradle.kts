@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.elevenbeet.dompetin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.5.0"
+        versionCode = 20
+        versionName = "0.5.1"
     }
     // Shared test-build key so updates install over the previous build (Android rejects a different signer).
     // The keystore is never in git: CI/local export these variables. Without them the normal debug key is used.

@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-FONT = '/home/user/Dompetin/android/core/designsystem/src/main/res/font/inter_variable.ttf'
+FONT = '/home/user/Dompetin/tools/receipt-model/inter_variable.ttf'
 THEMES = {'light': ((255, 255, 255), (28, 28, 30), (0, 110, 200)), 'dark': ((18, 18, 20), (236, 236, 240), (0, 110, 200)),
           'grey': ((242, 244, 247), (40, 44, 52), (16, 150, 80)), 'colour': ((0, 96, 175), (255, 255, 255), (0, 70, 140))}
 

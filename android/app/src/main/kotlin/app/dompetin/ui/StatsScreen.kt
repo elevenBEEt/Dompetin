@@ -93,7 +93,7 @@ fun StatsScreen(
         Card {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Txt(b.title, DompetinType.heroLabel, c.labelSecondary)
-                Txt(history?.takeIf { it.problem == null }?.let { if (it.total == 1) "1 item" else "${it.total} items" } ?: b.itemCount, DompetinType.body, c.labelSecondary)
+                Txt(b.itemCount, DompetinType.body, c.labelSecondary)
             }
             Box(Modifier.padding(top = 10.dp)) { SegmentedControl(StatsMode.entries.map { it.label }, seg, onSeg) }
             if (b.segments.isEmpty()) {

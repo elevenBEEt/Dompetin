@@ -171,7 +171,7 @@ data class TxDetailUi(
 enum class HistoryType(val label: String) { Expense("Expense"), Income("Income"), Transfer("Transfer"), Lent("Lent"), Borrowed("Borrowed"), Repayment("Repayment") }
 
 /** [Period] follows the period chosen at the top of Stats. */
-enum class HistoryRange { Period, AllTime, Custom }
+enum class HistoryRange { AllTime, Period, Custom }
 
 data class HistoryQuery(
     val open: Boolean = false,
@@ -181,7 +181,7 @@ data class HistoryQuery(
     val type: HistoryType? = null,
     val categoryId: String? = null,
     val accountId: String? = null,
-    val range: HistoryRange = HistoryRange.Period,
+    val range: HistoryRange = HistoryRange.AllTime,
     val fromText: String = "",
     val toText: String = "",
     val minText: String = "",
@@ -190,7 +190,7 @@ data class HistoryQuery(
     val limit: Int = FIRST,
 ) {
     val filterCount: Int
-        get() = listOf(type != null && mode == StatsMode.All, categoryId != null, accountId != null, range != HistoryRange.Period, minText.isNotBlank() || maxText.isNotBlank(), bookmarked).count { it }
+        get() = listOf(type != null && mode == StatsMode.All, categoryId != null, accountId != null, range != HistoryRange.AllTime, minText.isNotBlank() || maxText.isNotBlank(), bookmarked).count { it }
 
     fun cleared() = HistoryQuery(open = open, filtersOpen = filtersOpen, mode = mode, text = text)
 

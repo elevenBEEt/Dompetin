@@ -6,3 +6,8 @@ Status: accepted (C1 → mockup authoritative, C10 → Inter; user said "go with
 - **License:** SIL OFL 1.1 – bundling allowed; license text shipped at `core/designsystem/INTER-LICENSE-OFL.txt`.
 - **Trade-offs:** +123 KB APK; no network/privacy impact (local resource); variable axes need API 26+ (= our minSdk). latin-ext not bundled (not needed for id/en).
 - **Rejected:** system sans (look drift), Plus Jakarta Sans (PRD §15, superseded by C1).
+
+## Update 0.5.1 – fixed files instead of the variable one
+On the user's phone every weight showed as Regular; JVM renders were right, so it went unnoticed (visible in their
+screenshots since 0.4.x). Why the phone ignores the weight axis is not known. Now three fixed files (400, 500, 600) made
+from the same font with fontTools `instancer`, +77 KB. The variable file moved to `tools/receipt-model/` (dev only).

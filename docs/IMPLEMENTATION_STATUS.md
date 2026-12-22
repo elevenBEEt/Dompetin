@@ -254,3 +254,9 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - History search over 10,000 entries: p50 77 ms, max 111 ms on the build machine (JVM). PRD's 300 ms on a phone: unverified.
 - Visual: JVM renders inspected (history light, filters dark, details, entry with bookmark, settings); deviations in UI_SPEC.
 - Unverified: everything on a real phone, above all photo backup with real folder apps (Downloads, Drive).
+
+### 0.5.1 – fixes from the user's first look at 0.5.0
+- History defaulted to the Stats period, so an older receipt that lowered the balance showed as 0 entries: now all time.
+- Dates outside this year show the year. "1 items" fixed.
+- Bold text was thin on the phone: fixed font files (ADR 0004 update). **To be confirmed on the phone.**
+- New tests `anOldEntryIsInHistoryAndShowsItsYear` and `FontFilesTest` failed before the fix.

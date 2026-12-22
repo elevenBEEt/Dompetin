@@ -130,7 +130,7 @@ fun HomeScreen(
         SegmentedControl(listOf("All", "Review", "Owed", "Transfer"), filter.ordinal, { onFilter(ActivityFilter.entries[it]) })
 
         val rows = if (filter == ActivityFilter.All) ui.activity else ui.activity.filter { it.filter == filter }
-        SectionTitle("Recent Activity", "${rows.size} items")
+        SectionTitle("Recent Activity", if (rows.size == 1) "1 item" else "${rows.size} items")
         if (rows.isEmpty()) {
             Card { Txt("Nothing here yet. Add your first entry above.", DompetinType.body, c.labelSecondary) }
         } else {

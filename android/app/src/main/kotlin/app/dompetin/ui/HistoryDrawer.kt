@@ -129,7 +129,7 @@ private fun Filters(ui: HistoryUi, q: HistoryQuery, change: (HistoryQuery) -> Un
     fun toggled(old: String?, new: String) = if (old == new) null else new
     Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ChoiceRow(
-            "Date", listOf(ChoiceUi(HistoryRange.Period.name, ui.periodLabel), ChoiceUi(HistoryRange.AllTime.name, "All time"), ChoiceUi(HistoryRange.Custom.name, "Choose dates")),
+            "Date", listOf(ChoiceUi(HistoryRange.AllTime.name, "All time"), ChoiceUi(HistoryRange.Period.name, ui.periodLabel), ChoiceUi(HistoryRange.Custom.name, "Choose dates")),
             q.range.name, { change(q.copy(range = HistoryRange.valueOf(it))) }, Tone.Neutral,
         )
         if (q.range == HistoryRange.Custom) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

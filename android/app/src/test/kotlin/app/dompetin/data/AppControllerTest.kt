@@ -361,7 +361,7 @@ class AppControllerTest {
     @Test
     fun historyGroupsByDaySearchesAndFilters() {
         seedHistory()
-        val month = history()
+        val month = history(HistoryQuery(range = HistoryRange.Period))
         assertEquals(listOf("Today", "Yesterday", "Mon 15 Jan", "Tue 2 Jan"), month.days.map { it.label })
         assertEquals(5, month.total); assertEquals(0, month.left)
         assertEquals(listOf("Rp 2.000.000", "Rp 425.000", "Rp 1.575.000"), listOf(month.moneyIn, month.moneyOut, month.net))
@@ -391,13 +391,30 @@ class AppControllerTest {
     fun historyFollowsTheStatsPeriodAndExplainsBadFilters() {
         seedHistory()
         assertNull(act { done -> c.setStatsPeriod(2); c.refreshAsync().invokeOnCompletion { done(null) } })
-        assertEquals(listOf("Kopi lama"), history().titles())
-        assertEquals("Last month", history().periodLabel)
+        val period = HistoryQuery(range = HistoryRange.Period)
+        assertEquals(listOf("Kopi lama"), history(period).titles())
+        assertEquals("Last month", history(period).periodLabel)
         val custom = HistoryQuery(range = HistoryRange.Custom)
         assertEquals("Enter the date as day/month/year, like 21/12/2026.", history(custom.copy(fromText = "31/02/2024")).problem)
         assertEquals("The first date is after the last one.", history(custom.copy(fromText = "02/01/2024", toText = "01/01/2024")).problem)
         assertEquals("The lowest amount is above the highest.", history(HistoryQuery(minText = "2", maxText = "1")).problem)
         assertNull(history(custom).problem)
+    }
+
+    /** The user's case: a receipt from an earlier month took money off the balance, but history said 0 entries. */
+    @Test
+    fun anOldEntryIsInHistoryAndShowsItsYear() {
+        account()
+        assertNull(act { c.save(EntryDraft(EntryKind.Expense, "25000", "Walmart", "cat-food", cash(), dateText = "28/07/2023"), it) })
+        assertNull(act { c.save(EntryDraft(EntryKind.Expense, "1000", "Kopi", "cat-food", cash(), dateText = "05/01/2024"), it) })
+        assertEquals(listOf("Jan 5", "Jul 28, 2023"), ui.home.activity.map { it.whenText })
+        val h = history()
+        assertEquals(listOf("Kopi", "Walmart"), h.titles())
+        assertEquals(2, h.total)
+        assertEquals("history isn't a filter by default", 0, HistoryQuery().filterCount)
+        assertEquals("1", ui.stats.entries)
+        assertEquals("the breakdown card still counts its own period", listOf("1 item", "1 item", "0 items", "0 items"),
+            StatsMode.entries.map { ui.stats.breakdowns.getValue(it).itemCount })
     }
 
     @Test
