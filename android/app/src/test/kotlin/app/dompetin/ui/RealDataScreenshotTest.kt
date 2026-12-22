@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
@@ -262,6 +263,26 @@ class RealDataScreenshotTest {
         save("quick-saved-light")
         compose.onNodeWithText("Undo").performClick()
         compose.waitUntil(15_000) { c.state.value!!.home.safeToSpend == before }
+    }
+
+    /** Only the label: Done asks for the amount in place, Done again saves. */
+    @Test fun quickAddAsksHowMuch() {
+        seed(); live(tab = 0)
+        box.performTextInput("kopi")
+        waitText("Expense, Food, from Cash")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        box.performImeAction()
+        val amount = compose.onNodeWithContentDescription("Amount for Kopi")
+        amount.assertIsFocused()
+        save("quick-ask-light")
+        amount.performTextInput("25000")
+        waitText("−Rp 25.000")
+        amount.assertIsFocused()
+        save("quick-asked-light")
+        amount.performImeAction()
+        waitText("Saved Kopi, −Rp 25.000")
+        check(c.state.value!!.home.activity.first().title == "Kopi")
+        box.assertTextEquals("")
     }
 
     /** The unclear one is opened in the form; saving it there leaves the other one in the box. */

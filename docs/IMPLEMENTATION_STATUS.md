@@ -284,3 +284,11 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - Renders inspected: home (light, dark, full, large text, empty), first run, quick add (examples, two, unclear, saved), stats
   (light, dark, empty), owed, new entry, duplicate, history, settings. Deviations from the mockup: UI_SPEC.
 - Unverified: smoothness on a phone (nothing here can measure it), keyboard behaviour, the preview build starting on a phone.
+
+### 0.6.1 – quick add asks "How much?" (asked for by the user)
+- An entry typed without an amount gets an amount box in its own preview row; Done moves there, Done again saves. The answer
+  goes through the same Rust reader, belongs to one entry (place + text), and small or unreadable numbers are asked about.
+- `scripts/check.sh` passed: Gradle app 111 (0 failed), database 48 (0 failed), bridge 10 (0 failed), designsystem 8 (0 failed); Rust unchanged since 0.6.0 and passing. Manifest gate OK.
+- New tests `quickAddAsksHowMuchWhenOnlyTheLabelIsTyped` and `quickAddAsksHowMuch`; three deliberate breaks each failed a test (answer
+  matched by place only, small-amount warning dropped, focus not moved). Light renders inspected.
+- Unverified: the number keyboard and focus on a real phone.

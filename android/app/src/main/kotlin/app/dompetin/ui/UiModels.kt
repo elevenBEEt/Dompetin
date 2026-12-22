@@ -159,8 +159,10 @@ data class QuickEntryUi(
     val tone: Tone,
     /** What to do about it, in one sentence. null = ready to save. */
     val problem: String? = null,
-    /** Just not finished typing (no amount yet), rather than unclear. */
-    val unfinished: Boolean = false,
+    /** Typed without an amount: the preview asks for it. Stays set once it is filled in, so the box stays too. */
+    val askAmount: Boolean = false,
+    /** Which entry an answered amount belongs to: its place and its text, so it can never move to another entry. */
+    val key: String = "",
     /** What stays in the box once this entry is saved from the form. */
     val rest: String = "",
 )
@@ -294,8 +296,8 @@ enum class AccountKindUi(val label: String) { Cash("Cash"), Bank("Bank"), EWalle
  * null = saved, otherwise a plain sentence for the form. All money decisions happen behind this interface.
  */
 interface LedgerActions {
-    /** Reads the quick-add box without saving anything. */
-    suspend fun readQuick(text: String): List<QuickEntryUi>
+    /** Reads the quick-add box without saving anything. [amounts]: answers to "How much?", by [QuickEntryUi.key]. */
+    suspend fun readQuick(text: String, amounts: Map<String, String> = emptyMap()): List<QuickEntryUi>
     /** Saves every entry or none. Saving the same drafts twice posts them once. */
     fun saveQuick(drafts: List<EntryDraft>, done: (String?) -> Unit)
     fun undoSave(ids: List<String>)

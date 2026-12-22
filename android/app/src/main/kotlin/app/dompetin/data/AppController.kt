@@ -593,13 +593,27 @@ class AppController(
     override suspend fun amountText(text: String): String? = runCatching { fmt(amount(text)) }.getOrNull()
 
     /** The engine reads the text; this adds what the ledger knows: accounts, people, the category rules. Saves nothing. */
-    override suspend fun readQuick(text: String): List<QuickEntryUi> {
+    override suspend fun readQuick(text: String, amounts: Map<String, String>): List<QuickEntryUi> {
         if (text.isBlank()) return emptyList()
         val accounts = repo.accounts().filter { !it.archived }
         val fallback = _state.value?.form?.defaultAccountId
         val categories = repo.categories()
         val people = repo.people()
-        val read = engine.parseQuickEntries(text, accounts.map { it.name }, zero)
+        val names = accounts.map { it.name }
+        val asked = mutableSetOf<Int>()
+        val unreadable = mutableSetOf<Int>()
+        val typed = engine.parseQuickEntries(text, names, zero)
+        // An entry without an amount is read again with the answer, so everything else about it is checked the same way.
+        val read = typed.mapIndexed { i, e ->
+            if (e.problem != QuickProblem.NoAmount) return@mapIndexed e
+            asked += i
+            val answer = amounts["$i:${e.text}"].orEmpty()
+            if (answer.isBlank()) return@mapIndexed e
+            val a = engine.parseQuickEntries(answer, emptyList(), zero).singleOrNull()
+            val money = a?.amount ?: run { unreadable += i; return@mapIndexed e }
+            val full = engine.parseQuickEntries("${e.text} Rp${money.minor}", names, zero).single()
+            full.copy(problem = full.problem ?: a.problem)
+        }
         return read.mapIndexed { i, e ->
             val kind = entryKind(e.kind) ?: EntryKind.Expense
             val from = e.account?.let { accounts[it].id }
@@ -615,24 +629,24 @@ class AppController(
                 }
                 else -> null
             }
-            val names = accounts.associate { it.id to it.name }
+            val accountNames = accounts.associate { it.id to it.name }
             val meta = listOfNotNull(
                 kind.label, category?.name,
                 when (kind) {
-                    EntryKind.Transfer -> if (account != null && to != null) "${names[account]} → ${names[to]}" else null
-                    EntryKind.Income, EntryKind.Borrowed -> names[account]?.let { "into $it" }
-                    else -> names[account]?.let { "from $it" }
+                    EntryKind.Transfer -> if (account != null && to != null) "${accountNames[account]} → ${accountNames[to]}" else null
+                    EntryKind.Income, EntryKind.Borrowed -> accountNames[account]?.let { "into $it" }
+                    else -> accountNames[account]?.let { "from $it" }
                 },
             ).joinToString(", ")
             QuickEntryUi(
                 draft = EntryDraft(kind, e.amount?.minor?.toString().orEmpty(), note, category?.id, account, to, person, newId = UUID.randomUUID().toString()),
-                title = note.ifEmpty { null } ?: person.ifEmpty { null } ?: if (kind == EntryKind.Transfer && to != null) "To ${names[to]}" else kind.label,
+                title = note.ifEmpty { null } ?: person.ifEmpty { null } ?: if (kind == EntryKind.Transfer && to != null) "To ${accountNames[to]}" else kind.label,
                 meta = meta,
                 amount = e.amount?.let { signed(it, e.kind) },
                 tone = tones(e.kind).first,
                 problem = when (e.problem) {
-                    QuickProblem.NoAmount -> "Add an amount, like 25k."
-                    QuickProblem.SmallAmount -> "That's only ${e.amount?.let(::fmt)}. For thousands, write k or rb after the number."
+                    QuickProblem.NoAmount -> if (i in unreadable) "Type a number, like 25000." else "How much?"
+                    QuickProblem.SmallAmount -> if (i in asked) "That's only ${e.amount?.let(::fmt)}. Type it in full, like 25000." else "That's only ${e.amount?.let(::fmt)}. For thousands, write k or rb after the number."
                     QuickProblem.TwoAmounts -> "Two amounts here. Put a comma between entries, or remove one."
                     QuickProblem.NoPerson -> if (kind == EntryKind.Lent) "Who did you lend it to?" else "Who did you borrow it from?"
                     QuickProblem.UnclearLoan -> "Start with “lent” or “borrowed” and the name, so it's clear who owes whom."
@@ -641,7 +655,8 @@ class AppController(
                     QuickProblem.Repayment -> "Record repayments on the Owed screen, next to the person's name."
                     null -> if (account == null) (if (to != null) "From which account? Write “from” and its name." else "Choose an account.") else null
                 },
-                unfinished = e.problem == QuickProblem.NoAmount,
+                askAmount = i in asked,
+                key = "$i:${typed[i].text}",
                 rest = read.filterIndexed { j, _ -> j != i }.joinToString(", ") { it.text },
             )
         }

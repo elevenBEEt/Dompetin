@@ -19,6 +19,7 @@ SDK setup: download Google `commandlinetools-linux-*_latest.zip`, `sdkmanager --
 | Photo clean-up library (OpenCV) | `scripts/build-photo.sh` (all ABIs; first run downloads and builds OpenCV, then cached) |
 | Bridge round-trip (real Rust via JNA, JVM) | `cd android && ./gradlew :core:bridge:testDebugUnitTest` (needs `target/debug/libdompetin_ffi.so`, produced by `build-native.sh`) |
 | Build APKs | `./gradlew :app:assembleDebug :app:assembleRelease` (release is **unsigned**; no keys in git) |
+| APK for phone testing | `./gradlew :app:assemblePreview` (debug id and key, not debuggable) |
 | Privacy gate | `scripts/check-manifest.sh [apk]` – fails on INTERNET/SMS/notification-listener/microphone |
 | Instrumented tests (needs device/emulator) | `./gradlew :core:database:connectedDebugAndroidTest` |
 

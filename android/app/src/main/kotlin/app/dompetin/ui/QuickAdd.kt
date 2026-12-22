@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
@@ -24,10 +25,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -39,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.dompetin.designsystem.ButtonKind
 import app.dompetin.designsystem.DompetinIcon
@@ -60,7 +65,7 @@ import kotlinx.coroutines.delay
 class QuickAddActions(
     val text: MutableState<String>,
     /** Reads the text without saving; null in the demo, which has no ledger to read it with. */
-    val read: (suspend (String) -> List<QuickEntryUi>)?,
+    val read: (suspend (String, Map<String, String>) -> List<QuickEntryUi>)?,
     /** Saves all entries at once. */
     val save: (List<QuickEntryUi>, report: (String?) -> Unit) -> Unit,
     /** Opens the full form with what was understood so far (null = empty form). */
@@ -78,7 +83,11 @@ fun QuickAdd(actions: QuickAddActions, refreshKey: Any?) {
     val focus = LocalFocusManager.current
     var text by actions.text
     var entries by remember { mutableStateOf(emptyList<QuickEntryUi>()) }
-    var readText by remember { mutableStateOf("") }
+    /** Answers to "How much?", by entry. */
+    var amounts by rememberSaveable { mutableStateOf(HashMap<String, String>()) }
+    /** What [entries] was read from: only an up-to-date preview can be saved. */
+    var readFrom by remember { mutableStateOf<Pair<String, Map<String, String>>?>(null) }
+    val amountBox = remember { FocusRequester() }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var saves by remember { mutableIntStateOf(0) }
@@ -86,13 +95,16 @@ fun QuickAdd(actions: QuickAddActions, refreshKey: Any?) {
     var focused by remember { mutableStateOf(false) }
     val view = remember { BringIntoViewRequester() }
 
-    LaunchedEffect(text, refreshKey) {
+    LaunchedEffect(text, amounts, refreshKey) {
         error = null
         val typed = text
-        if (typed.isNotBlank()) entries = actions.read?.invoke(typed).orEmpty()
-        readText = typed
+        val answers = amounts
+        if (typed.isBlank()) { if (typed.isEmpty() && answers.isNotEmpty()) amounts = HashMap() } else entries = actions.read?.invoke(typed, answers).orEmpty()
+        readFrom = typed to answers
     }
-    val current = readText == text && text.isNotBlank()
+    val current = readFrom == text to amounts && text.isNotBlank()
+    /** The first entry whose amount still has to be asked. */
+    val asking = entries.firstOrNull { it.askAmount && it.problem != null }
     val ready = current && entries.isNotEmpty() && entries.all { it.problem == null }
 
     fun save() {
@@ -103,11 +115,13 @@ fun QuickAdd(actions: QuickAddActions, refreshKey: Any?) {
     fun submit() = when {
         text.isBlank() || actions.read == null -> actions.edit(null)
         ready -> save()
+        // Fix what is unclear in the form; a missing amount is asked right here.
+        current && asking != null && asking.amount == null -> amountBox.requestFocus()
         current -> entries.firstOrNull { it.problem != null }?.let(actions.edit) ?: Unit
         else -> Unit // still reading: the preview answers in a moment
     }
 
-    Column(Modifier.fillMaxWidth().bringIntoViewRequester(view).cardSurface(DompetinShapes.nav)) {
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(view).onFocusChanged { focused = it.hasFocus }.cardSurface(DompetinShapes.nav)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 18.dp, top = 5.dp, bottom = 5.dp, end = 5.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -120,7 +134,7 @@ fun QuickAdd(actions: QuickAddActions, refreshKey: Any?) {
                     cursorBrush = SolidColor(c.safe),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.semantics { contentDescription = "Quick add" },
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Quick add" },
                 )
             }
             // Plus opens the full form; once there is text it turns into a cross that clears it.
@@ -134,7 +148,12 @@ fun QuickAdd(actions: QuickAddActions, refreshKey: Any?) {
         Expandable(focused && text.isBlank() && actions.read != null) { Examples() }
         Expandable(text.isNotBlank() && entries.isNotEmpty() && actions.read != null) {
             Column(Modifier.fillMaxWidth().padding(bottom = 14.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-                entries.forEach { e -> Hairline(18.dp, 18.dp); QuickRow(e) { actions.edit(e) } }
+                entries.forEach { e -> Hairline(18.dp, 18.dp); 
+                    QuickRow(
+                        e, amounts[e.key].orEmpty(), { a -> amounts = HashMap(amounts).apply { put(e.key, a) } }, ::submit,
+                        if (e === asking) Modifier.focusRequester(amountBox) else Modifier,
+                    ) { actions.edit(e) }
+                }
                 Box(Modifier.padding(horizontal = 18.dp)) { ErrorLine(error) }
                 PillButton(
                     when { entries.size > 1 -> "Save ${entries.size} entries"; else -> "Save" },
@@ -148,7 +167,7 @@ fun QuickAdd(actions: QuickAddActions, refreshKey: Any?) {
 }
 
 @Composable
-private fun QuickRow(e: QuickEntryUi, onEdit: () -> Unit) {
+private fun QuickRow(e: QuickEntryUi, answer: String, onAnswer: (String) -> Unit, onDone: () -> Unit, box: Modifier, onEdit: () -> Unit) {
     val c = DompetinTheme.colors
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Change", onClick = onEdit).heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 10.dp),
@@ -156,10 +175,35 @@ private fun QuickRow(e: QuickEntryUi, onEdit: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Txt(e.title, DompetinType.rowTitle, c.label, maxLines = 1)
-            Txt(e.problem ?: e.meta, DompetinType.caption13, if (e.problem != null && !e.unfinished) c.reviewText else c.labelSecondary, modifier = Modifier.padding(top = 1.dp))
+            val waiting = e.askAmount && answer.isBlank() // nothing is wrong yet, it's only being asked
+            val problem = e.problem.takeIf { !waiting }
+            Txt(problem ?: e.meta, DompetinType.caption13, if (problem != null) c.reviewText else c.labelSecondary, modifier = Modifier.padding(top = 1.dp))
         }
-        if (e.amount != null) Txt(e.amount, DompetinType.rowAmount, e.tone.amountColor(), maxLines = 1)
-        Txt("Edit", DompetinType.chip, c.labelSecondary)
+        if (e.askAmount) Column(horizontalAlignment = Alignment.End) {
+            AmountBox(e.title, answer, onAnswer, onDone, box)
+            if (e.amount != null) Txt(e.amount, DompetinType.chip, e.tone.amountColor(), modifier = Modifier.padding(top = 3.dp, end = 4.dp), maxLines = 1)
+        } else {
+            if (e.amount != null) Txt(e.amount, DompetinType.rowAmount, e.tone.amountColor(), maxLines = 1)
+            Txt("Edit", DompetinType.chip, c.labelSecondary)
+        }
+    }
+}
+
+/** "How much?" with the number keyboard, in the row of the entry it belongs to. */
+@Composable
+private fun AmountBox(entry: String, value: String, onValue: (String) -> Unit, onDone: () -> Unit, modifier: Modifier) {
+    val c = DompetinTheme.colors
+    Box(
+        Modifier.width(128.dp).clip(DompetinShapes.tile).background(c.secondary).heightIn(min = 48.dp).padding(horizontal = 14.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (value.isEmpty()) Txt("How much?", DompetinType.body, c.labelSecondary, maxLines = 1)
+        BasicTextField(
+            value, onValue, modifier.fillMaxWidth().semantics { contentDescription = "Amount for $entry" }, singleLine = true,
+            textStyle = DompetinType.rowAmount.copy(color = c.label), cursorBrush = SolidColor(c.safe),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
+        )
     }
 }
 
@@ -169,6 +213,7 @@ private fun Examples() {
     val c = DompetinTheme.colors
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         listOf(
+            "kopi" to "Asks how much",
             "kopi 25k, bus 5k" to "Two at once",
             "salary +1,5 juta" to "Money in",
             "lent Budi 50k" to "Budi owes you",

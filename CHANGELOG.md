@@ -1,6 +1,10 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.6.1 – 2026-12-22
+- Quick add: type only the label ("kopi") and it asks "How much?" right there, with the number keyboard.
+- Local test build: installs over 0.6.0.
+
 ## 0.6.0 – 2026-12-22
 - **Quick add** understands what you type and shows it before saving: several entries in one line ("kopi 25k, bus 5k"),
   income ("salary +1,5 juta"), lent and borrowed ("lent Budi 50k"), moving money ("transfer cash to gopay 100k",

@@ -124,12 +124,31 @@ class AppControllerTest {
         }
         // Moving money into the default account: where it comes from is asked, not guessed.
         assertEquals("From which account? Write “from” and its name.", read("topup cash 50k").single().problem)
-        assertEquals("Add an amount, like 25k.", read("hello").single().problem)
-        assertTrue(read("hello").single().unfinished)
         assertEquals("That's only Rp 25. For thousands, write k or rb after the number.", read("kopi 25").single().problem)
         assertEquals("Who did you lend it to?", read("lent 50k").single().problem)
         assertEquals(listOf("bus 5k", "kopi 25k"), read("kopi 25k, bus 5k").map { it.rest })
         assertTrue(read("  ").isEmpty())
+    }
+
+    @Test
+    fun quickAddAsksHowMuchWhenOnlyTheLabelIsTyped() {
+        account()
+        fun read(text: String, vararg answers: Pair<String, String>) = runBlocking { withTimeout(20_000) { c.readQuick(text, answers.toMap()) } }
+        read("kopi").single().let { assertEquals(listOf(true, "How much?", null, "Expense, Food, from Cash"), listOf(it.askAmount, it.problem, it.amount, it.meta)) }
+        val e = read("kopi", "0:kopi" to "25000").single()
+        assertEquals(listOf("Kopi", "−Rp 25.000", null, true), listOf(e.title, e.amount, e.problem, e.askAmount))
+        assertNull(act { c.saveQuick(listOf(e.draft), it) })
+        assertEquals("Rp 975.000", ui.home.safeToSpend)
+
+        // An answer belongs to one entry: not to another one, and not to a label that was changed since.
+        read("kopi, bus 5k, roti", "2:roti" to "7000").let { l -> assertEquals(listOf(null, "−Rp 5.000", "−Rp 7.000"), l.map { it.amount }) }
+        assertNull(read("kopi susu", "0:kopi" to "25000").single().amount)
+        // A slip is asked about, not saved, and the other questions still come.
+        assertEquals("That's only Rp 25. Type it in full, like 25000.", read("kopi", "0:kopi" to "25").single().problem)
+        assertEquals("Type a number, like 25000.", read("kopi", "0:kopi" to ".").single().problem)
+        assertEquals("Who did you lend it to?", read("lent", "0:lent" to "50000").single().problem)
+        // Opening one entry in the form keeps the other one's answer.
+        assertEquals("kopi Rp25000", read("kopi, bus 5k", "0:kopi" to "25000")[1].rest)
     }
 
     @Test

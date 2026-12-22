@@ -275,7 +275,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     val quickActions = remember(ledger) {
         QuickAddActions(
             quick,
-            read = ledger?.let { l -> { text -> l.readQuick(text) } },
+            read = ledger?.let { l -> { text, amounts -> l.readQuick(text, amounts) } },
             save = { entries, report ->
                 ledger?.saveQuick(entries.map { it.draft }) { err ->
                     report(err)
