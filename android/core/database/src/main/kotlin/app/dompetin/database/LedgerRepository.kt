@@ -124,6 +124,12 @@ class LedgerRepository(
         }
     }
 
+    /** Several entries saved together (quick add): either all of them are posted or none is. */
+    suspend fun postAll(inputs: List<TransactionInput>): Unit = db.withWriteTransaction<Unit> { inputs.forEach { post(it) } }
+
+    /** Undo of [postAll]. */
+    suspend fun voidAll(ids: List<String>): Unit = db.withWriteTransaction<Unit> { ids.forEach { void(it) } }
+
     /** Undo / delete: soft-deletes. Returns false if it was already voided. */
     suspend fun void(id: String): Boolean = db.withWriteTransaction {
         db.transactions().byId(id) ?: throw NoSuchElementException("unknown transaction")

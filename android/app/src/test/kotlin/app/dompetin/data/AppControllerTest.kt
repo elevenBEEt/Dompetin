@@ -88,11 +88,7 @@ class AppControllerTest {
         withTimeout(20_000) { d.await() }
     }
 
-    private fun prefill(text: String): EntryDraft = runBlocking {
-        val d = CompletableDeferred<EntryDraft>()
-        c.prefill(text) { d.complete(it) }
-        withTimeout(20_000) { d.await() }
-    }
+    private fun read(text: String) = runBlocking { withTimeout(20_000) { c.readQuick(text) } }
 
     private fun account(name: String = "Cash", balance: String = "1000000", kind: AccountKindUi = AccountKindUi.Cash, include: Boolean = true) =
         assertNull(act { c.addAccount(name, kind, balance, include, it) })
@@ -114,12 +110,72 @@ class AppControllerTest {
     }
 
     @Test
-    fun quickAddPrefillsKindAmountAndPerson() {
-        prefill("kopi 25k").let { assertEquals(EntryKind.Expense, it.kind); assertEquals("25000", it.amountText); assertEquals("kopi", it.note) }
-        prefill("lent Budi 50k").let { assertEquals(EntryKind.Lent, it.kind); assertEquals("Budi", it.person); assertEquals("50000", it.amountText) }
-        prefill("borrowed from Sari 20rb").let { assertEquals(EntryKind.Borrowed, it.kind); assertEquals("Sari", it.person) }
-        prefill("gaji 5jt").let { assertEquals(EntryKind.Income, it.kind); assertEquals("5000000", it.amountText) }
-        prefill("hello").let { assertEquals("hello", it.note); assertEquals("", it.amountText) }
+    fun quickAddShowsExactlyWhatItWillSave() {
+        account()
+        account("GoPay", "0", AccountKindUi.EWallet)
+        val gopay = ui.form!!.accounts.first { it.label == "GoPay" }.id
+        read("kopi 25k").single().let {
+            assertEquals(listOf("Kopi", "Expense, Food, from Cash", "−Rp 25.000", null), listOf(it.title, it.meta, it.amount, it.problem))
+            assertEquals(EntryDraft(EntryKind.Expense, "25000", "Kopi", "cat-food", cash(), newId = it.draft.newId), it.draft)
+        }
+        read("gaji 5jt gopay").single().let { assertEquals(listOf("Income, into GoPay", "+Rp 5.000.000"), listOf(it.meta, it.amount)); assertEquals(gopay, it.draft.accountId) }
+        read("transfer cash to gopay 100k").single().let {
+            assertEquals(listOf("To GoPay", "Transfer, Cash → GoPay", "Rp 100.000", null), listOf(it.title, it.meta, it.amount, it.problem))
+        }
+        // Moving money into the default account: where it comes from is asked, not guessed.
+        assertEquals("From which account? Write “from” and its name.", read("topup cash 50k").single().problem)
+        assertEquals("Add an amount, like 25k.", read("hello").single().problem)
+        assertTrue(read("hello").single().unfinished)
+        assertEquals("That's only Rp 25. For thousands, write k or rb after the number.", read("kopi 25").single().problem)
+        assertEquals("Who did you lend it to?", read("lent 50k").single().problem)
+        assertEquals(listOf("bus 5k", "kopi 25k"), read("kopi 25k, bus 5k").map { it.rest })
+        assertTrue(read("  ").isEmpty())
+    }
+
+    @Test
+    fun quickAddSavesAllEntriesOnceOrNoneAndUndoTakesThemBack() {
+        account()
+        val entries = read("kopi 25k, bus 5k, lent budi 50k").map { it.draft }
+        assertNull(act { c.saveQuick(entries, it) })
+        assertEquals("Rp 920.000", ui.home.safeToSpend)
+        assertEquals("Rp 30.000", ui.home.spent) // the loan isn't spending
+        assertEquals("Budi", ui.owed.people.single().name)
+        assertNull(act { c.saveQuick(entries, it) }) // a second tap, or a retry after the app was killed
+        assertEquals(3, ui.home.activity.size)
+
+        // The same person, however it is typed.
+        assertNull(act { c.saveQuick(read("lent BUDI 10k").map { it.draft }, it) })
+        assertEquals("Rp 60.000", ui.owed.people.single().amount)
+
+        assertNull(act { done -> c.undoSave(entries.map { it.newId!! }); c.refreshAsync().invokeOnCompletion { done(null) } })
+        assertEquals("Rp 990.000", ui.home.safeToSpend)
+
+        // One entry that can't be saved keeps the others out too.
+        val bad = read("roti 5k, teh 3k").map { it.draft }.let { listOf(it[0], it[1].copy(accountId = "gone")) }
+        assertNotNull(act { c.saveQuick(bad, it) })
+        assertEquals("Rp 990.000", ui.home.safeToSpend)
+    }
+
+    @Test
+    fun nothingLoggedIsNeitherGoodNorBadNews() {
+        account()
+        assertFalse(ui.home.monthActive)
+        assertFalse(ui.home.hasOwed)
+        assertTrue(ui.stats.surplusFlat)
+        assertEquals(listOf("In your counted accounts", "Safe to Spend"), ui.home.safeBreakdown.map { it.first })
+        spend()
+        assertTrue(ui.home.monthActive)
+        assertFalse(ui.stats.surplusFlat)
+        assertEquals("Overspent this month", ui.stats.surplusTitle)
+    }
+
+    /** Colours in the breakdown go by what a row is: spending is never shown in the colour of income. */
+    @Test
+    fun breakdownColoursDoNotShiftWhenSomethingIsMissing() {
+        account()
+        spend()
+        val seg = ui.stats.breakdowns.getValue(app.dompetin.ui.StatsMode.All).segments.single()
+        assertEquals("Spending" to app.dompetin.designsystem.Tone.Review, seg.label to seg.tone)
     }
 
     @Test
@@ -209,7 +265,7 @@ class AppControllerTest {
         assertEquals("Rp 375.000", s.surplus)
         assertEquals("75% kept", s.keptPct)
         assertEquals("2", s.entries)
-        assertEquals("12 days", s.remainingPct)
+        assertEquals("12", s.remainingPct)
         assertEquals(listOf("Groceries"), s.breakdowns.getValue(app.dompetin.ui.StatsMode.Spending).segments.map { it.label })
         assertNull(act { done -> c.setStatsPeriod(2); c.refreshAsync().invokeOnCompletion { done(null) } })
         assertEquals("0", ui.stats.entries)

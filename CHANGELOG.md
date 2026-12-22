@@ -1,6 +1,20 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.6.0 – 2026-12-22
+- **Quick add** understands what you type and shows it before saving: several entries in one line ("kopi 25k, bus 5k"),
+  income ("salary +1,5 juta"), lent and borrowed ("lent Budi 50k"), moving money ("transfer cash to gopay 100k",
+  "topup gopay 50k") and the account ("lunch 35k gopay"). One tap saves, Undo takes everything back. If something is
+  unclear it says what is missing and never saves a guess.
+- **Smoother**: sheets, tabs, switches and the keyboard no longer rebuild the screen on every frame; sheets and messages
+  slide away whole; sections open and close smoothly; buttons react in their own shape. Test builds now run at normal
+  app speed (they used Android's slow debugging mode before).
+- **Home** in a clearer order: what you can spend, add an entry, receipts waiting, this month, latest entries. Amounts show
+  − and +, ordinary spending is no longer red, and an empty month is no longer shown as good news.
+- **Stats** says "Left over" or "Overspent" instead of "Up"; colours no longer swap between rows.
+- New entry: the amount is large and shows how it was read, dates are one tap, and every new entry can be undone.
+- Local test build: installs over 0.5.2 and keeps your data.
+
 ## 0.5.2 – 2026-12-22
 - Receipts are dated by **your phone's clock** when you scan them, so a date is never misread or left to check. If the
   receipt clearly shows another date, one tap in the review uses that instead.

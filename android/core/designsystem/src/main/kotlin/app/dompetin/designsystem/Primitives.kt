@@ -14,14 +14,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
@@ -35,7 +41,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.max
 
 /** Semantic tone → colours. Colour is never the only signal: badges always carry text. */
@@ -86,6 +94,13 @@ fun Txt(
     maxLines: Int = Int.MAX_VALUE,
     align: TextAlign = TextAlign.Unspecified,
 ) = BasicText(text, modifier, style.copy(color = color, textAlign = align), overflow = TextOverflow.Ellipsis, maxLines = maxLines)
+
+/** One line that shrinks to fit instead of being cut off: amounts are always readable in full, also with large text. */
+@Composable
+fun FitTxt(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Unspecified, min: TextUnit = 11.sp) = BasicText(
+    text, modifier, style.copy(color = color, textAlign = align, lineHeight = TextUnit.Unspecified), maxLines = 1, softWrap = false,
+    autoSize = TextAutoSize.StepBased(minFontSize = min, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+)
 
 @Composable
 fun Badge(text: String, tone: Tone, modifier: Modifier = Modifier, dot: Boolean = false) {
@@ -159,16 +174,21 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
 @Composable
 fun ProgressTrack(fraction: Float, modifier: Modifier = Modifier, fill: Color = DompetinTheme.colors.safe, height: Dp = 6.dp) {
     val c = DompetinTheme.colors
-    val animated = androidx.compose.animation.core.animateFloatAsState(fraction.coerceIn(0f, 1f), motionSpec(420), label = "progress").value
-    Box(modifier.fillMaxWidth().height(height).clip(DompetinShapes.pill).background(c.secondary)) {
-        Box(Modifier.fillMaxWidth(animated).height(height).clip(DompetinShapes.pill).background(fill))
-    }
+    val animated = androidx.compose.animation.core.animateFloatAsState(fraction.coerceIn(0f, 1f), motionSpec(420), label = "progress")
+    Box(
+        modifier.fillMaxWidth().height(height).drawBehind {
+            val r = CornerRadius(size.height / 2)
+            drawRoundRect(c.secondary, cornerRadius = r)
+            // Never narrower than a dot: a small share is still a share.
+            if (animated.value > 0f) drawRoundRect(fill, size = Size((size.width * animated.value).coerceAtLeast(size.height), size.height), cornerRadius = r)
+        },
+    )
 }
 
 @Composable
 fun DompetinSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, label: String, modifier: Modifier = Modifier) {
     val c = DompetinTheme.colors
-    val x = androidx.compose.animation.core.animateDpAsState(if (checked) 20.dp else 0.dp, motionSpec(200), label = "knob").value
+    val on = androidx.compose.animation.core.animateFloatAsState(if (checked) 1f else 0f, motionSpec(200), label = "knob")
     Box(
         modifier
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Switch) { onCheckedChange(!checked) }
@@ -176,8 +196,8 @@ fun DompetinSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, label: 
             .touchTarget()
             .size(width = 48.dp, height = 28.dp)
             .clip(CircleShape)
-            .background(if (checked) c.safe else c.switchOff),
+            .drawBehind { drawRect(lerp(c.switchOff, c.safe, on.value)) },
     ) {
-        Box(Modifier.padding(2.dp).padding(start = x).size(24.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape))
+        Box(Modifier.padding(2.dp).graphicsLayer { translationX = 20.dp.toPx() * on.value }.size(24.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape))
     }
 }

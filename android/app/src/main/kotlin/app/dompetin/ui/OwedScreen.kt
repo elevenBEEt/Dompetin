@@ -13,6 +13,7 @@ import app.dompetin.designsystem.Avatar
 import app.dompetin.designsystem.ButtonKind
 import app.dompetin.designsystem.DompetinTheme
 import app.dompetin.designsystem.DompetinType
+import app.dompetin.designsystem.FitTxt
 import app.dompetin.designsystem.PillButton
 import app.dompetin.designsystem.ProgressTrack
 import app.dompetin.designsystem.Tone
@@ -27,26 +28,23 @@ fun OwedScreen(
 ) {
     val c = DompetinTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ScreenTitle("Owed") { if (onAdd != null) PillButton("Add IOU", ButtonKind.Owed, onAdd) }
+        ScreenTitle("Owed") { if (onAdd != null) PillButton("Add", ButtonKind.Owed, onAdd) }
         Card {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Txt("Total Owed to Me", DompetinType.heroLabel, c.labelSecondary)
-                Txt("Non-Income", DompetinType.heroLabel, c.labelSecondary)
-            }
-            Txt(ui.total, DompetinType.hero, c.owedText, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+            Txt("Total Owed to Me", DompetinType.heroLabel, c.labelSecondary)
+            FitTxt(ui.total, DompetinType.hero, c.owedText, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
             if (ui.iOweTotal != null) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Txt("I owe", DompetinType.body, c.labelSecondary)
                     Txt(ui.iOweTotal, DompetinType.button, c.label)
                 }
             }
-            Txt("Repayments lower this balance without inflating your monthly income or spending.", DompetinType.body, c.labelSecondary)
+            Txt("Lending and paying back never count as income or spending.", DompetinType.body, c.labelSecondary)
         }
-        SectionTitle(if (ui.iOweTotal != null) "Owed to Me" else "By Person")
+        if (ui.iOweTotal == null || ui.people.isNotEmpty()) SectionTitle(if (ui.iOweTotal != null) "Owed to Me" else "By Person")
         if (ui.people.isEmpty()) {
             Card {
                 Txt("Nobody owes you", DompetinType.sheetTitle, c.label)
-                Txt("Log \"lent Budi 50k\" on Home and the person shows up here with a repayment tracker.", DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 4.dp))
+                Txt("Type “lent Budi 50k” on Home, or tap Add. Budi then shows up here until it's paid back.", DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 4.dp))
             }
         }
         ui.people.forEach { p -> PersonCard(p, onPartial, onMarkAll) }
@@ -82,19 +80,15 @@ private fun PersonCard(p: OwedPersonUi, onPartial: (OwedPersonUi) -> Unit, onMar
             Avatar(p.initial, if (toMe) Tone.Owed else Tone.Review, size = 38.dp)
             Column(Modifier.weight(1f)) {
                 Txt(p.name, DompetinType.rowTitle, c.label)
-                Txt(p.progressLabel, DompetinType.caption13, c.labelSecondary)
+                Txt(p.lentMeta, DompetinType.caption13, c.labelSecondary)
             }
             Txt(p.amount, DompetinType.sheetTitle, if (toMe) c.owedText else c.label, maxLines = 1)
         }
-        ProgressTrack(p.paidFraction, Modifier.padding(vertical = 14.dp), fill = if (toMe) c.owed else c.review)
+        ProgressTrack(p.paidFraction, Modifier.padding(top = 14.dp, bottom = 8.dp), fill = if (toMe) c.owed else c.review)
+        Txt(p.progressLabel, DompetinType.caption13, c.labelSecondary, modifier = Modifier.padding(bottom = 10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton(if (toMe) "Partial pay" else "Pay part", ButtonKind.Secondary, { onPartial(p) }, Modifier.weight(0.38f))
-            PillButton(if (toMe) "Mark All Repaid" else "Pay in full", ButtonKind.Owed, { onMarkAll(p) }, Modifier.weight(0.62f))
-        }
-        Hairline()
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Txt(p.lentMeta, DompetinType.caption13, c.labelSecondary)
-            Txt(p.amount, DompetinType.button, if (toMe) c.owedText else c.label)
+            PillButton(if (toMe) "Paid part" else "Pay part", ButtonKind.Secondary, { onPartial(p) }, Modifier.weight(0.38f))
+            PillButton(if (toMe) "Paid in full" else "Pay in full", ButtonKind.Owed, { onMarkAll(p) }, Modifier.weight(0.62f))
         }
     }
 }

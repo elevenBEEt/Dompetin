@@ -1,10 +1,9 @@
 package app.dompetin.designsystem
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -14,13 +13,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -30,8 +29,8 @@ import kotlin.math.abs
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * Mockup `attachPillSwipe`: a mostly-horizontal drag of at least 18dp steps the control by one. Matching the mockup,
@@ -58,18 +57,18 @@ fun Modifier.pillSwipe(onStep: (Int) -> Unit): Modifier = pointerInput(onStep) {
     }
 }
 
-/** Mockup segmented control: 38dp visual, sliding thumb, 48dp hit rows (C7). */
+/** Mockup segmented control: 38dp visual, sliding thumb, 48dp hit rows (C7). The thumb moves in the draw phase only. */
 @Composable
 fun SegmentedControl(options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val c = DompetinTheme.colors
-    BoxWithConstraints(
+    val at = animateFloatAsState(selectedIndex.toFloat(), motionSpec(280), label = "seg")
+    Box(
         modifier.fillMaxWidth().height(48.dp).pillSwipe { d -> (selectedIndex + d).takeIf { it in options.indices }?.let(onSelect) },
     ) {
-        val itemW: Dp = (maxWidth - 6.dp) / options.size
-        val thumbX = animateDpAsState(3.dp + itemW * selectedIndex, motionSpec(280), label = "seg").value
         Box(Modifier.align(Alignment.Center).fillMaxWidth().height(38.dp).clip(DompetinShapes.pill).background(c.secondary))
         Box(
-            Modifier.align(Alignment.CenterStart).offset(x = thumbX).width(itemW).height(32.dp)
+            Modifier.align(Alignment.CenterStart).padding(horizontal = 3.dp).fillMaxWidth(1f / options.size).height(32.dp)
+                .graphicsLayer { translationX = size.width * at.value }
                 .cardSurface(DompetinShapes.pill, c.surface),
         )
         Row(Modifier.fillMaxSize().padding(horizontal = 3.dp)) {
@@ -80,7 +79,7 @@ fun SegmentedControl(options: List<String>, selectedIndex: Int, onSelect: (Int) 
                         .semantics { selected = i == selectedIndex },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Txt(label, if (i == selectedIndex) DompetinType.button else DompetinType.button.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), if (i == selectedIndex) c.label else c.labelSecondary, maxLines = 1)
+                    FitTxt(label, if (i == selectedIndex) DompetinType.button else DompetinType.button.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), if (i == selectedIndex) c.label else c.labelSecondary, Modifier.padding(horizontal = 4.dp), min = 9.sp)
                 }
             }
         }
@@ -93,15 +92,14 @@ data class NavItem(val label: String, val icon: IconKind, val badge: Int = 0)
 @Composable
 fun FloatingNav(items: List<NavItem>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val c = DompetinTheme.colors
-    // No backdrop blur on this path (C11): near-opaque fill so content behind never competes with the labels.
-    BoxWithConstraints(
+    // No backdrop blur on this path (C11): an opaque fill, so content behind never competes with the labels.
+    val at = animateFloatAsState(selectedIndex.toFloat(), motionSpec(280), label = "nav")
+    Box(
         modifier.fillMaxWidth().padding(horizontal = 14.dp).height(65.dp)
             .pillSwipe { d -> (selectedIndex + d).takeIf { it in items.indices }?.let(onSelect) }
-            .cardSurface(DompetinShapes.nav, c.glass.copy(alpha = 0.97f)),
+            .cardSurface(DompetinShapes.nav, c.glass.copy(alpha = 1f)),
     ) {
-        val itemW = (maxWidth - 12.dp) / items.size
-        val thumbX = animateDpAsState(6.dp + itemW * selectedIndex, motionSpec(280), label = "nav").value
-        Box(Modifier.offset(x = thumbX, y = 7.dp).width(itemW).height(51.dp).clip(DompetinShapes.navThumb).background(c.secondary))
+        Box(Modifier.align(Alignment.CenterStart).padding(horizontal = 6.dp).fillMaxWidth(1f / items.size).height(51.dp).graphicsLayer { translationX = size.width * at.value }.clip(DompetinShapes.navThumb).background(c.secondary))
         Row(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
             items.forEachIndexed { i, item ->
                 val active = i == selectedIndex

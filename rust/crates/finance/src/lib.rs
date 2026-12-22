@@ -12,6 +12,7 @@ mod iou;
 mod ledger;
 mod money;
 mod quickadd;
+mod quickentry;
 mod rules;
 mod safe;
 mod split;
@@ -35,6 +36,7 @@ pub use ledger::{
 };
 pub use money::{Currency, Money};
 pub use quickadd::{QuickAdd, parse_quick_add};
+pub use quickentry::{QuickEntry, QuickProblem, parse_entries};
 pub use rules::{Rule, match_rule};
 pub use safe::{Obligation, SafeToSpend, safe_to_spend};
 pub use split::{allocate, validate_parts};

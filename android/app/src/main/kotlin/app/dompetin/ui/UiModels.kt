@@ -20,7 +20,7 @@ data class ActivityRowUi(
     val filter: ActivityFilter,
 )
 
-enum class ActivityFilter { All, Review, Owed, Transfer }
+enum class ActivityFilter { All, Spending, Income, Owed, Transfer }
 
 data class HomeUi(
     val safeToSpend: String,
@@ -40,6 +40,10 @@ data class HomeUi(
     val dailyLine: String? = null,
     /** True until the first account exists: Home shows the setup card. */
     val needsSetup: Boolean = false,
+    /** Money in or out was logged this month; without any, the net isn't shown as a gain. */
+    val monthActive: Boolean = true,
+    /** Someone owes the user something; hides the "Owed to me" lines otherwise. */
+    val hasOwed: Boolean = true,
 )
 
 data class InboxItemUi(
@@ -104,6 +108,8 @@ data class StatsUi(
     val periodIndex: Int = 0,
     val surplusTitle: String = "Monthly Surplus",
     val surplusUp: Boolean = true,
+    /** Income and spending are equal (usually both zero): neither good nor bad news. */
+    val surplusFlat: Boolean = false,
     val remainingLabel: String = "Remaining",
 )
 
@@ -138,6 +144,25 @@ data class EntryDraft(
     val dateText: String = "",
     /** Set for a duplicate: the id the new entry will get, so saving twice can't post twice and Undo knows it. */
     val newId: String? = null,
+    /** Opened with Duplicate (only changes what the form says). */
+    val duplicate: Boolean = false,
+)
+
+/** One entry as quick add understood it: exactly what Save will store, or what is still missing. */
+data class QuickEntryUi(
+    val draft: EntryDraft,
+    val title: String,
+    /** e.g. "Expense, Food, from Cash". */
+    val meta: String,
+    /** Signed and preformatted; null when no amount was read. */
+    val amount: String?,
+    val tone: Tone,
+    /** What to do about it, in one sentence. null = ready to save. */
+    val problem: String? = null,
+    /** Just not finished typing (no amount yet), rather than unclear. */
+    val unfinished: Boolean = false,
+    /** What stays in the box once this entry is saved from the form. */
+    val rest: String = "",
 )
 
 /** A saved entry to use again (PRD §14). */
@@ -150,6 +175,8 @@ data class EntryFormUi(
     val people: List<String>,
     val defaultAccountId: String?,
     val bookmarks: List<BookmarkUi> = emptyList(),
+    /** Yesterday as the form's date text. */
+    val yesterday: String = "",
 )
 
 data class TxDetailUi(
@@ -267,7 +294,13 @@ enum class AccountKindUi(val label: String) { Cash("Cash"), Bank("Bank"), EWalle
  * null = saved, otherwise a plain sentence for the form. All money decisions happen behind this interface.
  */
 interface LedgerActions {
-    fun prefill(text: String, done: (EntryDraft) -> Unit)
+    /** Reads the quick-add box without saving anything. */
+    suspend fun readQuick(text: String): List<QuickEntryUi>
+    /** Saves every entry or none. Saving the same drafts twice posts them once. */
+    fun saveQuick(drafts: List<EntryDraft>, done: (String?) -> Unit)
+    fun undoSave(ids: List<String>)
+    /** The amount as it will be saved ("35k" → "Rp 35.000"), or null if it can't be read yet. */
+    suspend fun amountText(text: String): String?
     fun save(draft: EntryDraft, done: (String?) -> Unit)
     fun delete(id: String, done: (String?) -> Unit)
     fun undoDelete(id: String)

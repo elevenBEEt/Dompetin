@@ -73,3 +73,20 @@ Deviations, checked on JVM renders (light + dark, not on a device):
 - Search field 48 high instead of 38 (hit target). The totals line wraps instead of cutting an amount.
 - "Show more" adds 20 instead of 5; no inner 320px scroll area (the page itself scrolls).
 - Entry sheet: Date field and Bookmarks chips. Entry details: Duplicate / Bookmark row. Settings: Bookmarks section.
+
+## Polish (0.6.0, asked for by the user: "UI UX change … communicate clearly … make it make sense")
+Tokens, card style, typeface and navigation stay the mockup's. Deliberate deviations from the mockup:
+| Where | Mockup | Now | Why |
+|---|---|---|---|
+| Home order | One card with everything, then quick add | Hero (Safe to Spend 42sp, bar, balance) → quick add → receipts waiting → "This month" → activity | One question per block; quick add stays above the keyboard |
+| Home month pill | "↑ Rp 1.262.000", unlabelled | "Rp … left over / overspent" next to "This month" | An amount without a name says nothing |
+| Home filter | All / Review / Owed / Transfer | All / Spending / Income / Owed (same as Stats) | Receipts wait in the Inbox, so Review was always empty |
+| Amounts in lists | Spending red, no sign | Spending in text colour, − and + signs | Direction without colour; red is for what needs attention |
+| Home activity | Everything | Latest 15, "See all" opens Stats | Less to draw and to read |
+| Quick add | Pill, preview chips, suggestions | 28-radius surface that opens into the preview | What will be saved is read before it is saved |
+| Stats surplus | "Up" pill and arrow | "Left over …" + "84% kept"; neutral at zero | "Up" suggests a comparison that isn't made |
+| Owed card | Amount twice, "Non-Income" | Amount once, plain sentence | |
+| First run | Zeros everywhere | Only the first step | |
+
+Motion: sheet in 340 / out 250, thumb 280, expanding 260/220, screen fade-in 180 (the old screen goes at once), toast 280/200.
+Animated values are read in the layout or draw phase only (`MotionTest`). All follow "remove animations".

@@ -1,7 +1,7 @@
 package app.dompetin.designsystem
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -13,15 +13,11 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -38,22 +36,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 
-/** Scrim + bottom sheet (28 radius, grabber, drag-to-dismiss, 92% max). Callers wire system back to [onDismiss]. */
+/**
+ * Scrim + bottom sheet (28 radius, grabber, drag-to-dismiss, 92% max). [target] is what the sheet shows; null closes it.
+ * The last target stays on screen while the sheet slides away, so it leaves whole instead of emptying first.
+ * Movement happens in the layout and draw phases only: neither sliding nor the keyboard rebuilds the form inside.
+ * Callers wire system back to [onDismiss].
+ */
 @Composable
-fun BottomSheet(visible: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun <T : Any> BottomSheet(target: T?, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
     val c = DompetinTheme.colors
-    // imePadding: the sheet sits above the keyboard (and its scroll area shrinks) instead of being covered by it.
-    BoxWithConstraints(modifier.fillMaxSize().imePadding()) {
-        val maxSheetHeight = maxHeight * 0.92f
-        AnimatedVisibility(visible, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
+    val visible = target != null
+    var last by remember { mutableStateOf(target) }
+    if (target != null && target != last) last = target
+    val focus = LocalFocusManager.current
+    LaunchedEffect(visible) { if (last != null) focus.clearFocus() } // the keyboard never belongs to what is behind or gone
+
+    Box(modifier.fillMaxSize()) {
+        AnimatedVisibility(visible, enter = fadeIn(motionSpec(250)), exit = fadeOut(motionSpec(200))) {
             Box(
                 Modifier.fillMaxSize().background(c.scrim)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
@@ -62,28 +70,56 @@ fun BottomSheet(visible: Boolean, onDismiss: () -> Unit, modifier: Modifier = Mo
         AnimatedVisibility(
             visible,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(tween(340, easing = DompetinMotion.snappy)) { it },
-            exit = slideOutVertically(tween(250, easing = DompetinMotion.snappy)) { it },
+            enter = slideInVertically(motionSpec(340, DompetinMotion.snappy)) { it },
+            exit = slideOutVertically(motionSpec(250, DompetinMotion.snappy)) { it },
         ) {
-            var drag by remember { mutableFloatStateOf(0f) }
+            val drag = remember { mutableFloatStateOf(0f) }
+            val settle = motionSpec<Float>(240)
+            // imePadding: the sheet sits above the keyboard (and its scroll area shrinks) instead of being covered by it.
             Column(
-                Modifier.fillMaxWidth().heightIn(max = maxSheetHeight)
-                    .offset { IntOffset(0, drag.roundToInt().coerceAtLeast(0)) }
-                    .shadow(24.dp, DompetinShapes.sheet, clip = false)
+                Modifier.imePadding().maxHeightFraction(0.92f).fillMaxWidth()
+                    .graphicsLayer { translationY = drag.floatValue.coerceAtLeast(0f) }
                     .clip(DompetinShapes.sheet).background(c.elevated)
                     .draggable(
                         orientation = Orientation.Vertical,
-                        state = rememberDraggableState { drag += it },
-                        onDragStopped = { if (drag > 140f) onDismiss(); drag = 0f },
+                        state = rememberDraggableState { drag.floatValue += it },
+                        onDragStopped = { velocity ->
+                            if (drag.floatValue > 140f || (drag.floatValue > 0f && velocity > 1800f)) onDismiss()
+                            else animate(drag.floatValue.coerceAtLeast(0f), 0f, animationSpec = settle) { v, _ -> drag.floatValue = v }
+                        },
                     ),
             ) {
                 Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(38.dp).height(5.dp).clip(DompetinShapes.pill).background(c.switchOff))
                 }
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 18.dp).padding(bottom = 18.dp)) { content() }
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 18.dp).padding(bottom = 18.dp)) {
+                    last?.let { content(it) }
+                }
             }
         }
     }
+}
+
+/** Limits the height to a share of what is available, without composing again when that changes (keyboard frames). */
+private fun Modifier.maxHeightFraction(fraction: Float) = layout { measurable, constraints ->
+    val max = if (constraints.hasBoundedHeight) (constraints.maxHeight * fraction).toInt() else constraints.maxHeight
+    val p = measurable.measure(constraints.copy(minHeight = 0, maxHeight = max))
+    layout(p.width, p.height) { p.place(0, 0) }
+}
+
+/** What a toast says; [actionLabel] null = nothing to undo. */
+data class ToastContent(val message: String, val actionLabel: String?, val onAction: () -> Unit)
+
+/** The toast rises in and sinks away. The last message stays readable while it leaves. */
+@Composable
+fun ToastHost(toast: ToastContent?, modifier: Modifier = Modifier) {
+    var last by remember { mutableStateOf(toast) }
+    if (toast != null && toast != last) last = toast
+    AnimatedVisibility(
+        toast != null, modifier,
+        enter = slideInVertically(motionSpec(280)) { it / 2 } + fadeIn(motionSpec(180)),
+        exit = slideOutVertically(motionSpec(200)) { it / 2 } + fadeOut(motionSpec(160)),
+    ) { last?.let { UndoToast(it.message, it.actionLabel, it.onAction) } }
 }
 
 @Composable
@@ -93,12 +129,12 @@ fun UndoToast(message: String, actionLabel: String?, onAction: () -> Unit, modif
     val bg = if (c.isDark) Color(0xFFF5F5F7) else Color(0xFF1D1D1F)
     val fg = if (c.isDark) Color(0xFF1D1D1F) else Color(0xFFF5F5F7)
     Row(
-        modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }
             .shadow(12.dp, DompetinShapes.toast, clip = false).clip(DompetinShapes.toast).background(bg)
             .padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Txt(message, DompetinType.body, fg, modifier = Modifier.padding(vertical = 14.dp), maxLines = 2)
+        Txt(message, DompetinType.body, fg, modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp).padding(vertical = 14.dp), maxLines = 2)
         if (actionLabel != null) {
             Box(Modifier.clickable(role = Role.Button, onClick = onAction).touchTarget().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                 Txt(actionLabel, DompetinType.button, if (c.isDark) c.safe else Color(0xFF34C759))

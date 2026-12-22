@@ -22,7 +22,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
@@ -41,12 +41,12 @@ import app.dompetin.designsystem.Chip
 import app.dompetin.designsystem.DompetinIcon
 import app.dompetin.designsystem.DompetinTheme
 import app.dompetin.designsystem.DompetinType
+import app.dompetin.designsystem.Expandable
 import app.dompetin.designsystem.IconKind
 import app.dompetin.designsystem.PillButton
 import app.dompetin.designsystem.Tone
 import app.dompetin.designsystem.Txt
 import app.dompetin.designsystem.motionSpec
-import app.dompetin.designsystem.text
 import app.dompetin.designsystem.touchTarget
 
 private val r12 = RoundedCornerShape(12.dp)
@@ -70,7 +70,7 @@ fun HistoryDrawer(ui: HistoryUi, query: HistoryQuery, onQuery: (HistoryQuery) ->
     val c = DompetinTheme.colors
     /** Any change of what is searched starts again at the first page. */
     fun change(q: HistoryQuery) = onQuery(q.copy(limit = HistoryQuery.FIRST))
-    val turn = animateFloatAsState(if (query.open) 180f else 0f, motionSpec(240), label = "chevron").value
+    val turn = animateFloatAsState(if (query.open) 180f else 0f, motionSpec(240), label = "chevron")
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button) { onQuery(query.copy(open = !query.open, limit = HistoryQuery.FIRST)) }
@@ -78,11 +78,17 @@ fun HistoryDrawer(ui: HistoryUi, query: HistoryQuery, onQuery: (HistoryQuery) ->
                 .touchTarget().clip(r12).background(c.secondary).padding(horizontal = 12.dp, vertical = 11.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
         ) {
-            Txt(if (query.open) "Hide history (${ui.total})" else "Tap to expand history (${ui.total})", DompetinType.caption13.copy(fontWeight = FontWeight.SemiBold), c.label)
-            DompetinIcon(IconKind.ChevronDown, c.label, Modifier.rotate(turn), size = 16.dp)
+            Txt(if (query.open) "Hide entries (${ui.total})" else "Show entries (${ui.total})", DompetinType.caption13.copy(fontWeight = FontWeight.SemiBold), c.label)
+            DompetinIcon(IconKind.ChevronDown, c.label, Modifier.graphicsLayer { rotationZ = turn.value }, size = 16.dp)
         }
-        if (!query.open) return@Column
+        Expandable(query.open) { Column { Entries(ui, query, onQuery, ::change, onOpen) } }
+    }
+}
 
+@Composable
+private fun Entries(ui: HistoryUi, query: HistoryQuery, onQuery: (HistoryQuery) -> Unit, change: (HistoryQuery) -> Unit, onOpen: (HistoryRowUi) -> Unit) {
+    val c = DompetinTheme.colors
+    Column {
         SearchField(query.text, { change(query.copy(text = it)) }, Modifier.padding(top = 12.dp))
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val n = query.filterCount
@@ -90,7 +96,7 @@ fun HistoryDrawer(ui: HistoryUi, query: HistoryQuery, onQuery: (HistoryQuery) ->
             Chip("Bookmarked", query.bookmarked, { change(query.copy(bookmarked = !query.bookmarked)) })
             if (n > 0) Chip("Clear", false, { onQuery(query.cleared()) })
         }
-        if (query.filtersOpen) Filters(ui, query, ::change)
+        Expandable(query.filtersOpen) { Filters(ui, query, change) }
 
         if (ui.problem != null) {
             Txt(ui.problem, DompetinType.caption13, c.labelSecondary, Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 8.dp), align = TextAlign.Center)
@@ -98,7 +104,7 @@ fun HistoryDrawer(ui: HistoryUi, query: HistoryQuery, onQuery: (HistoryQuery) ->
         }
         Summary(ui)
         if (ui.days.isEmpty()) {
-            Txt("No matching activities.", DompetinType.caption13, c.labelSecondary, Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 8.dp), align = TextAlign.Center)
+            Txt("No entries match.", DompetinType.caption13, c.labelSecondary, Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 8.dp), align = TextAlign.Center)
         }
         ui.days.forEach { day ->
             Txt(day.label, DompetinType.caption.copy(fontWeight = FontWeight.SemiBold), c.labelSecondary, Modifier.padding(top = 10.dp, bottom = 2.dp).semantics { heading() })
@@ -115,7 +121,7 @@ private fun SearchField(value: String, onValue: (String) -> Unit, modifier: Modi
         modifier.fillMaxWidth().clip(r12).background(c.secondary).border(0.5.dp, c.hairline, r12).heightIn(min = 48.dp).padding(horizontal = 12.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (value.isEmpty()) Txt("Search merchant, category, or note...", DompetinType.caption13, c.labelTertiary, maxLines = 1)
+        if (value.isEmpty()) Txt("Search shop, category or person", DompetinType.caption13, c.labelTertiary, maxLines = 1)
         BasicTextField(
             value, onValue, singleLine = true, textStyle = DompetinType.caption13.copy(color = c.label), cursorBrush = SolidColor(c.safe),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -186,6 +192,6 @@ private fun HistoryRow(row: HistoryRowUi, onClick: () -> Unit) {
                 Txt(row.meta, DompetinType.caption, c.labelSecondary, maxLines = 1)
             }
         }
-        Txt(row.amount, DompetinType.rowAmount.copy(fontSize = 14.sp), if (row.amountTone == Tone.Transfer) c.labelTertiary else row.amountTone.text(), maxLines = 1)
+        Txt(row.amount, DompetinType.rowAmount.copy(fontSize = 14.sp), row.amountTone.amountColor(), maxLines = 1)
     }
 }

@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.elevenbeet.dompetin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.5.2"
+        versionCode = 22
+        versionName = "0.6.0"
     }
     // Shared test-build key so updates install over the previous build (Android rejects a different signer).
     // The keystore is never in git: CI/local export these variables. Without them the normal debug key is used.
@@ -29,6 +29,13 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             if (sharedKeystore != null) signingConfig = signingConfigs.getByName("shared")
+        }
+        // What the user tests on their phone: the same app, id and signing key as debug, but not debuggable. Android runs
+        // debuggable apps without its usual speed-ups, which makes Compose animations stutter. Not shrunk, unlike release.
+        create("preview") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            matchingFallbacks += "release"
         }
         release {
             isMinifyEnabled = true

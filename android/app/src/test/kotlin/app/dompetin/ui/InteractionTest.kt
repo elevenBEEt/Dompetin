@@ -87,9 +87,9 @@ class InteractionTest {
 
     @Test fun swipingTheHomePillStepsTheFilter() {
         launch(tab = 0)
-        compose.onNodeWithText("Kopi Kenangan").assertIsDisplayed()
-        compose.onAllNodesWithText("All")[0].performTouchInput { swipe(center, center + Offset(150f, 0f)) } // All -> Review
-        assertEquals(0, compose.onAllNodesWithText("Kopi Kenangan").fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText("Freelance Client").fetchSemanticsNodes().size)
+        compose.onAllNodesWithText("All")[0].performTouchInput { swipe(center, center + Offset(150f, 0f)) } // All -> Spending
+        assertEquals(0, compose.onAllNodesWithText("Freelance Client").fetchSemanticsNodes().size)
     }
 
     /** Nav labels render after page content, so the last match is the nav item (page titles can repeat the word). */

@@ -659,6 +659,74 @@ pub fn parse_quick_add(
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum QuickProblemRecord {
+    NoAmount,
+    SmallAmount,
+    TwoAmounts,
+    NoPerson,
+    UnclearLoan,
+    NoAccount,
+    SameAccount,
+    Repayment,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct QuickEntryRecord {
+    pub text: String,
+    pub amount: Option<MoneyRecord>,
+    pub note: String,
+    pub kind: TxKindRecord,
+    pub person: Option<String>,
+    pub account: Option<u32>,
+    pub to_account: Option<u32>,
+    pub category_hint: Option<String>,
+    pub problem: Option<QuickProblemRecord>,
+}
+
+/// Everything typed in the quick-add box (PRD §9). `account`/`to_account` index into `account_names`.
+#[uniffi::export]
+pub fn parse_quick_entries(
+    text: String,
+    account_names: Vec<String>,
+    currency_code: String,
+    scale: u8,
+) -> Result<Vec<QuickEntryRecord>, EngineError> {
+    use finance::QuickProblem as P;
+    let index = |i: Option<usize>| i.and_then(|i| u32::try_from(i).ok());
+    let entries =
+        finance::parse_entries(&text, &account_names, Currency::new(&currency_code, scale)?);
+    Ok(entries
+        .into_iter()
+        .map(|e| QuickEntryRecord {
+            text: e.text,
+            amount: e.amount.map(to_record),
+            note: e.note,
+            kind: match e.kind {
+                TxKind::Income => TxKindRecord::Income,
+                TxKind::Transfer => TxKindRecord::Transfer,
+                TxKind::MoneyLent => TxKindRecord::MoneyLent,
+                TxKind::MoneyBorrowed => TxKindRecord::MoneyBorrowed,
+                _ => TxKindRecord::Expense, // the parser returns only these five
+            },
+            person: e.person,
+            account: index(e.account),
+            to_account: index(e.to_account),
+            category_hint: e.category_hint.map(str::to_owned),
+            problem: e.problem.map(|p| match p {
+                P::NoAmount => QuickProblemRecord::NoAmount,
+                P::SmallAmount => QuickProblemRecord::SmallAmount,
+                P::TwoAmounts => QuickProblemRecord::TwoAmounts,
+                P::NoPerson => QuickProblemRecord::NoPerson,
+                P::UnclearLoan => QuickProblemRecord::UnclearLoan,
+                P::NoAccount => QuickProblemRecord::NoAccount,
+                P::SameAccount => QuickProblemRecord::SameAccount,
+                P::Repayment => QuickProblemRecord::Repayment,
+            }),
+        })
+        .collect())
+}
+
 #[uniffi::export]
 pub fn format_money(amount: MoneyRecord) -> Result<String, EngineError> {
     Ok(finance::format_money(to_money(&amount)?))

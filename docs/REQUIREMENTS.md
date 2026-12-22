@@ -18,7 +18,7 @@ P = PRD §34 priority where stated (P0 reliability, P1, P2; blank = core scope).
 | FIN-011 | Obligations & savings reserves (no double count) | 5.2, 19.7-8 | | IP (bills + single reserve; ADR 0007) |
 | IOU-001 | Lend/borrow create IOU, not income/expense | 7.3 | | IP (built + tested) |
 | IOU-002 | Partial/full repayment, no overpayment, status incl. overdue | 7.3, 27.5 | P0 | IP (no overdue dates yet) |
-| TXN-001 | Quick-add parsing (`25k`, `1,5 juta`, `Rp25.000`), multi-entry, never guess | 9 | | IP (single entry; confirmed in form) |
+| TXN-001 | Quick-add parsing (`25k`, `1,5 juta`, `Rp25.000`), multi-entry, never guess | 9 | | Done in 0.6.0 (multi-entry, transfer, lent/borrowed, accounts, preview; `quickentry.rs`, `AppControllerTest`, `RealDataScreenshotTest`); not yet tried on a phone |
 | TXN-002 | History: search/filter/group by date, duplicate, bookmark | 7.5, 14 | P1 | IP – built 0.5.0 (`HistoryTest`, `AppControllerTest`, `RealDataScreenshotTest`); device test pending |
 | TXN-003 | Validation rules & duplicate-submission prevention | 8.3 | | IP (idempotency keys + validation) |
 | RUL-001 | Rules: conditions, actions, priority, preview/test, undo, no silent creation | 10, 34 | P1 | IP (engine + storage; no UI) |

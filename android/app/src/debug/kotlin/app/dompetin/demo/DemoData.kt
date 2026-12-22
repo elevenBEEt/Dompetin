@@ -38,12 +38,12 @@ object DemoData {
         owedToMe = "Rp 235.000",
         inclOwed = "Rp 5.462.000",
         activity = listOf(
-            row("a1", "KK", "Kopi Kenangan", "Food", Tone.Neutral, "Today, 09:15", "Rp 28.000", Tone.Error, Tone.Neutral, ActivityFilter.All),
+            row("a1", "KK", "Kopi Kenangan", "Food", Tone.Neutral, "Today, 09:15", "−Rp 28.000", Tone.Neutral, Tone.Neutral, ActivityFilter.Spending),
             row("a2", "ET", "E-Wallet Top-Up", "Transfer", Tone.Transfer, "Yesterday, 18:40", "Rp 100.000", Tone.Transfer, Tone.Transfer, ActivityFilter.Transfer),
-            row("a3", "F", "Father", "Owed to Me", Tone.Owed, "Yesterday, 12:10", "Rp 150.000", Tone.Owed, Tone.Owed, ActivityFilter.Owed),
-            row("a4", "PE", "PLN Electricity", "Bills", Tone.Neutral, "Dec 18", "Rp 210.000", Tone.Error, Tone.Neutral, ActivityFilter.All),
-            row("a5", "B", "Budi", "Owed to Me", Tone.Owed, "Dec 17", "Rp 85.000", Tone.Owed, Tone.Owed, ActivityFilter.Owed),
-            row("a6", "FC", "Freelance Client", "Income", Tone.Safe, "Dec 10", "Rp 1.500.000", Tone.Safe, Tone.Safe, ActivityFilter.All),
+            row("a3", "F", "Father", "Owed to Me", Tone.Owed, "Yesterday, 12:10", "−Rp 150.000", Tone.Owed, Tone.Owed, ActivityFilter.Owed),
+            row("a4", "PE", "PLN Electricity", "Bills", Tone.Neutral, "Dec 18", "−Rp 210.000", Tone.Neutral, Tone.Neutral, ActivityFilter.Spending),
+            row("a5", "B", "Budi", "Owed to Me", Tone.Owed, "Dec 17", "−Rp 85.000", Tone.Owed, Tone.Owed, ActivityFilter.Owed),
+            row("a6", "FC", "Freelance Client", "Income", Tone.Safe, "Dec 10", "+Rp 1.500.000", Tone.Safe, Tone.Safe, ActivityFilter.Income),
         ),
     )
 

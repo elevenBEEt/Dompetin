@@ -889,3 +889,29 @@ proptest! {
         prop_assert!(c.close - c.start < 31 && c.due - c.close <= 31);
     }
 }
+
+proptest! {
+    /// Whatever is typed: no panic, no amount ≤ 0, no account that doesn't exist, and every word ends up somewhere.
+    #[test]
+    fn quick_entries_never_invent_or_lose_anything(s in "([a-zA-Z]{1,6}|[0-9]{1,7}|lent|transfer|pinjam|topup|to|from|cash|gopay|25k|rp|\\+|,|;| ){0,14}") {
+        let accounts = vec!["Cash".to_owned(), "GoPay".to_owned()];
+        for e in parse_entries(&s, &accounts, Currency::IDR) {
+            prop_assert!(s.contains(&e.text));
+            prop_assert!(e.amount.is_none_or(|a| a.minor() > 0));
+            prop_assert!(e.account.is_none_or(|a| a < 2) && e.to_account.is_none_or(|a| a < 2));
+            if e.problem.is_none() {
+                prop_assert!(e.amount.is_some());
+                prop_assert_eq!(e.kind == TxKind::Transfer, e.to_account.is_some());
+                prop_assert_eq!(matches!(e.kind, TxKind::MoneyLent | TxKind::MoneyBorrowed), e.person.is_some());
+            }
+        }
+    }
+
+    /// Joining clear entries with commas gives the same entries back.
+    #[test]
+    fn quick_entries_in_one_line_equal_the_same_entries_apart(ns in prop::collection::vec(1_000i64..100_000_000, 1..6)) {
+        let parts: Vec<String> = ns.iter().map(|n| format!("item {}", format_money(idr(*n)))).collect();
+        let got = parse_entries(&parts.join(", "), &[], Currency::IDR);
+        prop_assert_eq!(got.iter().map(|e| e.amount.unwrap().minor()).collect::<Vec<_>>(), ns);
+    }
+}

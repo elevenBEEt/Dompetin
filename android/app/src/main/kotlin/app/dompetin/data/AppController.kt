@@ -7,6 +7,7 @@ import app.dompetin.bridge.LedgerTransaction
 import app.dompetin.bridge.Money
 import app.dompetin.bridge.Period
 import app.dompetin.bridge.PeriodKind
+import app.dompetin.bridge.QuickProblem
 import app.dompetin.bridge.TxKind
 import app.dompetin.bridge.TxStatus
 import app.dompetin.bridge.nativeengine.EngineException
@@ -60,6 +61,7 @@ import app.dompetin.database.ReceiptDuplicates
 import app.dompetin.database.ReceiptEntity
 import app.dompetin.database.ReceiptRepository
 import app.dompetin.database.ReceiptStatus
+import app.dompetin.ui.QuickEntryUi
 import app.dompetin.ui.ReceiptActions
 import app.dompetin.ui.ReceiptCardUi
 import app.dompetin.ui.ReceiptDraft
@@ -173,6 +175,9 @@ class AppController(
         }
     }
 
+    /** "Today" inside a sentence. Month names keep their capital. */
+    private fun String.lowerToday() = if (this == "Today" || this == "Yesterday") lowercase(Locale.ENGLISH) else this
+
     private fun initials(title: String): String {
         val words = title.split(' ', '-', '_').filter { it.isNotBlank() }
         val s = when {
@@ -237,37 +242,39 @@ class AppController(
             activity = rows,
             monthUp = netUp,
             safeBreakdown = if (accounts.isEmpty()) emptyList() else listOf(
-                "In counted accounts" to fmt(s.available),
-                "Bills due this period" to "− ${fmt(s.reservedBills)}",
-                "Money I owe" to "− ${fmt(s.reservedDebts)}",
-                "Savings reserve" to "− ${fmt(s.savingsReserve)}",
-                "Safe to Spend" to fmt(s.safe),
-            ),
+                "In your counted accounts" to s.available, "Bills due this period" to s.reservedBills,
+                "Money you owe" to s.reservedDebts, "Savings reserve" to s.savingsReserve, "Safe to Spend" to s.safe,
+            ).mapIndexedNotNull { i, (label, m) ->
+                // Nothing to subtract, nothing to read.
+                if (i in 1..3) (if (m.minor == 0L) null else label to "−${fmt(m)}") else label to fmt(m)
+            },
             dailyLine = if (accounts.isEmpty()) null else when (s.remainingDays) {
                 1L -> "${fmt(s.daily)} for today"
                 else -> "${fmt(s.daily)} a day for ${s.remainingDays} days"
             },
             needsSetup = accounts.isEmpty(),
+            monthActive = d.monthReport.income.minor != 0L || d.monthReport.spent.minor != 0L,
+            hasOwed = d.owedToMe.minor != 0L,
         )
 
         val owedToMe = d.iou.filter { it.owedToMe.minor > 0 }.map { b ->
             OwedPersonUi(
                 b.counterparty, initials(b.counterparty).take(1), b.counterparty,
-                "Paid ${fmt(b.repaidToMe)} of ${fmt(b.lent)}", fmt(b.owedToMe),
-                engine.ratioPermille(b.repaidToMe, b.lent) / 1000f, "Lent · ${dayText(b.lastDay)}",
+                if (b.repaidToMe.minor == 0L) "Nothing paid back yet" else "Paid ${fmt(b.repaidToMe)} of ${fmt(b.lent)}", fmt(b.owedToMe),
+                engine.ratioPermille(b.repaidToMe, b.lent) / 1000f, "Last entry ${dayText(b.lastDay).lowerToday()}",
                 OwedDirection.OwedToMe,
             )
         }
         val iOwe = d.iou.filter { it.iOwe.minor > 0 }.map { b ->
             OwedPersonUi(
                 b.counterparty, initials(b.counterparty).take(1), b.counterparty,
-                "Repaid ${fmt(b.repaidByMe)} of ${fmt(b.borrowed)}", fmt(b.iOwe),
-                engine.ratioPermille(b.repaidByMe, b.borrowed) / 1000f, "Borrowed · ${dayText(b.lastDay)}",
+                if (b.repaidByMe.minor == 0L) "Nothing paid back yet" else "Repaid ${fmt(b.repaidByMe)} of ${fmt(b.borrowed)}", fmt(b.iOwe),
+                engine.ratioPermille(b.repaidByMe, b.borrowed) / 1000f, "Last entry ${dayText(b.lastDay).lowerToday()}",
                 OwedDirection.IOwe,
             )
         }
         val settled = d.iou.filter { it.owedToMe.minor == 0L && it.iOwe.minor == 0L }.map { b ->
-            OwedPersonUi(b.counterparty, initials(b.counterparty).take(1), b.counterparty, "Settled", fmt(zero), 1f, "Last entry ${dayText(b.lastDay)}", settled = true)
+            OwedPersonUi(b.counterparty, initials(b.counterparty).take(1), b.counterparty, "Settled", fmt(zero), 1f, "Last entry ${dayText(b.lastDay).lowerToday()}", settled = true)
         }
         val owed = OwedUi(fmt(d.owedToMe), owedToMe, fmt(d.iOwe), iOwe, settled)
 
@@ -307,6 +314,7 @@ class AppController(
             people = repo.people(),
             defaultAccountId = defaultAccount,
             bookmarks = bookmarks,
+            yesterday = localDate(clock()).minusDays(1).format(dayFormat),
         )
 
         val cards = receipts?.let { receiptCards(it, catNames, defaultAccount) }
@@ -316,14 +324,7 @@ class AppController(
     private fun row(t: TransactionEntity, cats: Map<String, String>, accounts: Map<String, String>): ActivityRowUi {
         val k = TxKind.valueOf(t.type)
         val title = title(t, k, accounts)
-        val (amountTone, avatarTone) = when (k) {
-            TxKind.Expense -> Tone.Error to Tone.Neutral
-            TxKind.Income, TxKind.Refund -> Tone.Safe to Tone.Safe
-            TxKind.Transfer -> Tone.Transfer to Tone.Transfer
-            TxKind.MoneyLent, TxKind.IouRepaymentReceived -> Tone.Owed to Tone.Owed
-            TxKind.MoneyBorrowed, TxKind.IouRepaymentPaid -> Tone.Review to Tone.Review
-            TxKind.BalanceAdjustment -> Tone.Neutral to Tone.Neutral
-        }
+        val (amountTone, avatarTone) = tones(k)
         val badge = when (k) {
             TxKind.MoneyLent -> BadgeUi("Owed to Me", Tone.Owed)
             TxKind.MoneyBorrowed -> BadgeUi("I Owe", Tone.Review)
@@ -333,9 +334,28 @@ class AppController(
         val filter = when (k) {
             TxKind.MoneyLent, TxKind.MoneyBorrowed, TxKind.IouRepaymentReceived, TxKind.IouRepaymentPaid -> ActivityFilter.Owed
             TxKind.Transfer -> ActivityFilter.Transfer
-            else -> ActivityFilter.All
+            TxKind.Expense -> ActivityFilter.Spending
+            TxKind.Income, TxKind.Refund -> ActivityFilter.Income
+            TxKind.BalanceAdjustment -> ActivityFilter.All
         }
-        return ActivityRowUi(t.id, initials(title), title, badge, whenText(t.transactionDate), fmt(Money(t.amountMinor, t.currencyCode, t.currencyScale)), amountTone, avatarTone, filter)
+        return ActivityRowUi(t.id, initials(title), title, badge, whenText(t.transactionDate), signed(Money(t.amountMinor, t.currencyCode, t.currencyScale), k), amountTone, avatarTone, filter)
+    }
+
+    /** Amount and avatar colours. Ordinary spending is plain text: red is kept for things that need attention. */
+    private fun tones(k: TxKind): Pair<Tone, Tone> = when (k) {
+        TxKind.Expense -> Tone.Neutral to Tone.Neutral
+        TxKind.Income, TxKind.Refund -> Tone.Safe to Tone.Safe
+        TxKind.Transfer -> Tone.Transfer to Tone.Transfer
+        TxKind.MoneyLent, TxKind.IouRepaymentReceived -> Tone.Owed to Tone.Owed
+        TxKind.MoneyBorrowed, TxKind.IouRepaymentPaid -> Tone.Review to Tone.Review
+        TxKind.BalanceAdjustment -> Tone.Neutral to Tone.Neutral
+    }
+
+    /** "−Rp 25.000" / "+Rp 25.000": which way the money went. Moving it between your own accounts has no sign. */
+    private fun signed(m: Money, k: TxKind) = when (k) {
+        TxKind.Expense, TxKind.MoneyLent, TxKind.IouRepaymentPaid -> "−${fmt(m)}"
+        TxKind.Income, TxKind.Refund, TxKind.MoneyBorrowed, TxKind.IouRepaymentReceived -> "+${fmt(m)}"
+        TxKind.Transfer, TxKind.BalanceAdjustment -> fmt(m)
     }
 
     private fun title(t: TransactionEntity, k: TxKind, accounts: Map<String, String>): String =
@@ -513,12 +533,13 @@ class AppController(
 
     private suspend fun sum(xs: List<Money>): Money = xs.fold(zero) { a, b -> engine.add(a, b) }
 
-    private suspend fun breakdown(title: String, center: String, items: List<Pair<String, Money>>, entries: Int, empty: String): BreakdownUi {
-        val nonZero = items.filter { it.second.minor > 0 }
+    private suspend fun breakdown(title: String, center: String, items: List<Pair<String, Money>>, entries: Int, empty: String, own: List<Tone>? = null): BreakdownUi {
+        // Colours go by what a row is, so one that is missing doesn't change the others.
+        val palette = own ?: listOf(Tone.Safe, Tone.Owed, Tone.Review, Tone.Transfer, Tone.Error, Tone.Neutral)
+        val nonZero = items.mapIndexed { i, (label, m) -> Triple(label, m, palette[i % palette.size]) }.filter { it.second.minor > 0 }
         val shares = engine.shares(nonZero.map { it.second })
-        val tones = listOf(Tone.Safe, Tone.Owed, Tone.Review, Tone.Transfer, Tone.Error, Tone.Neutral)
-        val segs = nonZero.zip(shares).mapIndexed { i, (item, sh) ->
-            StatsSegmentUi(item.first, "${sh.percent}%", fmt(item.second), sh.percent / 100f, sh.barPermille / 1000f, tones[i % tones.size])
+        val segs = nonZero.zip(shares).map { (item, sh) ->
+            StatsSegmentUi(item.first, "${sh.percent}%", fmt(item.second), sh.percent / 100f, sh.barPermille / 1000f, item.third)
         }
         return BreakdownUi(title, center, compact(sum(nonZero.map { it.second })), if (entries == 1) "1 item" else "$entries items", segs, empty)
     }
@@ -536,7 +557,7 @@ class AppController(
         val label = periodLabels[statsIndex]
         return StatsUi(
             dailyAvg = compact(engine.dailyAverage(r.spent, elapsed)),
-            remainingPct = if (left == 1L) "1 day" else "$left days",
+            remainingPct = left.toString(),
             entries = r.entries.toString(),
             surplus = fmt(if (up) r.net else engine.subtract(zero, r.net)),
             surplusIncome = fmt(r.income),
@@ -544,16 +565,17 @@ class AppController(
             keptPct = when { kept == null -> "No income"; kept >= 0 -> "$kept% kept"; else -> "Overspent" },
             keptFraction = engine.ratioPermille(r.net, r.income) / 1000f,
             breakdowns = mapOf(
-                StatsMode.All to breakdown("Spending & Income", "Volume", listOf("Income" to r.income, "Spending" to r.spent, "Lent Out" to r.lent, "Transfers" to r.transferred), count(StatsMode.All), "No activity in this period."),
+                StatsMode.All to breakdown("Spending & Income", "Volume", listOf("Income" to r.income, "Spending" to r.spent, "Lent Out" to r.lent, "Transfers" to r.transferred), count(StatsMode.All), "No activity in this period.", listOf(Tone.Safe, Tone.Review, Tone.Owed, Tone.Transfer)),
                 StatsMode.Spending to breakdown("Spending Breakdown", "Spent", r.spendingByCategory.map { it.label to it.amount }, count(StatsMode.Spending), "No spending in this period."),
                 StatsMode.Income to breakdown("Income Breakdown", "Income", r.incomeByCategory.map { it.label to it.amount }, count(StatsMode.Income), "No income in this period."),
                 StatsMode.Owed to breakdown("Owed Breakdown", "Owed", d.iou.map { it.counterparty to it.owedToMe }, count(StatsMode.Owed), "Nobody owes you right now."),
             ),
             periodLabels = periodLabels,
             periodIndex = statsIndex,
-            surplusTitle = if (up) "Surplus, ${label.lowercase(Locale.ENGLISH)}" else "Deficit, ${label.lowercase(Locale.ENGLISH)}",
+            surplusTitle = (if (up) "Left over " else "Overspent ") + label.lowercase(Locale.ENGLISH),
+            surplusFlat = r.net.minor == 0L,
             surplusUp = up,
-            remainingLabel = "Days Left",
+            remainingLabel = "Days left",
         )
     }
 
@@ -568,33 +590,85 @@ class AppController(
     private suspend fun amountOrZero(text: String): Money =
         if (text.isBlank() || text.trim().all { it == '0' || it == '.' || it == ',' }) zero else amount(text)
 
-    override fun prefill(text: String, done: (EntryDraft) -> Unit) {
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val draft = mutex.withLock {
-                val q = runCatching { engine.parseQuickAdd(text, zero) }.getOrNull()
-                    ?: return@withLock EntryDraft(note = text.trim())
-                val words = q.note.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-                val first = words.firstOrNull()?.lowercase(Locale.ENGLISH)
-                val (kind, person, note) = when {
-                    first in setOf("lent", "pinjamkan", "minjemin") && words.size >= 2 ->
-                        Triple(EntryKind.Lent, words.drop(1).joinToString(" "), "")
-                    first in setOf("borrowed", "pinjam", "ngutang") && words.size >= 2 -> {
-                        val rest = words.drop(1).let { if (it.firstOrNull()?.lowercase(Locale.ENGLISH) in setOf("from", "dari") && it.size > 1) it.drop(1) else it }
-                        Triple(EntryKind.Borrowed, rest.joinToString(" "), "")
-                    }
-                    q.isIncome -> Triple(EntryKind.Income, "", q.note)
-                    else -> Triple(EntryKind.Expense, "", q.note)
+    override suspend fun amountText(text: String): String? = runCatching { fmt(amount(text)) }.getOrNull()
+
+    /** The engine reads the text; this adds what the ledger knows: accounts, people, the category rules. Saves nothing. */
+    override suspend fun readQuick(text: String): List<QuickEntryUi> {
+        if (text.isBlank()) return emptyList()
+        val accounts = repo.accounts().filter { !it.archived }
+        val fallback = _state.value?.form?.defaultAccountId
+        val categories = repo.categories()
+        val people = repo.people()
+        val read = engine.parseQuickEntries(text, accounts.map { it.name }, zero)
+        return read.mapIndexed { i, e ->
+            val kind = entryKind(e.kind) ?: EntryKind.Expense
+            val from = e.account?.let { accounts[it].id }
+            val to = e.toAccount?.let { accounts[it].id }
+            // Money is never moved out of the account it goes to: then the source has to be said.
+            val account = from ?: fallback?.takeIf { it != to }
+            val note = tidy(e.note)
+            val person = e.person?.let { p -> people.firstOrNull { it.equals(p, ignoreCase = true) } ?: tidy(p, everyWord = true) }.orEmpty()
+            val category = when (kind) {
+                EntryKind.Expense, EntryKind.Income -> {
+                    val name = repo.suggestCategory(note) ?: e.categoryHint
+                    categories.firstOrNull { it.name == name && it.transactionType == kind.name }
                 }
-                val suggested = if (kind == EntryKind.Expense || kind == EntryKind.Income) {
-                    runCatching { repo.suggestCategory(note) }.getOrNull()?.let { name -> repo.categories().firstOrNull { it.name == name }?.id }
-                } else null
-                EntryDraft(kind, q.amount.minor.toString(), note, suggested, person = person)
+                else -> null
             }
-            done(draft)
+            val names = accounts.associate { it.id to it.name }
+            val meta = listOfNotNull(
+                kind.label, category?.name,
+                when (kind) {
+                    EntryKind.Transfer -> if (account != null && to != null) "${names[account]} → ${names[to]}" else null
+                    EntryKind.Income, EntryKind.Borrowed -> names[account]?.let { "into $it" }
+                    else -> names[account]?.let { "from $it" }
+                },
+            ).joinToString(", ")
+            QuickEntryUi(
+                draft = EntryDraft(kind, e.amount?.minor?.toString().orEmpty(), note, category?.id, account, to, person, newId = UUID.randomUUID().toString()),
+                title = note.ifEmpty { null } ?: person.ifEmpty { null } ?: if (kind == EntryKind.Transfer && to != null) "To ${names[to]}" else kind.label,
+                meta = meta,
+                amount = e.amount?.let { signed(it, e.kind) },
+                tone = tones(e.kind).first,
+                problem = when (e.problem) {
+                    QuickProblem.NoAmount -> "Add an amount, like 25k."
+                    QuickProblem.SmallAmount -> "That's only ${e.amount?.let(::fmt)}. For thousands, write k or rb after the number."
+                    QuickProblem.TwoAmounts -> "Two amounts here. Put a comma between entries, or remove one."
+                    QuickProblem.NoPerson -> if (kind == EntryKind.Lent) "Who did you lend it to?" else "Who did you borrow it from?"
+                    QuickProblem.UnclearLoan -> "Start with “lent” or “borrowed” and the name, so it's clear who owes whom."
+                    QuickProblem.NoAccount -> "To which account? Write “to” and one of your account names."
+                    QuickProblem.SameAccount -> "Both sides are the same account."
+                    QuickProblem.Repayment -> "Record repayments on the Owed screen, next to the person's name."
+                    null -> if (account == null) (if (to != null) "From which account? Write “from” and its name." else "Choose an account.") else null
+                },
+                unfinished = e.problem == QuickProblem.NoAmount,
+                rest = read.filterIndexed { j, _ -> j != i }.joinToString(", ") { it.text },
+            )
         }
     }
 
+    /** "lunch" → "Lunch"; anything already typed with a capital keeps its spelling. */
+    private fun tidy(text: String, everyWord: Boolean = false): String {
+        if (text != text.lowercase(Locale.ROOT)) return text
+        fun up(w: String) = w.replaceFirstChar { it.titlecase(Locale.ROOT) }
+        return if (everyWord) text.split(' ').joinToString(" ", transform = ::up) else up(text)
+    }
+
+    override fun saveQuick(drafts: List<EntryDraft>, done: (String?) -> Unit) = run(done) {
+        repo.postAll(drafts.map { input(it, null) })
+    }
+
+    override fun undoSave(ids: List<String>) = run({}) { repo.voidAll(ids) }
+
     override fun save(draft: EntryDraft, done: (String?) -> Unit) = run(done) {
+        val old = draft.editingId?.let { repo.transaction(it) }
+        val input = input(draft, old)
+        if (old != null) repo.replace(old.id, input) else repo.post(input)
+        repo.putSetting(LedgerRepository.KEY_DEFAULT_ACCOUNT, input.ledger.accountId)
+    }
+
+    /** Checks what a form can get wrong and turns it into an entry. The engine validates the rest when it is posted. */
+    private suspend fun input(draft: EntryDraft, old: TransactionEntity?): TransactionInput {
         val money = amount(draft.amountText)
         val account = draft.accountId ?: throw UserError("Choose an account.")
         val kind = when (draft.kind) {
@@ -609,9 +683,8 @@ class AppController(
         if (iou && person.isEmpty()) throw UserError("Enter the person's name.")
         if (kind == TxKind.Transfer && draft.toAccountId == null) throw UserError("Choose the account to move money to.")
         val id = draft.newId ?: UUID.randomUUID().toString()
-        val old = draft.editingId?.let { repo.transaction(it) }
         val day = day(draft.dateText)
-        val input = TransactionInput(
+        return TransactionInput(
             LedgerTransaction(
                 id, draft.newId?.let { "copy:$it" } ?: UUID.randomUUID().toString(), kind, money, account,
                 if (kind == TxKind.Transfer) draft.toAccountId else null, TxStatus.Posted,
@@ -625,8 +698,6 @@ class AppController(
             categoryId = if (kind == TxKind.Expense || kind == TxKind.Income) draft.categoryId else null,
             merchant = draft.note.trim().ifEmpty { null },
         )
-        if (old != null) repo.replace(old.id, input) else repo.post(input)
-        repo.putSetting(LedgerRepository.KEY_DEFAULT_ACCOUNT, account)
     }
 
     override fun delete(id: String, done: (String?) -> Unit) = run(done) {

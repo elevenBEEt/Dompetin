@@ -25,11 +25,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.dompetin.designsystem.DompetinIcon
-import app.dompetin.designsystem.DompetinShapes
+import app.dompetin.designsystem.Badge
 import app.dompetin.designsystem.DompetinTheme
+import app.dompetin.designsystem.Tone
 import app.dompetin.designsystem.DompetinType
-import app.dompetin.designsystem.IconKind
+import app.dompetin.designsystem.FitTxt
 import app.dompetin.designsystem.ProgressTrack
 import app.dompetin.designsystem.SegmentedControl
 import app.dompetin.designsystem.Txt
@@ -64,30 +64,22 @@ fun StatsScreen(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Kpi("Daily Avg", ui.dailyAvg, c.label, Modifier.weight(1f))
-            Kpi(ui.remainingLabel, ui.remainingPct, c.safeText, Modifier.weight(1f))
+            Kpi("Spent per day", ui.dailyAvg, c.label, Modifier.weight(1f))
+            Kpi(ui.remainingLabel, ui.remainingPct, c.label, Modifier.weight(1f))
             Kpi("Entries", ui.entries, c.label, Modifier.weight(1f))
         }
+        val news = when { ui.surplusFlat -> c.label; ui.surplusUp -> c.safeText; else -> c.errorText }
         Card {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Txt(ui.surplusTitle, DompetinType.heroLabel, c.labelSecondary)
-                Row(
-                    Modifier.clip(DompetinShapes.pill).background(c.safeTint).padding(horizontal = 9.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    DompetinIcon(if (ui.surplusUp) IconKind.ArrowUp else IconKind.ArrowDown, if (ui.surplusUp) c.safeText else c.errorText, size = 14.dp)
-                    Txt(if (ui.surplusUp) "Up" else "Down", DompetinType.badge, if (ui.surplusUp) c.safeText else c.errorText)
-                }
+                if (!ui.surplusFlat) Badge(ui.keptPct, if (ui.surplusUp) Tone.Safe else Tone.Error)
             }
-            Row(Modifier.padding(top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                DompetinIcon(if (ui.surplusUp) IconKind.ArrowUp else IconKind.ArrowDown, if (ui.surplusUp) c.safe else c.error, size = 18.dp)
-                Txt(ui.surplus, DompetinType.hero, if (ui.surplusUp) c.safeText else c.errorText)
-            }
+            FitTxt(ui.surplus, DompetinType.hero, news, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
             ProgressTrack(ui.keptFraction)
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Row { Txt("Income ", DompetinType.caption13, c.labelSecondary); Txt(ui.surplusIncome, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.safeText, maxLines = 1) }
-                Row { Txt("Spent ", DompetinType.caption13, c.labelSecondary); Txt(ui.surplusSpent, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.errorText, maxLines = 1) }
-                Txt(ui.keptPct, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), if (ui.surplusUp) c.safeText else c.errorText, maxLines = 1)
+                listOf("Income " to ui.surplusIncome, "Spent " to ui.surplusSpent).forEach { (label, value) ->
+                    Row { Txt(label, DompetinType.caption13, c.labelSecondary); Txt(value, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.label, maxLines = 1) }
+                }
             }
         }
         Card {
@@ -133,7 +125,7 @@ private fun Kpi(label: String, value: String, valueColor: androidx.compose.ui.gr
     val c = DompetinTheme.colors
     Column(modifier.cardSurface().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Txt(label, DompetinType.caption, c.labelSecondary)
-        Txt(value, DompetinType.sheetTitle, valueColor, modifier = Modifier.padding(top = 4.dp), align = TextAlign.Center)
+        FitTxt(value, DompetinType.sheetTitle, valueColor, modifier = Modifier.padding(top = 4.dp, start = 6.dp, end = 6.dp), align = TextAlign.Center)
     }
 }
 

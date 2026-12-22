@@ -268,3 +268,19 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - `scripts/check.sh` passed: Rust ffi 7, finance 37 + 30 (1 ignored), receipt 6 + 35 + 10; app 96, database 48, bridge 10,
   designsystem 3. New tests failed when the scan day, printed-date filter, duplicate days and date warnings were broken.
   Review sheet render inspected (light). Phone: unverified.
+
+### 0.6.0 – polish: motion, quick add, clearer screens (asked for by the user)
+- Causes of the stutter found by reading the code: thumbs, progress bars and switches composed on every frame; the sheet was
+  composed again on every keyboard frame and emptied before it slid away; whole screens cross-faded with all rows; the default
+  press feedback was a dark square; and the APKs were debuggable, which Android runs much slower. All changed.
+- New build type `preview`: debug's id and key, not debuggable, not shrunk. This is what the user now gets.
+- Quick add: Rust `parse_entries` (several entries, transfer, lent/borrowed, person, account, category hint, eight kinds of
+  "unclear"); preview, save-all-or-none, idempotent, Undo.
+- `scripts/check.sh` passed: Rust ffi 7, finance 43 + 32 (1 ignored), receipt 6 + 35 + 10; Gradle app 109 (0 failed), database 48 (0 failed), bridge 10 (0 failed), designsystem 8 (0 failed). Manifest gate OK on release and preview.
+- Deliberate breaks, each caught by a test: thumb, nav, progress and switch composing per frame; default press feedback;
+  sheet emptied on close; saving quick entries one by one; guessing a transfer's source; shifting chart colours; comma
+  splitting, small amounts, two amounts, unclear loans, an account name in the middle of a note.
+- Not caught by a test, only by reading: keyboard resizing of the sheet, and scroll position kept per screen.
+- Renders inspected: home (light, dark, full, large text, empty), first run, quick add (examples, two, unclear, saved), stats
+  (light, dark, empty), owed, new entry, duplicate, history, settings. Deviations from the mockup: UI_SPEC.
+- Unverified: smoothness on a phone (nothing here can measure it), keyboard behaviour, the preview build starting on a phone.

@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,6 +19,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.room3.Room
@@ -122,7 +127,7 @@ class RealDataScreenshotTest {
     @Test fun homeBreakdownDark() {
         seed()
         val ui = c.state.value!!
-        shot("home-breakdown", dark = true) { HomeScreen(ui.home, ActivityFilter.All, {}, "", {}, {}, {}, null, initialShowHow = true) }
+        shot("home-breakdown", dark = true) { HomeScreen(ui.home, ActivityFilter.All, {}, QuickAddActions(mutableStateOf(""), null, { _, _ -> }, {}), initialShowHow = true) }
     }
     @Test fun settings() { seed(); val ui = c.state.value!!; shot("settings") { SettingsScreen(ThemeChoice.System, {}, "0.2.0", {}, ui.settings, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) } }
     @Test @Config(qualifiers = "w411dp-h2400dp") fun settingsFull() { seed(); val ui = c.state.value!!; shot("settings-full") { SettingsScreen(ThemeChoice.System, {}, "0.3.0", {}, ui.settings, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) } }
@@ -133,12 +138,12 @@ class RealDataScreenshotTest {
     @Test fun entrySheet() {
         seed()
         val ui = c.state.value!!
-        shot("entry") { EntrySheet(ui.form!!, EntryDraft(EntryKind.Expense, "35000", "Lunch", "cat-food"), {}, { _, _ -> }) }
+        shot("entry") { EntrySheet(ui.form!!, EntryDraft(EntryKind.Expense, "35000", "Lunch", "cat-food"), {}, c::amountText) { _, _ -> } }
     }
     @Test fun lentSheet() {
         seed()
         val ui = c.state.value!!
-        shot("entry-lent", dark = true) { EntrySheet(ui.form!!, EntryDraft(EntryKind.Lent, "100000", person = "Father"), {}, { _, _ -> }) }
+        shot("entry-lent", dark = true) { EntrySheet(ui.form!!, EntryDraft(EntryKind.Lent, "100000", person = "Father"), {}) { _, _ -> } }
     }
     @Test fun passwordSheet() = shot("backup-password") { BackupPasswordSheet(true, {}, { _, _ -> }) }
     @Test fun restoreListSheet() = shot("restore-list") {
@@ -193,9 +198,9 @@ class RealDataScreenshotTest {
 
     private fun historyShot(file: String, theme: ThemeChoice, filters: Boolean) {
         seed(); live(theme = theme)
-        waitText("Tap to expand history (7)")
-        compose.onNodeWithText("Tap to expand history (7)").performClick()
-        waitText("Hide history (7)")
+        waitText("Show entries (7)")
+        compose.onNodeWithText("Show entries (7)").performClick()
+        waitText("Hide entries (7)")
         if (filters) compose.onNodeWithText("Filters").performClick()
         compose.waitForIdle()
         save(file)
@@ -205,13 +210,13 @@ class RealDataScreenshotTest {
 
     @Test @Config(qualifiers = "w390dp-h1900dp-xhdpi") fun historySearchDuplicateAndBookmark() {
         seed(); live()
-        waitText("Tap to expand history (7)")
-        compose.onNodeWithText("Tap to expand history (7)").performClick()
+        waitText("Show entries (7)")
+        compose.onNodeWithText("Show entries (7)").performClick()
         waitText("Show more (2 left)")
         compose.onNodeWithText("Show more (2 left)").performClick()
         waitGone("Show more (2 left)")
         compose.onNodeWithContentDescription("Search activity history").performTextInput("kenangan")
-        waitText("Hide history (1)")
+        waitText("Hide entries (1)")
         compose.onNodeWithText("Kopi Kenangan").performClick()
         waitText("Duplicate")
         save("history-detail-light")
@@ -219,23 +224,85 @@ class RealDataScreenshotTest {
         waitText("Duplicate entry")
         save("duplicate-light")
         compose.onNodeWithText("Save").performClick()
-        waitText("Duplicated"); waitText("Hide history (2)")
+        waitText("Duplicated"); waitText("Hide entries (2)")
         compose.onNodeWithText("Undo").performClick()
-        waitText("Hide history (1)")
+        waitText("Hide entries (1)")
 
         compose.onNodeWithText("Kopi Kenangan").performClick()
         waitText("Bookmark")
         compose.onNodeWithText("Bookmark").performClick()
         compose.waitUntil(15_000) { c.state.value!!.form!!.bookmarks.size == 1 }
         compose.onNodeWithText("Bookmarked").performClick()
-        waitText("Hide history (1)")
+        waitText("Hide entries (1)")
         compose.onNodeWithText("Kopi Kenangan").performClick()
         waitText("Unbookmark")
         compose.onNodeWithText("Unbookmark").performClick()
-        waitText("No matching activities.")
+        waitText("No entries match.")
         compose.onNodeWithText("Undo").performClick()
-        waitText("Hide history (1)")
+        waitText("Hide entries (1)")
     }
+
+    private val box get() = compose.onNodeWithContentDescription("Quick add")
+
+    /** Type two entries, see both, save both with one tap, take both back. */
+    @Test fun quickAddTwoEntriesInOneLine() {
+        seed(); live(tab = 0)
+        val before = c.state.value!!.home.safeToSpend
+        box.performClick()
+        waitText("Two at once")
+        save("quick-examples-light")
+        box.performTextInput("kopi 25k, bus 5k")
+        waitText("Save 2 entries")
+        compose.onNodeWithText("Expense, Transport, from Cash").assertExists()
+        save("quick-two-light")
+        compose.onNodeWithText("Save 2 entries").performClick()
+        waitText("Saved 2 entries")
+        check(c.state.value!!.home.activity.take(2).map { it.title }.toSet() == setOf("Kopi", "Bus"))
+        waitGone("Save 2 entries")
+        save("quick-saved-light")
+        compose.onNodeWithText("Undo").performClick()
+        compose.waitUntil(15_000) { c.state.value!!.home.safeToSpend == before }
+    }
+
+    /** The unclear one is opened in the form; saving it there leaves the other one in the box. */
+    @Test fun quickAddUnclearEntryIsFixedInTheForm() {
+        seed(); live(tab = 0, theme = ThemeChoice.Dark)
+        box.performTextInput("kopi 25, bus 5k")
+        waitText("That's only Rp 25. For thousands, write k or rb after the number.")
+        save("quick-unclear-dark")
+        compose.onNodeWithText("Save 2 entries").assertIsNotEnabled()
+        box.performImeAction() // Done on the keyboard opens what needs fixing, never saves it
+        waitText("New entry")
+        compose.onNodeWithContentDescription("Amount").performTextReplacement("25000")
+        waitText("Rp 25.000")
+        compose.onAllNodesWithText("Save")[0].performClick()
+        waitGone("New entry")
+        waitText("Expense, Transport, from Cash")
+        box.assertTextEquals("bus 5k")
+        check(c.state.value!!.home.activity.first().let { it.title == "Kopi" && it.amount == "−Rp 25.000" })
+    }
+
+    /** The sheet slides away with its contents, and the toast doesn't blink out: checked mid-animation. */
+    @Test fun sheetKeepsItsContentsWhileItCloses() {
+        seed(); live(tab = 2)
+        compose.onAllNodesWithText("Paid in full")[0].performClick()
+        waitText("Budi paid you back")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnUiThread { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithText("Budi paid you back").assertExists()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("Budi paid you back").assertDoesNotExist()
+    }
+
+    @Test fun homeDark() { seed(); live(tab = 0, theme = ThemeChoice.Dark); save("home-dark") }
+    @Test fun owedDark() { seed(); live(tab = 2, theme = ThemeChoice.Dark); save("owed-dark") }
+    @Test fun statsDark() { seed(); live(tab = 3, theme = ThemeChoice.Dark); save("stats-dark") }
+    @Test @Config(qualifiers = "w390dp-h1700dp-xhdpi") fun homeFull() { seed(); live(tab = 0); save("home-full-light") }
+    @Test @Config(qualifiers = "w360dp-h1700dp-xhdpi", fontScale = 1.3f) fun homeLargeText() { seed(); live(tab = 0); save("home-large-text-light") }
+    @Test fun statsNothingLogged() { act { c.addAccount("Cash", AccountKindUi.Cash, "850000", true, it) }; live(tab = 3); save("stats-empty-light") }
+    @Test fun homeNothingLogged() { act { c.addAccount("Cash", AccountKindUi.Cash, "850000", true, it) }; live(tab = 0); save("home-empty-light") }
 
     @Test fun bookmarkFillsANewEntry() {
         seed()

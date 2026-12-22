@@ -115,5 +115,23 @@ data class Dashboard(
 
 data class QuickAdd(val amount: Money, val note: String, val isIncome: Boolean)
 
+/** What keeps a quick-add entry from being saved as typed (PRD §9: ask, never guess). */
+enum class QuickProblem { NoAmount, SmallAmount, TwoAmounts, NoPerson, UnclearLoan, NoAccount, SameAccount, Repayment }
+
+/** One entry read from the quick-add box. [account] and [toAccount] index into the account names it was read with. */
+data class QuickEntry(
+    /** The part of the text it came from, as typed. */
+    val text: String,
+    val amount: Money?,
+    val note: String,
+    val kind: TxKind,
+    val person: String?,
+    val account: Int?,
+    val toAccount: Int?,
+    /** Name of the default category this usually is. */
+    val categoryHint: String?,
+    val problem: QuickProblem?,
+)
+
 /** [percent] of the whole (all sum to 100); [barPermille] relative to the largest (0..1000). */
 data class Share(val percent: Long, val barPermille: Long)

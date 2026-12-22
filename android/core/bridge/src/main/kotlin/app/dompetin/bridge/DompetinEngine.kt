@@ -32,7 +32,9 @@ import app.dompetin.bridge.nativeengine.dayFromDate as nativeDayFromDate
 import app.dompetin.bridge.nativeengine.formatCompact as nativeFormatCompact
 import app.dompetin.bridge.nativeengine.formatMoney
 import app.dompetin.bridge.nativeengine.nextMonthlyDue as nativeNextMonthlyDue
+import app.dompetin.bridge.nativeengine.QuickProblemRecord
 import app.dompetin.bridge.nativeengine.parseQuickAdd as nativeParseQuickAdd
+import app.dompetin.bridge.nativeengine.parseQuickEntries as nativeParseQuickEntries
 import app.dompetin.bridge.nativeengine.periodFor
 import app.dompetin.bridge.nativeengine.IouStatusRecord
 import app.dompetin.bridge.nativeengine.RuleRecord
@@ -116,6 +118,10 @@ interface DompetinEngine {
     /** "kopi 25k" → 25.000 + "kopi". Throws `InvalidAmountText` when no amount is found. */
     @Throws(EngineException::class)
     suspend fun parseQuickAdd(text: String, currency: Money): QuickAdd
+
+    /** Everything typed in the quick-add box: one or several entries, with type, person and accounts (PRD §9). */
+    @Throws(EngineException::class)
+    suspend fun parseQuickEntries(text: String, accountNames: List<String>, currency: Money): List<QuickEntry>
 
     /** "Rp 1.234.567" (the only money formatter; Kotlin never formats amounts itself). */
     fun format(amount: Money): String
@@ -257,6 +263,15 @@ class NativeDompetinEngine(
         QuickAdd(q.amount.toMoney(), q.note, q.isIncome)
     }
 
+    override suspend fun parseQuickEntries(text: String, accountNames: List<String>, currency: Money): List<QuickEntry> = withContext(dispatcher) {
+        nativeParseQuickEntries(text, accountNames, currency.currencyCode, currency.scale.toUByte()).map { e ->
+            QuickEntry(
+                e.text, e.amount?.toMoney(), e.note, TxKind.entries.first { it.toRecord() == e.kind }, e.person,
+                e.account?.toInt(), e.toAccount?.toInt(), e.categoryHint, e.problem?.toQuickProblem(),
+            )
+        }
+    }
+
     override fun format(amount: Money): String = formatMoney(amount.toRecord())
 
     override fun formatCompact(amount: Money): String = nativeFormatCompact(amount.toRecord())
@@ -360,6 +375,17 @@ private fun AccountKind.toRecord() = when (this) {
     AccountKind.Savings -> AccountKindRecord.SAVINGS
     AccountKind.CreditCard -> AccountKindRecord.CREDIT_CARD
     AccountKind.Other -> AccountKindRecord.OTHER
+}
+
+private fun QuickProblemRecord.toQuickProblem() = when (this) {
+    QuickProblemRecord.NO_AMOUNT -> QuickProblem.NoAmount
+    QuickProblemRecord.SMALL_AMOUNT -> QuickProblem.SmallAmount
+    QuickProblemRecord.TWO_AMOUNTS -> QuickProblem.TwoAmounts
+    QuickProblemRecord.NO_PERSON -> QuickProblem.NoPerson
+    QuickProblemRecord.UNCLEAR_LOAN -> QuickProblem.UnclearLoan
+    QuickProblemRecord.NO_ACCOUNT -> QuickProblem.NoAccount
+    QuickProblemRecord.SAME_ACCOUNT -> QuickProblem.SameAccount
+    QuickProblemRecord.REPAYMENT -> QuickProblem.Repayment
 }
 
 private fun TxKind.toRecord() = when (this) {

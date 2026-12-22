@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -28,12 +29,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.dompetin.designsystem.ButtonKind
 import app.dompetin.designsystem.Chip
 import app.dompetin.designsystem.DompetinShapes
 import app.dompetin.designsystem.DompetinSwitch
 import app.dompetin.designsystem.DompetinTheme
 import app.dompetin.designsystem.DompetinType
+import app.dompetin.designsystem.Expandable
 import app.dompetin.designsystem.PillButton
 import app.dompetin.designsystem.SegmentedControl
 import app.dompetin.designsystem.Tone
@@ -49,18 +52,23 @@ fun Field(
     numeric: Boolean = false,
     modifier: Modifier = Modifier,
     password: Boolean = false,
+    /** For the number a form is about. */
+    large: Boolean = false,
+    /** How the app understood what was typed, shown at the end of the field. */
+    hint: String? = null,
 ) {
     val c = DompetinTheme.colors
+    val style = if (large) DompetinType.h1.copy(fontSize = 24.sp, lineHeight = 30.sp) else DompetinType.body
     Column(modifier.fillMaxWidth()) {
         Txt(label, DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
         Box(
             Modifier.fillMaxWidth().clip(DompetinShapes.tile).background(c.secondary).heightIn(min = 46.dp).padding(horizontal = 14.dp, vertical = 12.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            if (value.isEmpty()) Txt(placeholder, DompetinType.body, c.labelTertiary, maxLines = 1)
+            if (value.isEmpty()) Txt(placeholder, style, c.labelTertiary, maxLines = 1)
             BasicTextField(
                 value = value, onValueChange = onValue, singleLine = true,
-                textStyle = DompetinType.body.copy(color = c.label),
+                textStyle = style.copy(color = c.label),
                 cursorBrush = SolidColor(c.safe),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = when { numeric -> KeyboardType.Number; password -> KeyboardType.Password; else -> KeyboardType.Text },
@@ -70,6 +78,7 @@ fun Field(
                 visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
             )
+            if (hint != null) Txt(hint, DompetinType.button, c.labelSecondary, modifier = Modifier.align(Alignment.CenterEnd), maxLines = 1)
         }
     }
 }
@@ -107,7 +116,13 @@ private fun SaveRow(saveLabel: String, onCancel: () -> Unit, onSave: () -> Unit,
 
 /** Add or edit an entry. Rust parses the amount and validates everything on save. */
 @Composable
-fun EntrySheet(form: EntryFormUi, initial: EntryDraft, onCancel: () -> Unit, onSave: (EntryDraft, (String?) -> Unit) -> Unit) {
+fun EntrySheet(
+    form: EntryFormUi,
+    initial: EntryDraft,
+    onCancel: () -> Unit,
+    amountText: suspend (String) -> String? = { null },
+    onSave: (EntryDraft, (String?) -> Unit) -> Unit,
+) {
     var kind by rememberSaveable { mutableStateOf(initial.kind) }
     var amount by rememberSaveable { mutableStateOf(initial.amountText) }
     var note by rememberSaveable { mutableStateOf(initial.note) }
@@ -123,10 +138,10 @@ fun EntrySheet(form: EntryFormUi, initial: EntryDraft, onCancel: () -> Unit, onS
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         when {
             initial.editingId != null -> SheetHeader("Edit entry")
-            initial.newId != null -> SheetHeader("Duplicate entry", "Saved as a new entry. The original stays as it is.")
+            initial.duplicate -> SheetHeader("Duplicate entry", "Saved as a new entry. The original stays as it is.")
             else -> SheetHeader("New entry")
         }
-        if (initial.editingId == null && initial.newId == null && form.bookmarks.isNotEmpty()) {
+        if (initial.editingId == null && !initial.duplicate && form.bookmarks.isNotEmpty()) {
             ChoiceRow("Bookmarks", form.bookmarks.map { ChoiceUi(it.id, it.label) }, picked, { id ->
                 val d = form.bookmarks.first { it.id == id }.draft
                 picked = id
@@ -136,7 +151,8 @@ fun EntrySheet(form: EntryFormUi, initial: EntryDraft, onCancel: () -> Unit, onS
             }, Tone.Neutral)
         }
         SegmentedControl(EntryKind.entries.map { it.label }, kind.ordinal, { kind = EntryKind.entries[it]; error = null })
-        Field("Amount", amount, { amount = it; error = null }, placeholder = "25000", numeric = true)
+        val readAs by produceState<String?>(null, amount) { value = if (amount.isBlank()) null else amountText(amount) }
+        Field("Amount", amount, { amount = it; error = null }, placeholder = "25000", numeric = true, large = true, hint = readAs)
         when (kind) {
             EntryKind.Lent, EntryKind.Borrowed -> {
                 Field(if (kind == EntryKind.Lent) "Lent to" else "Borrowed from", person, { person = it; error = null }, placeholder = "Name")
@@ -144,8 +160,12 @@ fun EntrySheet(form: EntryFormUi, initial: EntryDraft, onCancel: () -> Unit, onS
             }
             else -> {}
         }
-        Field("Date", date, { date = it; error = null }, placeholder = "Today, or dd/mm/yyyy")
-        Field("Note", note, { note = it }, placeholder = if (kind == EntryKind.Income) "Salary" else "Lunch")
+        Field(if (kind == EntryKind.Expense) "What for" else "Note", note, { note = it }, placeholder = if (kind == EntryKind.Income) "Salary" else if (kind == EntryKind.Expense) "Lunch" else "Optional")
+        when (kind) {
+            EntryKind.Expense -> ChoiceRow("Category", form.expenseCategories, category, { category = if (category == it) null else it })
+            EntryKind.Income -> ChoiceRow("Category", form.incomeCategories, category, { category = if (category == it) null else it })
+            else -> {}
+        }
         val accountLabel = when (kind) {
             EntryKind.Income, EntryKind.Borrowed -> "Into account"
             EntryKind.Transfer -> "From account"
@@ -153,19 +173,32 @@ fun EntrySheet(form: EntryFormUi, initial: EntryDraft, onCancel: () -> Unit, onS
         }
         ChoiceRow(accountLabel, form.accounts, account, { account = it; error = null })
         if (kind == EntryKind.Transfer) ChoiceRow("To account", form.accounts.filter { it.id != account }, toAccount, { toAccount = it; error = null }, Tone.Transfer)
-        when (kind) {
-            EntryKind.Expense -> ChoiceRow("Category", form.expenseCategories, category, { category = if (category == it) null else it }, Tone.Neutral)
-            EntryKind.Income -> ChoiceRow("Category", form.incomeCategories, category, { category = if (category == it) null else it }, Tone.Neutral)
-            else -> {}
-        }
+        DateChoice(date, form.yesterday) { date = it; error = null }
         ErrorLine(error)
         SaveRow(if (initial.editingId != null) "Save changes" else "Save", onCancel, {
             saving = true
             val cat = category?.takeIf { id ->
                 (kind == EntryKind.Expense && form.expenseCategories.any { it.id == id }) || (kind == EntryKind.Income && form.incomeCategories.any { it.id == id })
             }
-            onSave(EntryDraft(kind, amount, note, cat, account, toAccount, person, initial.editingId, date, initial.newId)) { error = it; saving = false }
+            onSave(EntryDraft(kind, amount, note, cat, account, toAccount, person, initial.editingId, date, initial.newId, initial.duplicate)) { error = it; saving = false }
         }, enabled = !saving)
+    }
+}
+
+/** Today or yesterday with one tap; any other day is typed. [value] is the form's date text, empty = today. */
+@Composable
+private fun DateChoice(value: String, yesterday: String, onValue: (String) -> Unit) {
+    var other by rememberSaveable { mutableStateOf(value.isNotEmpty() && value != yesterday) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChoiceRow(
+            "Date", listOf(ChoiceUi("today", "Today"), ChoiceUi("yesterday", "Yesterday"), ChoiceUi("other", "Another day")),
+            when { other -> "other"; value.isEmpty() -> "today"; else -> "yesterday" },
+            { id ->
+                other = id == "other"
+                onValue(if (id == "yesterday") yesterday else if (other && value != yesterday) value else "")
+            },
+        )
+        Expandable(other) { Field("Day", value, onValue, placeholder = "dd/mm/yyyy") }
     }
 }
 
@@ -210,7 +243,7 @@ fun RepaySheet(person: OwedPersonUi, full: Boolean, accounts: List<ChoiceUi>, de
         if (!full) Field("Amount", amount, { amount = it; error = null }, placeholder = "50000", numeric = true)
         ChoiceRow(if (toMe) "Into account" else "Paid from", accounts, account, { account = it; error = null }, Tone.Owed)
         ErrorLine(error)
-        SaveRow(if (full) "Mark all repaid" else "Save repayment", onCancel, { onSave(if (full) null else amount, account) { error = it } })
+        SaveRow(if (full) "Paid in full" else "Save repayment", onCancel, { onSave(if (full) null else amount, account) { error = it } })
     }
 }
 

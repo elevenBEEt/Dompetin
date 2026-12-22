@@ -9,7 +9,7 @@ question: *how much can I safely spend?* No accounts, no cloud, no WebView.
 > UI strings, app id and all new docs. Application id: `io.github.elevenbeet.dompetin` (debug build adds `.debug`); Kotlin namespace stays `app.dompetin`.
 
 ## Status
-Plan approved; **M1, M2, M3a approved; M3b + real-data UI (0.2.x) and backup/restore (0.3.x) and M4 receipt scanning (0.4.x) and history/bookmarks/photo backup (0.5.0) shipped as local builds (awaiting user test); next: remaining PRD features, then polish** – see `docs/IMPLEMENTATION_STATUS.md` (the progress
+Plan approved; **M1, M2, M3a approved; M3b + real-data UI (0.2.x) and backup/restore (0.3.x) and M4 receipt scanning (0.4.x) and history/bookmarks/photo backup (0.5.x) and polish + full quick add (0.6.0) shipped as local builds (awaiting user test); user: features are enough for students; next: Indonesian, fixes from phone tests, release** – see `docs/IMPLEMENTATION_STATUS.md` (the progress
 record). Report at the end of each milestone, then wait for approval. Decisions: `docs/decisions/`.
 
 ## Authority (in order)
@@ -49,7 +49,7 @@ Never claim visual QA without having inspected rendered output; otherwise mark "
 
 ## Workflow
 **Builds (user rule, 2026-12-21):** develop and test locally and send the user a locally built debug APK directly
-(`./gradlew :app:assembleDebug`, verify package + `scripts/check-manifest.sh`). Commit and push code to the branch as
+(`./gradlew :app:assemblePreview` since 0.6.0: same app id and key as debug but not debuggable, because debuggable builds animate badly; verify package + `scripts/check-manifest.sh`). Commit and push code to the branch as
 usual; pushes do **not** build a release. The CI-signed release (Actions "Run workflow" or a `v*` tag) only happens when
 the user says so, typically once a batch of features is done. Local builds use this machine's debug key, so they don't
 install over CI builds (and vice versa) – say so whenever switching.

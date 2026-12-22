@@ -15,7 +15,17 @@ pub struct QuickAdd {
     pub kind: TxKind,
 }
 
-const INCOME_WORDS: &[&str] = &["gaji", "salary", "income", "pemasukan", "bonus", "thr"];
+const INCOME_WORDS: &[&str] = &[
+    "gaji",
+    "salary",
+    "income",
+    "pemasukan",
+    "bonus",
+    "thr",
+    "allowance",
+    "scholarship",
+    "beasiswa",
+];
 
 fn multiplier(word: &str) -> Option<i128> {
     match word {
@@ -95,65 +105,101 @@ fn to_money(
     Ok(Money::new(minor, currency))
 }
 
-/// Parses the first amount in `text`. Only scale-0 currencies are supported in v1 (IDR).
-pub fn parse_quick_add(text: &str, currency: Currency) -> Result<QuickAdd, FinanceError> {
-    if currency.scale() != 0 {
-        return Err(FinanceError::InvalidAmountText);
-    }
-    let tokens: Vec<&str> = text.split_whitespace().collect();
+/// Where an amount sits in a list of words.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FoundAmount {
+    pub start: usize,
+    pub count: usize,
+    pub amount: Money,
+    /// Written like money (Rp, k/rb/jt, or thousands dots), not just a bare number.
+    pub strong: bool,
+    /// Written with a leading `+`.
+    pub plus: bool,
+}
+
+/// The first amount in `tokens`. Pass 1 only accepts amounts that look like money (Rp, a unit word, or thousands
+/// dots); pass 2 accepts a bare number. So "beli 2 galon 20k" reads 20.000, while "bensin 25000" reads 25.000.
+pub(crate) fn find_amount(
+    tokens: &[&str],
+    currency: Currency,
+) -> Result<Option<FoundAmount>, FinanceError> {
     let lower: Vec<String> = tokens.iter().map(|t| t.to_lowercase()).collect();
-    let mut found: Option<(usize, usize, Money)> = None; // (first token, token count, amount)
-    // Pass 1 only accepts amounts that look like money (Rp, a unit word, or thousands dots); pass 2 accepts a
-    // bare number. So "beli 2 galon 20k" reads 20.000, while "bensin 25000" still reads 25.000.
     for strong_only in [true, false] {
-        if found.is_some() {
-            break;
-        }
-        let mut i = 0;
-        while i < tokens.len() && found.is_none() {
-            let mut t = lower[i].as_str();
+        for i in 0..tokens.len() {
+            let raw = lower[i].as_str();
+            let plus = raw.starts_with('+');
+            let mut t = raw.strip_prefix('+').unwrap_or(raw);
             let rp = t.strip_prefix("rp").map(|r| r.trim_start_matches('.'));
             let had_rp = rp.is_some();
             if let Some(r) = rp {
                 t = r;
             }
-            // "rp" alone followed by a number token
-            if had_rp && t.is_empty() && i + 1 < tokens.len() {
+            // "rp" (or "+") alone followed by a number token
+            if (had_rp || plus) && t.is_empty() && i + 1 < tokens.len() {
                 let next = lower[i + 1].as_str();
                 if next.starts_with(|c: char| c.is_ascii_digit())
-                    && let Some((m, used, _)) = amount_at(&lower, i + 1, currency)?
+                    && let Some((amount, used, strong)) = amount_at(&lower, i + 1, currency)?
+                    && (strong || had_rp || !strong_only)
                 {
-                    found = Some((i, 1 + used, m));
-                    break;
+                    return Ok(Some(FoundAmount {
+                        start: i,
+                        count: 1 + used,
+                        amount,
+                        strong: strong || had_rp,
+                        plus,
+                    }));
                 }
             }
             if t.starts_with(|c: char| c.is_ascii_digit()) {
                 // rebuild a view with the "rp" stripped for this token
                 let mut view = lower.clone();
                 view[i] = t.to_owned();
-                if let Some((m, used, strong)) = amount_at(&view, i, currency)?
+                if let Some((amount, used, strong)) = amount_at(&view, i, currency)?
                     && (strong || had_rp || !strong_only)
                 {
-                    found = Some((i, used, m));
+                    return Ok(Some(FoundAmount {
+                        start: i,
+                        count: used,
+                        amount,
+                        strong: strong || had_rp,
+                        plus,
+                    }));
                 }
             }
-            i += 1;
         }
     }
-    let (start, count, amount) = found.ok_or(FinanceError::InvalidAmountText)?;
+    Ok(None)
+}
+
+pub(crate) fn is_income_word(word: &str) -> bool {
+    INCOME_WORDS.contains(&word)
+}
+
+/// Parses the first amount in `text`. Only scale-0 currencies are supported in v1 (IDR).
+pub fn parse_quick_add(text: &str, currency: Currency) -> Result<QuickAdd, FinanceError> {
+    if currency.scale() != 0 {
+        return Err(FinanceError::InvalidAmountText);
+    }
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let found = find_amount(&tokens, currency)?.ok_or(FinanceError::InvalidAmountText)?;
     let note = tokens
         .iter()
         .enumerate()
-        .filter(|(i, _)| *i < start || *i >= start + count)
+        .filter(|(i, _)| *i < found.start || *i >= found.start + found.count)
         .map(|(_, t)| *t)
         .collect::<Vec<_>>()
         .join(" ");
-    let kind = if lower.iter().any(|t| INCOME_WORDS.contains(&t.as_str())) {
+    let income = found.plus || tokens.iter().any(|t| is_income_word(&t.to_lowercase()));
+    let kind = if income {
         TxKind::Income
     } else {
         TxKind::Expense
     };
-    Ok(QuickAdd { amount, note, kind })
+    Ok(QuickAdd {
+        amount: found.amount,
+        note,
+        kind,
+    })
 }
 
 /// Amount starting at token `i` (a number, optionally with an attached or following multiplier word).

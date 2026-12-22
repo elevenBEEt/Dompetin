@@ -3,7 +3,10 @@ package app.dompetin.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,6 +28,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
@@ -37,7 +42,8 @@ import app.dompetin.designsystem.DompetinTheme
 import app.dompetin.designsystem.FloatingNav
 import app.dompetin.designsystem.IconKind
 import app.dompetin.designsystem.NavItem
-import app.dompetin.designsystem.UndoToast
+import app.dompetin.designsystem.ToastContent
+import app.dompetin.designsystem.ToastHost
 import app.dompetin.designsystem.motionSpec
 import kotlinx.coroutines.delay
 import java.io.IOException
@@ -75,12 +81,15 @@ data class AppActions(
 )
 
 private val draftSaver = listSaver<EntryDraft?, String?>(
-    save = { d -> if (d == null) emptyList() else listOf(d.kind.name, d.amountText, d.note, d.categoryId, d.accountId, d.toAccountId, d.person, d.editingId, d.dateText, d.newId) },
-    restore = { l -> if (l.isEmpty()) null else EntryDraft(EntryKind.valueOf(l[0]!!), l[1] ?: "", l[2] ?: "", l[3], l[4], l[5], l[6] ?: "", l[7], l[8] ?: "", l[9]) },
+    save = { d -> if (d == null) emptyList() else listOf(d.kind.name, d.amountText, d.note, d.categoryId, d.accountId, d.toAccountId, d.person, d.editingId, d.dateText, d.newId, d.duplicate.toString()) },
+    restore = { l -> if (l.isEmpty()) null else EntryDraft(EntryKind.valueOf(l[0]!!), l[1] ?: "", l[2] ?: "", l[3], l[4], l[5], l[6] ?: "", l[7], l[8] ?: "", l[9], l[10] == "true") },
 )
 
 /** Result of an image shared into the app; a new instance (new [seq]) shows again even with the same text. */
 data class SharedNotice(val seq: Int, val message: String, val openInbox: Boolean)
+
+/** Everything the ledger sheet shows, kept together so the sheet leaves with the contents it had. */
+private data class LedgerTarget(val route: String, val draft: EntryDraft?, val detail: TxDetailUi?)
 
 private data class ToastUi(val message: String, val undo: (() -> Unit)?)
 
@@ -113,7 +122,10 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(ActivityFilter.All) }
-    var quick by rememberSaveable { mutableStateOf("") }
+    // Typing changes only the quick-add box: this state is never read out here.
+    val quick = rememberSaveable { mutableStateOf("") }
+    /** What stays in the quick-add box once the entry being edited is saved; null = the form wasn't opened from there. */
+    var quickRest by rememberSaveable { mutableStateOf<String?>(null) }
     var reviewId by rememberSaveable { mutableStateOf(initialReviewId) }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var ownTransfer by rememberSaveable { mutableStateOf(false) }
@@ -124,7 +136,12 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     var draft by rememberSaveable(stateSaver = draftSaver) { mutableStateOf<EntryDraft?>(null) }
     val ledger = actions.ledger
     val form = ui.form
-    fun openEntry(d: EntryDraft) { draft = d; route = "entry" }
+    fun openEntry(d: EntryDraft, rest: String? = null) {
+        // A new entry gets its id now: saving twice can't post twice, and Undo knows what to take back.
+        draft = if (d.editingId == null && d.newId == null) d.copy(newId = java.util.UUID.randomUUID().toString()) else d
+        quickRest = rest
+        route = "entry"
+    }
     fun closed(message: String?, undo: (() -> Unit)? = null): (String?) -> Unit = { err ->
         if (err == null) { route = null; if (message != null) toast = ToastUi(message, undo?.let { u -> { u(); toast = null } }) }
     }
@@ -133,7 +150,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     var openedEntry by remember { mutableStateOf<TxDetailUi?>(null) }
     LaunchedEffect(route, ui) {
         val id = route?.takeIf { it.startsWith("detail:") }?.removePrefix("detail:")
-        openedEntry = if (id == null || ledger == null) null else ledger.entry(id)
+        if (id != null && ledger != null) openedEntry = ledger.entry(id)
     }
     // History search (PRD §7.5). A new keystroke cancels the search still running.
     var historyQuery by rememberSaveable(stateSaver = historyQuerySaver) { mutableStateOf(HistoryQuery()) }
@@ -254,6 +271,26 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
         toast = ToastUi("Saved ${item.title} · ${item.amount}", undo = { actions.onUndoAccept(item); toast = null })
     }
 
+    val pages = rememberSaveableStateHolder()
+    val quickActions = remember(ledger) {
+        QuickAddActions(
+            quick,
+            read = ledger?.let { l -> { text -> l.readQuick(text) } },
+            save = { entries, report ->
+                ledger?.saveQuick(entries.map { it.draft }) { err ->
+                    report(err)
+                    if (err == null) {
+                        val one = entries.singleOrNull()
+                        toast = ToastUi(if (one != null) "Saved ${one.title}, ${one.amount}" else "Saved ${entries.size} entries") { ledger.undoSave(entries.mapNotNull { it.draft.newId }); toast = null }
+                    }
+                }
+            },
+            edit = { e ->
+                if (ledger == null) { actions.onQuickAdd(quick.value); quick.value = "" }
+                else openEntry(e?.draft ?: EntryDraft(), e?.rest)
+            },
+        )
+    }
     Box(Modifier.fillMaxSize().background(c.canvas)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -264,8 +301,15 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                 }
             }
             Box(Modifier.weight(1f)) {
-                Crossfade(if (settingsOpen) -1 else tab, animationSpec = motionSpec(200), label = "screen") { page ->
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 116.dp)) {
+                // The old screen goes at once and the new one fades in: two half-visible screens on top of each other is both
+                // unreadable and twice the drawing. Each screen keeps its scroll position and what was open.
+                val fade = motionSpec<Float>(180)
+                AnimatedContent(
+                    if (settingsOpen) -1 else tab,
+                    transitionSpec = { (fadeIn(fade) togetherWith ExitTransition.None).apply { targetContentZIndex = 1f } using null },
+                    label = "screen",
+                ) { page -> pages.SaveableStateProvider(page) {
+                    Column(Modifier.fillMaxSize().background(c.canvas).imePadding().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 116.dp)) {
                         when (page) {
                             -1 -> SettingsScreen(theme, onTheme, versionName, { settingsOpen = false }, ui.settings, ledger?.let { l ->
                                 SettingsActions(
@@ -296,18 +340,12 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                                 )
                             })
                             TAB_HOME -> HomeScreen(
-                                ui.home, filter, { filter = it }, quick, { quick = it },
-                                onQuickSubmit = {
-                                    val text = quick
-                                    when {
-                                        ledger == null -> { actions.onQuickAdd(text); quick = "" }
-                                        ui.home.needsSetup -> route = "account"
-                                        text.isBlank() -> openEntry(EntryDraft())
-                                        else -> ledger.prefill(text) { d -> quick = ""; openEntry(d) }
-                                    }
-                                },
+                                ui.home, filter, { filter = it }, quickActions,
                                 onRow = if (ledger != null) { row -> if (ui.details.containsKey(row.id)) route = "detail:${row.id}" } else null,
                                 onSetup = if (ledger != null) { { route = "account" } } else null,
+                                onSeeAll = if (ledger != null) { { historyQuery = HistoryQuery(open = true); tab = TAB_STATS } } else null,
+                                receipts = ui.receipts?.size ?: 0, onReceipts = { tab = TAB_INBOX },
+                                quickKey = form,
                             )
                             TAB_INBOX -> if (receiptActions != null && ui.receipts != null) ReceiptInboxScreen(
                                 ui.receipts,
@@ -333,12 +371,12 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                             )
                         }
                     }
-                }
+                } }
             }
         }
 
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            toast?.let { UndoToast(it.message, if (it.undo != null) "Undo" else null, { it.undo?.invoke() }) }
+            ToastHost(toast?.let { t -> ToastContent(t.message, if (t.undo != null) "Undo" else null) { t.undo?.invoke() } })
             FloatingNav(
                 listOf(NavItem("Home", IconKind.Home), NavItem("Inbox", IconKind.Inbox, badge = ui.receipts?.size ?: ui.inbox.size), NavItem("Owed", IconKind.Users), NavItem("Stats", IconKind.Chart)),
                 selectedIndex = tab,
@@ -346,8 +384,8 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
             )
         }
 
-        BottomSheet(sheetVisible, onDismiss = { reviewId = null }) {
-            reviewItem?.let { item ->
+        BottomSheet(reviewItem.takeIf { sheetVisible }, onDismiss = { reviewId = null }) { item ->
+            run {
                 ReviewSheetContent(
                     ReviewSheetUi(item, ui.reviewCategories, category ?: ui.reviewCategories.first(), ownTransfer, alwaysAsk),
                     onCategory = { category = it }, onOwnTransfer = { ownTransfer = it }, onAlwaysAsk = { alwaysAsk = it },
@@ -356,20 +394,21 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
             }
         }
 
-        if (ledger != null) BottomSheet(route != null, onDismiss = { route = null }) {
-            val r = route ?: return@BottomSheet
-            key(r) { LedgerSheet(r, ui, ledger, draft, openedEntry, onClose = { route = null }, openEntry = ::openEntry, closed = ::closed, showToast = { m, u -> toast = ToastUi(m, u?.let { f -> { f(); toast = null } }) }) }
+        // An older entry is read first, then its sheet opens with everything in it.
+        val detail = route?.takeIf { it.startsWith("detail:") }?.removePrefix("detail:")?.let { id -> openedEntry?.takeIf { it.id == id } ?: ui.details[id] }
+        val sheet = route?.takeIf { !it.startsWith("detail:") || detail != null }?.let { LedgerTarget(it, draft, detail) }
+        if (ledger != null) BottomSheet(sheet, onDismiss = { route = null }) { t ->
+            key(t.route, t.draft?.newId) { LedgerSheet(t.route, ui, ledger, t.draft, t.detail, onSavedEntry = { quickRest?.let { quick.value = it }; quickRest = null }, onClose = { route = null }, openEntry = ::openEntry, closed = ::closed, showToast = { m, u -> toast = ToastUi(m, u?.let { f -> { f(); toast = null } }) }) }
         }
 
-        if (receiptActions != null) BottomSheet(addSheet, onDismiss = { addSheet = false }) {
+        if (receiptActions != null) BottomSheet(Unit.takeIf { addSheet }, onDismiss = { addSheet = false }) {
             AddReceiptSheet(
                 onCamera = { addSheet = false; scan() },
                 onGallery = { addSheet = false; upload() },
             )
         }
 
-        if (receiptActions != null) BottomSheet(receiptId != null && receiptReview != null, onDismiss = { receiptId = null }) {
-            val r = receiptReview ?: return@BottomSheet
+        if (receiptActions != null) BottomSheet(receiptReview.takeIf { receiptId != null }, onDismiss = { receiptId = null }) { r ->
             key(r.id) {
                 ReceiptReviewSheet(
                     r, onClose = { receiptId = null },
@@ -389,10 +428,9 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
             }
         }
 
-        if (ledger != null) BottomSheet(fileSheet != null, onDismiss = ::closeFileSheet) {
-            val sheet = fileSheet ?: return@BottomSheet
-            key(sheet) {
-                when (sheet) {
+        if (ledger != null) BottomSheet(fileSheet, onDismiss = ::closeFileSheet) { file ->
+            key(file) {
+                when (file) {
                     "password" -> BackupPasswordSheet(ui.settings?.backupPassword == true, ::closeFileSheet) { pw, report ->
                         ledger.setBackupPassword(pw) { err ->
                             report(err)
@@ -403,7 +441,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                         fileSheet = null
                         openBackup.launch(arrayOf("*/*"))
                     }
-                    "restore-pw", "restore-pw-wrong" -> RestorePasswordSheet(sheet == "restore-pw-wrong", ::closeFileSheet) { pw ->
+                    "restore-pw", "restore-pw-wrong" -> RestorePasswordSheet(file == "restore-pw-wrong", ::closeFileSheet) { pw ->
                         restorePassword = pw
                         restoreSource?.let { check(it, pw) } ?: closeFileSheet()
                     }
@@ -426,7 +464,8 @@ private fun LedgerSheet(
     ui: AppUi,
     ledger: LedgerActions,
     draft: EntryDraft?,
-    opened: TxDetailUi?,
+    detail: TxDetailUi?,
+    onSavedEntry: () -> Unit,
     onClose: () -> Unit,
     openEntry: (EntryDraft) -> Unit,
     closed: (String?, (() -> Unit)?) -> (String?) -> Unit,
@@ -435,24 +474,22 @@ private fun LedgerSheet(
     val form = ui.form ?: return
     val parts = route.split(":", limit = 4)
     when (parts[0]) {
-        "entry" -> EntrySheet(form, draft ?: EntryDraft(), onClose) { d, report ->
+        "entry" -> EntrySheet(form, draft ?: EntryDraft(), onClose, amountText = ledger::amountText) { d, report ->
             ledger.save(d) { err ->
                 report(err)
-                when {
-                    d.editingId != null -> closed("Changes saved", null)(err)
-                    d.newId != null -> closed("Duplicated") { ledger.delete(d.newId) {} }(err)
-                    else -> closed("Saved", null)(err)
-                }
+                if (err == null) onSavedEntry()
+                val undo = d.newId?.takeIf { d.editingId == null }?.let { id -> { ledger.undoSave(listOf(id)) } }
+                closed(when { d.editingId != null -> "Changes saved"; d.duplicate -> "Duplicated"; else -> "Saved" }, undo)(err)
             }
         }
         "detail" -> {
-            val detail = opened?.takeIf { it.id == parts.getOrNull(1) } ?: ui.details[parts.getOrNull(1)] ?: return
+            if (detail == null) return
             DetailSheet(detail, onClose, onEdit = { openEntry(detail.draft) }, onDelete = {
                 ledger.delete(detail.id) { err ->
                     if (err == null) { onClose(); showToast("Deleted ${detail.title}") { ledger.undoDelete(detail.id) } } else showToast(err, null)
                 }
             }, onDuplicate = {
-                openEntry(detail.draft.copy(editingId = null, dateText = "", newId = java.util.UUID.randomUUID().toString()))
+                openEntry(detail.draft.copy(editingId = null, dateText = "", newId = java.util.UUID.randomUUID().toString(), duplicate = true))
             }, onBookmark = {
                 val mark = detail.bookmarkId
                 if (mark == null) ledger.bookmark(detail.id) { err -> if (err == null) onClose(); showToast(err ?: "Bookmarked. Pick it when you add a new entry.", null) }
@@ -465,7 +502,7 @@ private fun LedgerSheet(
             val dir = OwedDirection.valueOf(parts[1])
             val full = parts[2] == "full"
             val list = if (dir == OwedDirection.OwedToMe) ui.owed.people else ui.owed.iOwe
-            val person = list.firstOrNull { it.id == parts.getOrNull(3) } ?: return
+            val person = remember { list.firstOrNull { it.id == parts.getOrNull(3) } } ?: return // stays as it was when opened, also once settled
             RepaySheet(person, full, form.accounts, form.defaultAccountId, onClose) { amount, account, report ->
                 ledger.repay(person.name, dir, amount, account) { err -> report(err); closed("Repayment saved", null)(err) }
             }
@@ -477,7 +514,7 @@ private fun LedgerSheet(
             ledger.addBill(name, amount, day, monthly) { err -> report(err); closed("Added $name", null)(err) }
         }
         "paybill" -> {
-            val bill = ui.settings?.bills?.firstOrNull { it.id == parts.getOrNull(1) } ?: return
+            val bill = remember { ui.settings?.bills?.firstOrNull { it.id == parts.getOrNull(1) } } ?: return // stays as it was when opened, also once paid
             PayBillSheet(bill, form.accounts, form.defaultAccountId, onClose) { account, report ->
                 ledger.payBill(bill.id, account) { err -> report(err); closed("Paid ${bill.name}") { ledger.undoPayBill(bill.id) }(err) }
             }
