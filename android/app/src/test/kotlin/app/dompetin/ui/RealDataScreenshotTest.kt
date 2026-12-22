@@ -19,11 +19,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.room3.Room
@@ -115,7 +115,7 @@ class RealDataScreenshotTest {
 
     private fun shell(file: String, tab: Int) {
         val ui = c.state.value!!
-        val actions = AppActions({}, {}, {}, null, null, {}, {}, ledger = c)
+        val actions = AppActions({}, {}, null, null, {}, {}, ledger = c)
         compose.setContent { DompetinShell(ui, actions, versionName = "test", initialTab = tab, initialTheme = ThemeChoice.Light) }
         compose.mainClock.advanceTimeBy(1000)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/real-$file-light.png")
@@ -129,7 +129,7 @@ class RealDataScreenshotTest {
     @Test fun homeBreakdownDark() {
         seed()
         val ui = c.state.value!!
-        shot("home-breakdown", dark = true) { HomeScreen(ui.home, ActivityFilter.All, {}, QuickAddActions(mutableStateOf(""), null, { _, _ -> }, {}), initialShowHow = true) }
+        shot("home-breakdown", dark = true) { HomeScreen(ui.home, ActivityFilter.All, {}, null, initialShowHow = true) }
     }
     @Test fun settings() { seed(); val ui = c.state.value!!; shot("settings") { SettingsScreen(ThemeChoice.System, {}, "0.2.0", {}, ui.settings, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) } }
     @Test @Config(qualifiers = "w411dp-h2400dp") fun settingsFull() { seed(); val ui = c.state.value!!; shot("settings-full") { SettingsScreen(ThemeChoice.System, {}, "0.3.0", {}, ui.settings, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) } }
@@ -140,12 +140,12 @@ class RealDataScreenshotTest {
     @Test fun entrySheet() {
         seed()
         val ui = c.state.value!!
-        shot("entry") { EntrySheet(ui.form!!, EntryDraft(EntryKind.Expense, "35000", "Lunch", "cat-food"), {}, c::amountText) { _, _ -> } }
+        shot("entry") { EntrySheet(ui.form!!, EntryDraft(EntryKind.Expense, "35000", "Lunch", "cat-food", editingId = "x"), {}, c::amountText) { _, _ -> } }
     }
     @Test fun lentSheet() {
         seed()
         val ui = c.state.value!!
-        shot("entry-lent", dark = true) { EntrySheet(ui.form!!, EntryDraft(EntryKind.Lent, "100000", person = "Father"), {}) { _, _ -> } }
+        shot("entry-lent", dark = true) { EntrySheet(ui.form!!, EntryDraft(EntryKind.Lent, "100000", person = "Father", editingId = "x"), {}) { _, _ -> } }
     }
     @Test fun passwordSheet() = shot("backup-password") { BackupPasswordSheet(true, {}, { _, _ -> }) }
     @Test fun restoreListSheet() = shot("restore-list") {
@@ -191,7 +191,7 @@ class RealDataScreenshotTest {
 
     /** The whole shell with history open: type, filter, open an entry, duplicate, bookmark and undo, all on the real ledger. */
     private fun live(tab: Int = 3, theme: ThemeChoice = ThemeChoice.Light) {
-        val actions = AppActions({}, {}, {}, null, null, {}, {}, ledger = c)
+        val actions = AppActions({}, {}, null, null, {}, {}, ledger = c)
         compose.setContent { val ui by c.state.collectAsState(); DompetinShell(ui!!, actions, versionName = "test", initialTab = tab, initialTheme = theme) }
     }
     private fun waitText(text: String, n: Int = 1) = compose.waitUntil(15_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().size >= n }
@@ -244,93 +244,92 @@ class RealDataScreenshotTest {
         waitText("Hide entries (1)")
     }
 
-    private val box get() = compose.onNodeWithContentDescription("Quick add")
+    private fun field(label: String) = compose.onNodeWithContentDescription(label)
+    private fun waitFocus(label: String) = compose.waitUntil(10_000) { runCatching { field(label).assertIsFocused() }.isSuccess }
 
-    /** Type two entries, see both, save both with one tap, take both back. */
-    @Test fun quickAddTwoEntriesInOneLine() {
-        seed(); live(tab = 0)
-        val before = c.state.value!!.home.safeToSpend
-        // Opening the box shows one short hint in it and adds one row of names, no more.
-        fun monthTop() = compose.onNodeWithText("Recent activity").fetchSemanticsNode().positionInRoot.y
-        val closed = monthTop()
-        box.performClick()
-        waitText(HINTS[0])
-        compose.onNodeWithText("What did you spend?").assertDoesNotExist()
-        save("quick-open-light")
-        val row = with(compose.density) { 56.dp.toPx() }
-        assertEquals(closed + row, monthTop(), 1f)
-        box.performTextInput("kopi 25k, bus 5k")
-        waitText("Save 2 entries")
-        compose.onNodeWithText("Expense, Transport, from Cash").assertExists()
-        save("quick-two-light")
-        compose.onNodeWithText("Save 2 entries").performClick()
-        waitText("Saved 2 entries")
-        check(c.state.value!!.home.activity.take(2).map { it.title }.toSet() == setOf("Kopi", "Bus"))
-        waitGone("Save 2 entries")
-        save("quick-saved-light")
-        compose.onNodeWithText("Undo").performClick()
-        compose.waitUntil(15_000) { c.state.value!!.home.safeToSpend == before }
-    }
-
-    /** Something logged before: tap it, type the amount, Done. */
-    @Test fun tappingANameUsedBeforeOnlyAsksHowMuch() {
+    /** The user's example: tap Got, type the amount, tap Sangu, Save. Everything else comes back from last time. */
+    @Test fun gotSanguInFourSteps() {
         seed()
         act { c.save(EntryDraft(EntryKind.Income, "500000", "Sangu", "cat-freelance", c.state.value!!.form!!.accounts.first { it.label == "GoPay" }.id), it) }
         act { c.save(EntryDraft(EntryKind.Expense, "5000", "Bus", "cat-transport", c.state.value!!.form!!.accounts.first { it.label == "Cash" }.id), it) }
+        val before = c.state.value!!.home.activity.size
         live(tab = 0)
-        box.performClick()
-        waitText("+ Sangu")
-        save("quick-names-light")
-        box.performTextInput("sa")
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Kopi Kenangan").fetchSemanticsNodes().size == 1 } // only the one in the activity list
-        compose.onNodeWithText("+ Sangu").performClick()
-        waitText("Income, Freelance, into GoPay")
-        box.assertTextEquals("Sangu")
-        val amount = compose.onNodeWithContentDescription("Amount for Sangu")
-        compose.waitUntil(10_000) { runCatching { amount.assertIsFocused() }.isSuccess }
-        amount.performTextInput("300000")
-        waitText("+Rp 300.000")
-        save("quick-names-asked-light")
-        amount.performImeAction()
-        waitText("Saved Sangu, +Rp 300.000")
+        compose.onNodeWithText("Got").performClick()
+        waitFocus("How much")
+        waitText("No category, into Cash, today")
+        compose.onAllNodesWithText("Bus").assertCountEquals(1) // only in the list behind: spending isn't offered here
+        save("add-got-light")
+        field("How much").performTextInput("300000")
+        waitText("Rp 300.000")
+        compose.onAllNodesWithText("Sangu").onLast().performClick()
+        waitText("Freelance, into GoPay, today")
+        save("add-got-filled-light")
+        compose.onNodeWithText("Save").performClick()
+        waitText("Saved Sangu")
+        val a = c.state.value!!.home.activity
+        assertEquals(listOf(before + 1, "Sangu", "+Rp 300.000", "Freelance"), listOf(a.size, a.first().title, a.first().amount, a.first().badge.label))
+        compose.onNodeWithText("Undo").performClick()
+        compose.waitUntil(15_000) { c.state.value!!.home.activity.size == before }
     }
 
-    /** Only the label: Done asks for the amount in place, Done again saves. */
-    @Test fun quickAddAsksHowMuch() {
-        seed(); live(tab = 0)
-        box.performTextInput("kopi")
-        waitText("Expense, Food, from Cash")
-        compose.onNodeWithText("Save").assertIsNotEnabled()
-        box.performImeAction()
-        val amount = compose.onNodeWithContentDescription("Amount for Kopi")
-        amount.assertIsFocused()
-        save("quick-ask-light")
-        amount.performTextInput("25000")
-        waitText("−Rp 25.000")
-        amount.assertIsFocused()
-        save("quick-asked-light")
-        amount.performImeAction()
-        waitText("Saved Kopi, −Rp 25.000")
-        check(c.state.value!!.home.activity.first().title == "Kopi")
-        box.assertTextEquals("")
-    }
-
-    /** The unclear one is opened in the form; saving it there leaves the other one in the box. */
-    @Test fun quickAddUnclearEntryIsFixedInTheForm() {
+    /** Keyboard only: amount, Next, name, Done. A missing zero is pointed out on the way. */
+    @Test fun spentWithTheKeyboardAlone() {
         seed(); live(tab = 0, theme = ThemeChoice.Dark)
-        box.performTextInput("kopi 25, bus 5k")
-        waitText("That's only Rp 25. For thousands, write k or rb after the number.")
-        save("quick-unclear-dark")
-        compose.onNodeWithText("Save 2 entries").assertIsNotEnabled()
-        box.performImeAction() // Done on the keyboard opens what needs fixing, never saves it
-        waitText("New entry")
-        compose.onNodeWithContentDescription("Amount").performTextReplacement("25000")
+        compose.onAllNodesWithText("Spent")[0].performClick()
+        waitFocus("How much")
+        field("How much").performTextInput("25")
+        waitText("That's only Rp 25. Type the zeros too, like 25000.")
+        save("add-spent-dark")
+        field("How much").performTextInput("000")
         waitText("Rp 25.000")
-        compose.onAllNodesWithText("Save")[0].performClick()
-        waitGone("New entry")
-        waitText("Expense, Transport, from Cash")
-        box.assertTextEquals("bus 5k")
-        check(c.state.value!!.home.activity.first().let { it.title == "Kopi" && it.amount == "−Rp 25.000" })
+        waitGone("That's only Rp 25. Type the zeros too, like 25000.")
+        field("How much").performImeAction()
+        waitFocus("What for")
+        field("What for").performTextInput("bakso")
+        waitText("Food, from Cash, today")
+        field("What for").performImeAction()
+        waitText("Saved Bakso")
+        assertEquals("Bakso" to "−Rp 25.000", c.state.value!!.home.activity.first().let { it.title to it.amount })
+    }
+
+    /** What is changed by hand stays, whatever name comes after it. */
+    @Test fun aCategoryChosenByHandIsKept() {
+        seed(); live(tab = 0)
+        compose.onAllNodesWithText("Spent")[0].performClick()
+        waitText("No category, from Cash, today")
+        compose.onNodeWithText("Change").performClick()
+        waitText("Transport")
+        compose.onNodeWithText("Transport").performScrollTo().performClick()
+        waitText("Transport, from Cash, today")
+        save("add-change-light")
+        field("What for").performTextInput("kopi")
+        compose.waitForIdle()
+        waitText("Transport, from Cash, today")
+    }
+
+    @Test fun lendAndTransfer() {
+        seed(); live(tab = 0)
+        compose.onNodeWithText("Lend").performClick()
+        waitText("I borrowed")
+        field("How much").performTextInput("20000")
+        compose.onAllNodesWithText("Budi").onLast().performClick()
+        compose.onNodeWithText("I borrowed").performClick()
+        waitText("Into Cash, today")
+        save("add-lend-light")
+        compose.onNodeWithText("Save").performClick()
+        waitText("Saved Budi")
+        assertEquals("+Rp 20.000", c.state.value!!.home.activity.first().amount)
+        waitGone("I borrowed")
+
+        compose.onAllNodesWithText("Transfer")[0].performClick()
+        waitText("To")
+        field("How much").performTextInput("100000")
+        compose.onNodeWithText("Save").performClick()
+        waitText("Choose the account to move money to.") // three accounts: not guessed
+        save("add-transfer-light")
+        compose.onAllNodesWithText("Savings").onLast().performClick()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(15_000) { c.state.value!!.home.activity.first().title == "To Savings" }
     }
 
     /** The sheet slides away with its contents, and the toast doesn't blink out: checked mid-animation. */
@@ -359,7 +358,7 @@ class RealDataScreenshotTest {
         seed()
         act { c.bookmark(c.state.value!!.home.activity.first { r -> r.title == "Kopi Kenangan" }.id, it) }
         live(tab = 0)
-        compose.onNodeWithContentDescription("Add entry").performClick()
+        compose.onAllNodesWithText("Spent")[0].performClick()
         waitText("Bookmarks")
         compose.onNodeWithText("Kopi Kenangan · Rp 28.000").performClick()
         waitText("28000")

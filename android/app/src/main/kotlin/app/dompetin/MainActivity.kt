@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
         // Scan / Upload come from the receipt queue (actions.receipts); the demo-only callbacks stay null.
         val actions = AppActions(
-            onAccept = {}, onUndoAccept = {}, onQuickAdd = {}, onScan = null, onUpload = null,
+            onAccept = {}, onUndoAccept = {}, onScan = null, onUpload = null,
             onPartialPay = {}, onMarkRepaid = {}, ledger = controller, receipts = controller,
         )
         if (savedInstanceState == null) handleShare(intent)

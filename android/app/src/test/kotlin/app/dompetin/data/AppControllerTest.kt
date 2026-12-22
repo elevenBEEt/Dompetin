@@ -9,7 +9,11 @@ import app.dompetin.database.DompetinDatabase
 import app.dompetin.database.LedgerRepository
 import app.dompetin.database.TransactionEntity
 import app.dompetin.ui.AccountKindUi
+import app.dompetin.ui.AmountUi
 import app.dompetin.ui.AppUi
+import app.dompetin.ui.NameDefaults
+import app.dompetin.ui.QuickLabelUi
+import app.dompetin.ui.offersFor
 import app.dompetin.ui.BackupCheck
 import app.dompetin.ui.BackupSource
 import app.dompetin.ui.EntryDraft
@@ -88,7 +92,6 @@ class AppControllerTest {
         withTimeout(20_000) { d.await() }
     }
 
-    private fun read(text: String) = runBlocking { withTimeout(20_000) { c.readQuick(text) } }
 
     private fun account(name: String = "Cash", balance: String = "1000000", kind: AccountKindUi = AccountKindUi.Cash, include: Boolean = true) =
         assertNull(act { c.addAccount(name, kind, balance, include, it) })
@@ -109,27 +112,6 @@ class AppControllerTest {
         assertTrue(ui.home.dailyLine!!.contains("12 days")) // Jan 20..31
     }
 
-    @Test
-    fun quickAddShowsExactlyWhatItWillSave() {
-        account()
-        account("GoPay", "0", AccountKindUi.EWallet)
-        val gopay = ui.form!!.accounts.first { it.label == "GoPay" }.id
-        read("kopi 25k").single().let {
-            assertEquals(listOf("Kopi", "Expense, Food, from Cash", "−Rp 25.000", null), listOf(it.title, it.meta, it.amount, it.problem))
-            assertEquals(EntryDraft(EntryKind.Expense, "25000", "Kopi", "cat-food", cash(), newId = it.draft.newId), it.draft)
-        }
-        read("gaji 5jt gopay").single().let { assertEquals(listOf("Income, into GoPay", "+Rp 5.000.000"), listOf(it.meta, it.amount)); assertEquals(gopay, it.draft.accountId) }
-        read("transfer cash to gopay 100k").single().let {
-            assertEquals(listOf("To GoPay", "Transfer, Cash → GoPay", "Rp 100.000", null), listOf(it.title, it.meta, it.amount, it.problem))
-        }
-        // Moving money into the default account: where it comes from is asked, not guessed.
-        assertEquals("From which account? Write “from” and its name.", read("topup cash 50k").single().problem)
-        assertEquals("That's only Rp 25. For thousands, write k or rb after the number.", read("kopi 25").single().problem)
-        assertEquals("Who did you lend it to?", read("lent 50k").single().problem)
-        assertEquals(listOf("bus 5k", "kopi 25k"), read("kopi 25k, bus 5k").map { it.rest })
-        assertTrue(read("  ").isEmpty())
-    }
-
     /** The user's example: sangu was income once, so next time only the amount is missing. */
     @Test
     fun aNameUsedBeforeComesBackAsItWasLastTime() {
@@ -137,30 +119,63 @@ class AppControllerTest {
         account("Bank", "0", AccountKindUi.Bank)
         val (cash, bank) = listOf("Cash", "Bank").map { n -> ui.form!!.accounts.first { it.label == n }.id }
         val freelance = ui.form!!.incomeCategories.first { it.label == "Freelance" }.id
-        fun read(text: String, vararg a: Pair<String, String>) = runBlocking { withTimeout(20_000) { c.readQuick(text, a.toMap()) } }
+        fun defaults(kind: EntryKind, name: String) = runBlocking { withTimeout(20_000) { c.defaultsFor(kind, name) } }
         fun log(kind: EntryKind, note: String, category: String?, account: String) = assertNull(act { c.save(EntryDraft(kind, "10000", note, category, account), it) })
-        assertEquals("Expense, from Cash", read("sangu").single().meta)
+        assertEquals(NameDefaults(), defaults(EntryKind.Income, "sangu"))
+        assertEquals("a guess from the word", NameDefaults("cat-food"), defaults(EntryKind.Expense, "kopi"))
 
         log(EntryKind.Income, "Sangu", freelance, bank)
-        log(EntryKind.Expense, "Toko 88", "cat-food", cash)
-        log(EntryKind.Expense, "Budi pinjam", null, cash)
-        // Names the box would read as an amount, or question, are not offered.
-        assertEquals(listOf(app.dompetin.ui.QuickLabelUi("Sangu", income = true, recent = true)), ui.form!!.labels)
-        val e = read("sangu", "0:sangu" to "500000").single()
-        assertEquals(listOf("Income, Freelance, into Bank", "+Rp 500.000", null), listOf(e.meta, e.amount, e.problem))
-        assertNull(act { c.saveQuick(listOf(e.draft), it) })
-        assertEquals("+Rp 500.000", ui.home.activity.first().amount)
-
-        // What this text says wins over last time.
-        assertEquals("Income, Freelance, into Cash", read("sangu 5k cash").single().meta)
-        // Corrected once: that is what comes back. "+" still means income.
-        log(EntryKind.Expense, "sangu", "cat-food", cash)
-        assertEquals("Expense, Food, from Cash", read("Sangu 5k").single().meta)
-        assertEquals(EntryKind.Income, read("sangu +5k").single().draft.kind)
-        assertEquals(1, ui.form!!.labels.count { it.label.equals("sangu", ignoreCase = true) })
+        log(EntryKind.Expense, "Toko 88", "cat-bills", cash)
+        assertEquals(listOf(QuickLabelUi("Toko 88", income = false, recent = true), QuickLabelUi("Sangu", income = true, recent = true)), ui.form!!.labels)
+        assertEquals(NameDefaults(freelance, bank), defaults(EntryKind.Income, " sangu "))
+        assertEquals("last time was income, so it says nothing about spending", NameDefaults(), defaults(EntryKind.Expense, "sangu"))
+        assertEquals(NameDefaults("cat-bills", cash), defaults(EntryKind.Expense, "toko 88"))
+        // Corrected once: that is what comes back.
+        log(EntryKind.Expense, "kopi", "cat-bills", bank)
+        assertEquals(NameDefaults("cat-bills", bank), defaults(EntryKind.Expense, "Kopi"))
+        // An account that is gone is not brought back.
+        assertNull(act { c.archiveAccount(bank, it) })
+        assertEquals(NameDefaults("cat-bills", null), defaults(EntryKind.Expense, "Kopi"))
         // Deleted entries are forgotten.
-        ui.home.activity.filter { it.title.equals("sangu", ignoreCase = true) }.forEach { t -> assertNull(act { c.delete(t.id, it) }) }
-        assertTrue(ui.form!!.labels.none { it.label.equals("sangu", ignoreCase = true) })
+        ui.home.activity.filter { it.title == "kopi" }.forEach { t -> assertNull(act { c.delete(t.id, it) }) }
+        assertTrue(ui.form!!.labels.none { it.label == "kopi" })
+    }
+
+    @Test
+    fun addingPostsOnceKnowsThePersonAndCanBeUndone() {
+        account()
+        account("Bank", "0", AccountKindUi.Bank)
+        val (cash, bank) = listOf("Cash", "Bank").map { n -> ui.form!!.accounts.first { it.label == n }.id }
+        val kopi = EntryDraft(EntryKind.Expense, "25000", "kopi susu", "cat-food", cash, newId = "k1")
+        assertNull(act { c.add(kopi, false, it) })
+        assertNull(act { c.add(kopi, false, it) }) // a second tap, or a retry after the app was killed
+        assertEquals("Kopi susu", ui.home.activity.single().title)
+        assertEquals("Rp 975.000", ui.home.safeToSpend)
+
+        assertNull(act { c.add(EntryDraft(EntryKind.Lent, "50000", person = "budi", accountId = cash, newId = "l1"), false, it) })
+        assertNull(act { c.add(EntryDraft(EntryKind.Lent, "10000", person = "BUDI ", accountId = cash, newId = "l2"), false, it) })
+        assertEquals("Budi" to "Rp 60.000", ui.owed.people.single().let { it.name to it.amount })
+        assertEquals("Rp 25.000", ui.home.spent) // the loan isn't spending
+
+        assertNull(act { done -> c.undoSave(listOf("k1")); c.refreshAsync().invokeOnCompletion { done(null) } })
+        assertEquals("Rp 0", ui.home.spent)
+        assertEquals("Enter the person's name.", act { c.add(EntryDraft(EntryKind.Lent, "5000", accountId = cash, newId = "l3"), false, it) })
+
+        // Only an account chosen by hand becomes the usual one; one that came back with a name doesn't.
+        assertNull(act { c.add(EntryDraft(EntryKind.Income, "5000", "sangu", null, bank, newId = "s1"), false, it) })
+        assertEquals(cash, ui.form!!.defaultAccountId)
+        assertNull(act { c.add(EntryDraft(EntryKind.Income, "5000", "sangu", null, bank, newId = "s2"), true, it) })
+        assertEquals(bank, ui.form!!.defaultAccountId)
+    }
+
+    @Test
+    fun amountsWithoutTheirZerosAreQuestioned() {
+        account()
+        fun read(t: String) = runBlocking { withTimeout(20_000) { c.readAmount(t) } }
+        assertEquals(AmountUi("Rp 25.000"), read("25000"))
+        assertEquals(AmountUi("Rp 25.000"), read("25k"))
+        assertEquals(AmountUi("Rp 25", "That's only Rp 25. Type the zeros too, like 25000."), read("25"))
+        assertNull(read("."))
     }
 
     /** Most used first; what wasn't logged for 90 days is no longer offered, only found by typing. */
@@ -181,71 +196,13 @@ class AppControllerTest {
 
     @Test
     fun offersFollowWhatIsBeingTyped() {
-        val l = listOf("Kopi", "Sangu", "Es kopi susu").map { app.dompetin.ui.QuickLabelUi(it, false, true) } + app.dompetin.ui.QuickLabelUi("Sandal", false, recent = false)
-        fun names(t: String) = app.dompetin.ui.offersFor(t, l).map { it.label }
-        assertEquals(listOf("Kopi", "Sangu", "Es kopi susu"), names("")) // Sandal wasn't used lately …
-        assertEquals(listOf("Sangu", "Sandal"), names("sa")) // … but typing finds it
-        assertEquals(listOf("Kopi", "Es kopi susu"), names("bus 5k, kop"))
-        assertEquals(emptyList<String>(), names("kopi"))
-        assertEquals(emptyList<String>(), names("kopi 25k"))
-        assertEquals("Sangu", app.dompetin.ui.withOffer("sa", "Sangu"))
-        assertEquals("bus 5k, Kopi", app.dompetin.ui.withOffer("bus 5k, kop", "Kopi"))
-    }
-
-    /** A hint must never suggest something the box can't save, also with only one account. */
-    @Test
-    fun everyQuickAddHintCanBeSavedAsItIs() {
-        account()
-        app.dompetin.ui.HINTS.flatMap { h ->
-            val read = runBlocking { withTimeout(20_000) { c.readQuick(h.substringAfter("“").substringBefore("”")) } }
-            read.forEach { assertNull(h, it.problem) }
-            read.map { it.draft.kind }
-        }.let { assertEquals(listOf(EntryKind.Expense, EntryKind.Expense, EntryKind.Expense, EntryKind.Lent, EntryKind.Income), it) }
-    }
-
-    @Test
-    fun quickAddAsksHowMuchWhenOnlyTheLabelIsTyped() {
-        account()
-        fun read(text: String, vararg answers: Pair<String, String>) = runBlocking { withTimeout(20_000) { c.readQuick(text, answers.toMap()) } }
-        read("kopi").single().let { assertEquals(listOf(true, "How much?", null, "Expense, Food, from Cash"), listOf(it.askAmount, it.problem, it.amount, it.meta)) }
-        val e = read("kopi", "0:kopi" to "25000").single()
-        assertEquals(listOf("Kopi", "−Rp 25.000", null, true), listOf(e.title, e.amount, e.problem, e.askAmount))
-        assertNull(act { c.saveQuick(listOf(e.draft), it) })
-        assertEquals("Rp 975.000", ui.home.safeToSpend)
-
-        // An answer belongs to one entry: not to another one, and not to a label that was changed since.
-        read("kopi, bus 5k, roti", "2:roti" to "7000").let { l -> assertEquals(listOf(null, "−Rp 5.000", "−Rp 7.000"), l.map { it.amount }) }
-        assertNull(read("kopi susu", "0:kopi" to "25000").single().amount)
-        // A slip is asked about, not saved, and the other questions still come.
-        assertEquals("That's only Rp 25. Type it in full, like 25000.", read("kopi", "0:kopi" to "25").single().problem)
-        assertEquals("Type a number, like 25000.", read("kopi", "0:kopi" to ".").single().problem)
-        assertEquals("Who did you lend it to?", read("lent", "0:lent" to "50000").single().problem)
-        // Opening one entry in the form keeps the other one's answer.
-        assertEquals("kopi Rp25000", read("kopi, bus 5k", "0:kopi" to "25000")[1].rest)
-    }
-
-    @Test
-    fun quickAddSavesAllEntriesOnceOrNoneAndUndoTakesThemBack() {
-        account()
-        val entries = read("kopi 25k, bus 5k, lent budi 50k").map { it.draft }
-        assertNull(act { c.saveQuick(entries, it) })
-        assertEquals("Rp 920.000", ui.home.safeToSpend)
-        assertEquals("Rp 30.000", ui.home.spent) // the loan isn't spending
-        assertEquals("Budi", ui.owed.people.single().name)
-        assertNull(act { c.saveQuick(entries, it) }) // a second tap, or a retry after the app was killed
-        assertEquals(3, ui.home.activity.size)
-
-        // The same person, however it is typed.
-        assertNull(act { c.saveQuick(read("lent BUDI 10k").map { it.draft }, it) })
-        assertEquals("Rp 60.000", ui.owed.people.single().amount)
-
-        assertNull(act { done -> c.undoSave(entries.map { it.newId!! }); c.refreshAsync().invokeOnCompletion { done(null) } })
-        assertEquals("Rp 990.000", ui.home.safeToSpend)
-
-        // One entry that can't be saved keeps the others out too.
-        val bad = read("roti 5k, teh 3k").map { it.draft }.let { listOf(it[0], it[1].copy(accountId = "gone")) }
-        assertNotNull(act { c.saveQuick(bad, it) })
-        assertEquals("Rp 990.000", ui.home.safeToSpend)
+        val l = listOf("Kopi", "Sangu", "Es kopi susu").map { QuickLabelUi(it, false, true) } + QuickLabelUi("Sandal", false, recent = false)
+        assertEquals(listOf("Kopi", "Sangu", "Es kopi susu"), offersFor("", l)) // Sandal wasn't used lately …
+        assertEquals(listOf("Sangu", "Sandal"), offersFor("sa", l)) // … but typing finds it
+        assertEquals(listOf("Kopi", "Es kopi susu"), offersFor("kop", l))
+        assertEquals("chosen: it stays in the row", listOf("Kopi", "Sangu", "Es kopi susu"), offersFor("kopi ", l))
+        assertEquals(listOf("Kopi", "Sangu", "Es kopi susu", "Sandal"), offersFor("sandal", l))
+        assertEquals(emptyList<String>(), offersFor("bakso", l))
     }
 
     @Test

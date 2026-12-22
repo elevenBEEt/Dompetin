@@ -17,7 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-enum class IconKind { Lock, Scan, Settings, Home, Inbox, Users, Chart, Upload, ChevronDown, ArrowUp, ArrowDown, Plus, Check, Back }
+enum class IconKind { Lock, Scan, Settings, Home, Inbox, Users, Chart, Upload, ChevronDown, ArrowUp, ArrowDown, Plus, Check, Back, Swap }
 
 /** Line icons on a 24-unit grid, 1.8 stroke, round caps (matches the mockup's inline SVG style). */
 @Composable
@@ -77,6 +77,10 @@ fun DompetinIcon(kind: IconKind, tint: Color, modifier: Modifier = Modifier, siz
                 IconKind.ArrowDown -> { p { moveTo(12f, 5f); lineTo(12f, 19f) }; p { moveTo(6f, 13f); lineTo(12f, 19f); lineTo(18f, 13f) } }
                 IconKind.Plus -> { p { moveTo(12f, 5f); lineTo(12f, 19f) }; p { moveTo(5f, 12f); lineTo(19f, 12f) } }
                 IconKind.Check -> p { moveTo(5f, 12.5f); lineTo(9.5f, 17f); lineTo(19f, 7f) }
+                IconKind.Swap -> {
+                    p { moveTo(5f, 9f); lineTo(19f, 9f) }; p { moveTo(15f, 5f); lineTo(19f, 9f); lineTo(15f, 13f) }
+                    p { moveTo(19f, 16f); lineTo(5f, 16f) }; p { moveTo(9f, 12f); lineTo(5f, 16f); lineTo(9f, 20f) }
+                }
                 IconKind.Back -> p { moveTo(15f, 5f); lineTo(8f, 12f); lineTo(15f, 19f) }
             }
         }

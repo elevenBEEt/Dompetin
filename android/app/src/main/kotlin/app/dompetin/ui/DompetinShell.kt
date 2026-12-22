@@ -68,13 +68,12 @@ data class AppUi(
 data class AppActions(
     val onAccept: (InboxItemUi) -> Unit,
     val onUndoAccept: (InboxItemUi) -> Unit,
-    val onQuickAdd: (String) -> Unit,
     /** null hides Scan / Upload (no OCR in this build: no button may do nothing). */
     val onScan: (() -> Unit)?,
     val onUpload: (() -> Unit)?,
     val onPartialPay: (OwedPersonUi) -> Unit,
     val onMarkRepaid: (OwedPersonUi) -> Unit,
-    /** Real ledger; when set, quick add / rows / Owed / Settings open the real forms. */
+    /** Real ledger; when set, the add buttons / rows / Owed / Settings open the real forms. */
     val ledger: LedgerActions? = null,
     /** Real receipt queue (camera, gallery, review); null in the demo. */
     val receipts: ReceiptActions? = null,
@@ -122,10 +121,6 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(ActivityFilter.All) }
-    // Typing changes only the quick-add box: this state is never read out here.
-    val quick = rememberSaveable { mutableStateOf("") }
-    /** What stays in the quick-add box once the entry being edited is saved; null = the form wasn't opened from there. */
-    var quickRest by rememberSaveable { mutableStateOf<String?>(null) }
     var reviewId by rememberSaveable { mutableStateOf(initialReviewId) }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var ownTransfer by rememberSaveable { mutableStateOf(false) }
@@ -136,10 +131,9 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     var draft by rememberSaveable(stateSaver = draftSaver) { mutableStateOf<EntryDraft?>(null) }
     val ledger = actions.ledger
     val form = ui.form
-    fun openEntry(d: EntryDraft, rest: String? = null) {
+    fun openEntry(d: EntryDraft) {
         // A new entry gets its id now: saving twice can't post twice, and Undo knows what to take back.
         draft = if (d.editingId == null && d.newId == null) d.copy(newId = java.util.UUID.randomUUID().toString()) else d
-        quickRest = rest
         route = "entry"
     }
     fun closed(message: String?, undo: (() -> Unit)? = null): (String?) -> Unit = { err ->
@@ -272,25 +266,6 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     }
 
     val pages = rememberSaveableStateHolder()
-    val quickActions = remember(ledger) {
-        QuickAddActions(
-            quick,
-            read = ledger?.let { l -> { text, amounts -> l.readQuick(text, amounts) } },
-            save = { entries, report ->
-                ledger?.saveQuick(entries.map { it.draft }) { err ->
-                    report(err)
-                    if (err == null) {
-                        val one = entries.singleOrNull()
-                        toast = ToastUi(if (one != null) "Saved ${one.title}, ${one.amount}" else "Saved ${entries.size} entries") { ledger.undoSave(entries.mapNotNull { it.draft.newId }); toast = null }
-                    }
-                }
-            },
-            edit = { e ->
-                if (ledger == null) { actions.onQuickAdd(quick.value); quick.value = "" }
-                else openEntry(e?.draft ?: EntryDraft(), e?.rest)
-            },
-        )
-    }
     Box(Modifier.fillMaxSize().background(c.canvas)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -340,12 +315,11 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                                 )
                             })
                             TAB_HOME -> HomeScreen(
-                                ui.home, filter, { filter = it }, quickActions,
+                                ui.home, filter, { filter = it }, onAdd = if (ledger != null) { k -> openEntry(EntryDraft(kind = k)) } else null,
                                 onRow = if (ledger != null) { row -> if (ui.details.containsKey(row.id)) route = "detail:${row.id}" } else null,
                                 onSetup = if (ledger != null) { { route = "account" } } else null,
                                 onSeeAll = if (ledger != null) { { historyQuery = HistoryQuery(open = true); tab = TAB_STATS } } else null,
                                 receipts = ui.receipts?.size ?: 0, onReceipts = { tab = TAB_INBOX },
-                                quickKey = form, quickLabels = form?.labels.orEmpty(),
                             )
                             TAB_INBOX -> if (receiptActions != null && ui.receipts != null) ReceiptInboxScreen(
                                 ui.receipts,
@@ -398,7 +372,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
         val detail = route?.takeIf { it.startsWith("detail:") }?.removePrefix("detail:")?.let { id -> openedEntry?.takeIf { it.id == id } ?: ui.details[id] }
         val sheet = route?.takeIf { !it.startsWith("detail:") || detail != null }?.let { LedgerTarget(it, draft, detail) }
         if (ledger != null) BottomSheet(sheet, onDismiss = { route = null }) { t ->
-            key(t.route, t.draft?.newId) { LedgerSheet(t.route, ui, ledger, t.draft, t.detail, onSavedEntry = { quickRest?.let { quick.value = it }; quickRest = null }, onClose = { route = null }, openEntry = ::openEntry, closed = ::closed, showToast = { m, u -> toast = ToastUi(m, u?.let { f -> { f(); toast = null } }) }) }
+            key(t.route, t.draft?.newId) { LedgerSheet(t.route, ui, ledger, t.draft, t.detail, onClose = { route = null }, openEntry = ::openEntry, closed = ::closed, showToast = { m, u -> toast = ToastUi(m, u?.let { f -> { f(); toast = null } }) }) }
         }
 
         if (receiptActions != null) BottomSheet(Unit.takeIf { addSheet }, onDismiss = { addSheet = false }) {
@@ -465,7 +439,6 @@ private fun LedgerSheet(
     ledger: LedgerActions,
     draft: EntryDraft?,
     detail: TxDetailUi?,
-    onSavedEntry: () -> Unit,
     onClose: () -> Unit,
     openEntry: (EntryDraft) -> Unit,
     closed: (String?, (() -> Unit)?) -> (String?) -> Unit,
@@ -474,10 +447,14 @@ private fun LedgerSheet(
     val form = ui.form ?: return
     val parts = route.split(":", limit = 4)
     when (parts[0]) {
-        "entry" -> EntrySheet(form, draft ?: EntryDraft(), onClose, amountText = ledger::amountText) { d, report ->
+        "entry" -> if (draft == null || (draft.editingId == null && !draft.duplicate)) AddSheet(form, draft ?: EntryDraft(), onClose, ledger) { d, picked, report ->
+            ledger.add(d, picked) { err ->
+                report(err)
+                closed("Saved ${d.person.ifBlank { d.note }.trim().replaceFirstChar { it.uppercase() }}".trim(), d.newId?.let { id -> { ledger.undoSave(listOf(id)) } })(err)
+            }
+        } else EntrySheet(form, draft, onClose, amountText = ledger::amountText) { d, report ->
             ledger.save(d) { err ->
                 report(err)
-                if (err == null) onSavedEntry()
                 val undo = d.newId?.takeIf { d.editingId == null }?.let { id -> { ledger.undoSave(listOf(id)) } }
                 closed(when { d.editingId != null -> "Changes saved"; d.duplicate -> "Duplicated"; else -> "Saved" }, undo)(err)
             }

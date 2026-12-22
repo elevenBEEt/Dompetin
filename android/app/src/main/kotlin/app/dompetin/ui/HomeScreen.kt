@@ -41,8 +41,10 @@ import app.dompetin.designsystem.FitTxt
 import app.dompetin.designsystem.IconKind
 import app.dompetin.designsystem.ProgressTrack
 import app.dompetin.designsystem.SegmentedControl
+import app.dompetin.designsystem.Tone
 import app.dompetin.designsystem.Txt
 import app.dompetin.designsystem.cardSurface
+import app.dompetin.designsystem.text
 import app.dompetin.designsystem.touchTarget
 
 /**
@@ -55,15 +57,14 @@ fun HomeScreen(
     ui: HomeUi,
     filter: ActivityFilter,
     onFilter: (ActivityFilter) -> Unit,
-    quick: QuickAddActions,
+    /** null hides the add buttons (the demo has no ledger to add to). */
+    onAdd: ((EntryKind) -> Unit)?,
     onRow: ((ActivityRowUi) -> Unit)? = null,
     onSetup: (() -> Unit)? = null,
     onSeeAll: (() -> Unit)? = null,
     /** Receipts waiting in the Inbox. */
     receipts: Int = 0,
     onReceipts: () -> Unit = {},
-    quickKey: Any? = null,
-    quickLabels: List<QuickLabelUi> = emptyList(),
     initialShowHow: Boolean = false,
 ) {
     val c = DompetinTheme.colors
@@ -85,7 +86,7 @@ fun HomeScreen(
     }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Hero(ui, initialShowHow)
-        QuickAdd(quick, quickKey, quickLabels)
+        if (onAdd != null) AddButtons(onAdd)
         if (receipts > 0) ReceiptsWaiting(receipts, onReceipts)
 
         Column(Modifier.padding(top = 6.dp)) {
@@ -104,7 +105,7 @@ fun HomeScreen(
             if (ui.activity.isEmpty()) {
                 Card {
                     Txt("No entries yet", DompetinType.rowTitle, c.label)
-                    Txt("Type what you bought and the price in the box above, like “lunch 35k”.", DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 2.dp))
+                    Txt("Bought something? Tap Spent above.", DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 2.dp))
                 }
                 return@Column
             }
@@ -117,8 +118,8 @@ fun HomeScreen(
                         Txt(
                             when (filter) {
                                 ActivityFilter.Spending -> "No recent spending."
-                                ActivityFilter.Income -> "No recent income. Try “salary +1,5 juta” in the box above."
-                                else -> "Nothing lent or borrowed recently. Try “lent Budi 50k” in the box above."
+                                ActivityFilter.Income -> "No recent income. Tap Got above to add some."
+                                else -> "Nothing lent or borrowed recently. Tap Lend above to add it."
                             },
                             DompetinType.body, c.labelSecondary,
                         )
@@ -231,3 +232,7 @@ private fun ActivityRow(row: ActivityRowUi, onRow: ((ActivityRowUi) -> Unit)?) {
         Txt(row.amount, DompetinType.rowAmount, row.amountTone.amountColor(), maxLines = 1)
     }
 }
+
+/** Money colours in lists: moving money between your own accounts is quieter than money in or out. */
+@Composable
+internal fun Tone.amountColor(): Color = if (this == Tone.Transfer) DompetinTheme.colors.labelTertiary else text()

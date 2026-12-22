@@ -1,6 +1,13 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.7.0 – 2026-12-22
+- Home has four buttons instead of the typing bar: Spent, Got, Lend, Transfer. Each opens a short sheet: how much, what, Save.
+- Names you used before are buttons there, only the ones that fit (Got shows income). Category and account are as last time.
+- A warning when the zeros of an amount seem to be missing.
+- Removed: typing several entries in one line.
+- Local test build: installs over 0.6.2.
+
 ## 0.6.2 – 2026-12-22
 - Quick add is one slim bar: the list of examples is gone. One short example shows inside the empty box, a different one each time.
 - A thin green edge shows when the box is active.

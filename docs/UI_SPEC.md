@@ -78,12 +78,12 @@ Deviations, checked on JVM renders (light + dark, not on a device):
 Tokens, card style, typeface and navigation stay the mockup's. Deliberate deviations from the mockup:
 | Where | Mockup | Now | Why |
 |---|---|---|---|
-| Home order | One card with everything, then quick add | Hero (Safe to Spend 42sp, bar, balance) → quick add → receipts waiting → "This month" → activity | One question per block; quick add stays above the keyboard |
+| Home order | One card with everything, then quick add | Hero (Safe to Spend 42sp, bar, balance) → add buttons → receipts waiting → "This month" → activity | One question per block |
 | Home month pill | "↑ Rp 1.262.000", unlabelled | "Rp … left over / overspent" next to "This month" | An amount without a name says nothing |
 | Home filter | All / Review / Owed / Transfer | All / Spending / Income / Owed (same as Stats) | Receipts wait in the Inbox, so Review was always empty |
 | Amounts in lists | Spending red, no sign | Spending in text colour, − and + signs | Direction without colour; red is for what needs attention |
 | Home activity | Everything | Latest 15, "See all" opens Stats | Less to draw and to read |
-| Quick add | Pill, preview chips, suggestions | 28-radius surface that opens into the preview. A missing amount is asked in the row ("How much?", 0.6.1). No list of examples: one hint inside the empty box, thin green edge while active, one scrolling row of names used before, income with a plus (0.6.2) | What will be saved is read before it is saved |
+| Quick add | Pill, preview chips, suggestions | Replaced in 0.7.0 by four tiles (Spent, Got, Lend, Transfer; 38dp icon circle, label) and one add sheet per kind (user's decision) | The kind is chosen first and never guessed |
 | Stats surplus | "Up" pill and arrow | "Left over …" + "84% kept"; neutral at zero | "Up" suggests a comparison that isn't made |
 | Owed card | Amount twice, "Non-Income" | Amount once, plain sentence | |
 | First run | Zeros everywhere | Only the first step | |

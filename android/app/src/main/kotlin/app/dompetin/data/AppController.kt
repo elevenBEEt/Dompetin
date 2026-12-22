@@ -46,7 +46,9 @@ import app.dompetin.ui.EntryDraft
 import app.dompetin.ui.EntryFormUi
 import app.dompetin.ui.EntryKind
 import app.dompetin.ui.HomeUi
+import app.dompetin.ui.AmountUi
 import app.dompetin.ui.LedgerActions
+import app.dompetin.ui.NameDefaults
 import app.dompetin.ui.OwedDirection
 import app.dompetin.ui.OwedPersonUi
 import app.dompetin.ui.OwedUi
@@ -61,7 +63,6 @@ import app.dompetin.database.ReceiptDuplicates
 import app.dompetin.database.ReceiptEntity
 import app.dompetin.database.ReceiptRepository
 import app.dompetin.database.ReceiptStatus
-import app.dompetin.ui.QuickEntryUi
 import app.dompetin.ui.QuickLabelUi
 import app.dompetin.ui.ReceiptActions
 import app.dompetin.ui.ReceiptCardUi
@@ -318,7 +319,7 @@ class AppController(
             people = repo.people(),
             defaultAccountId = defaultAccount,
             bookmarks = bookmarks,
-            labels = labels(accounts.map { it.name }),
+            labels = (clock() - RECENT_LABEL_DAYS * 86_400_000L).let { since -> repo.labels(since).map { QuickLabelUi(it.label.trim(), it.type == TxKind.Income.name, it.lastLogged >= since) } },
             yesterday = localDate(clock()).minusDays(1).format(dayFormat),
         )
 
@@ -597,95 +598,23 @@ class AppController(
 
     override suspend fun amountText(text: String): String? = runCatching { fmt(amount(text)) }.getOrNull()
 
-    /**
-     * Names to offer in quick add. Only those the engine reads back as just that name: "Toko 88" would
-     * become Rp 88 instead of asking for the amount, and "Budi pinjam" would be questioned after the amount is typed.
-     */
-    private suspend fun labels(accounts: List<String>): List<QuickLabelUi> {
-        val since = clock() - RECENT_LABEL_DAYS * 86_400_000L
-        return repo.labels(since).mapNotNull { l ->
-            val label = l.label.trim()
-            val alone = engine.parseQuickEntries(label, accounts, zero).singleOrNull()
-            val complete = engine.parseQuickEntries("$label Rp10000", accounts, zero).singleOrNull()
-            if (alone?.note?.equals(label, ignoreCase = true) != true || complete == null || complete.problem != null) null
-            else QuickLabelUi(label, l.type == TxKind.Income.name, l.lastLogged >= since)
-        }
+    override suspend fun readAmount(text: String): AmountUi? {
+        val shown = amountText(text) ?: return null
+        val small = engine.parseQuickEntries(text, emptyList(), zero).singleOrNull()?.problem == QuickProblem.SmallAmount
+        return AmountUi(shown, if (small) "That's only $shown. Type the zeros too, like 25000." else null)
     }
 
-    /** The engine reads the text; this adds what the ledger knows: accounts, people, the category rules. Saves nothing. */
-    override suspend fun readQuick(text: String, amounts: Map<String, String>): List<QuickEntryUi> {
-        if (text.isBlank()) return emptyList()
-        val accounts = repo.accounts().filter { !it.archived }
-        val fallback = _state.value?.form?.defaultAccountId
-        val categories = repo.categories()
-        val people = repo.people()
-        val names = accounts.map { it.name }
-        val before = repo.labels(0).associateBy { it.label.trim().lowercase() }
-        val asked = mutableSetOf<Int>()
-        val unreadable = mutableSetOf<Int>()
-        val typed = engine.parseQuickEntries(text, names, zero)
-        // An entry without an amount is read again with the answer, so everything else about it is checked the same way.
-        val read = typed.mapIndexed { i, e ->
-            if (e.problem != QuickProblem.NoAmount) return@mapIndexed e
-            asked += i
-            val answer = amounts["$i:${e.text}"].orEmpty()
-            if (answer.isBlank()) return@mapIndexed e
-            val a = engine.parseQuickEntries(answer, emptyList(), zero).singleOrNull()
-            val money = a?.amount ?: run { unreadable += i; return@mapIndexed e }
-            val full = engine.parseQuickEntries("${e.text} Rp${money.minor}", names, zero).single()
-            full.copy(problem = full.problem ?: a.problem)
-        }
-        return read.mapIndexed { i, e ->
-            // The same name as before means the same as last time, unless this text says otherwise: "+" is always income.
-            val known = before[e.note.trim().lowercase()]?.takeIf { e.kind == TxKind.Expense || e.kind == TxKind.Income }
-            val txKind = if (known != null && '+' !in e.text) TxKind.valueOf(known.type) else e.kind
-            val last = known?.takeIf { it.type == txKind.name }
-            val kind = entryKind(txKind) ?: EntryKind.Expense
-            val from = e.account?.let { accounts[it].id } ?: last?.accountId?.takeIf { id -> accounts.any { it.id == id } }
-            val to = e.toAccount?.let { accounts[it].id }
-            // Money is never moved out of the account it goes to: then the source has to be said.
-            val account = from ?: fallback?.takeIf { it != to }
-            val note = tidy(e.note)
-            val person = e.person?.let { p -> people.firstOrNull { it.equals(p, ignoreCase = true) } ?: tidy(p, everyWord = true) }.orEmpty()
-            val category = when (kind) {
-                EntryKind.Expense, EntryKind.Income -> {
-                    // The user's own rule first, then last time, then a guess from the words.
-                    fun named(name: String?) = categories.firstOrNull { it.name == name && it.transactionType == kind.name }
-                    named(repo.suggestCategory(note)) ?: categories.firstOrNull { it.id == last?.categoryId } ?: named(e.categoryHint)
-                }
-                else -> null
-            }
-            val accountNames = accounts.associate { it.id to it.name }
-            val meta = listOfNotNull(
-                kind.label, category?.name,
-                when (kind) {
-                    EntryKind.Transfer -> if (account != null && to != null) "${accountNames[account]} → ${accountNames[to]}" else null
-                    EntryKind.Income, EntryKind.Borrowed -> accountNames[account]?.let { "into $it" }
-                    else -> accountNames[account]?.let { "from $it" }
-                },
-            ).joinToString(", ")
-            QuickEntryUi(
-                draft = EntryDraft(kind, e.amount?.minor?.toString().orEmpty(), note, category?.id, account, to, person, newId = UUID.randomUUID().toString()),
-                title = note.ifEmpty { null } ?: person.ifEmpty { null } ?: if (kind == EntryKind.Transfer && to != null) "To ${accountNames[to]}" else kind.label,
-                meta = meta,
-                amount = e.amount?.let { signed(it, txKind) },
-                tone = tones(txKind).first,
-                problem = when (e.problem) {
-                    QuickProblem.NoAmount -> if (i in unreadable) "Type a number, like 25000." else "How much?"
-                    QuickProblem.SmallAmount -> if (i in asked) "That's only ${e.amount?.let(::fmt)}. Type it in full, like 25000." else "That's only ${e.amount?.let(::fmt)}. For thousands, write k or rb after the number."
-                    QuickProblem.TwoAmounts -> "Two amounts here. Put a comma between entries, or remove one."
-                    QuickProblem.NoPerson -> if (kind == EntryKind.Lent) "Who did you lend it to?" else "Who did you borrow it from?"
-                    QuickProblem.UnclearLoan -> "Start with “lent” or “borrowed” and the name, so it's clear who owes whom."
-                    QuickProblem.NoAccount -> "To which account? Write “to” and one of your account names."
-                    QuickProblem.SameAccount -> "Both sides are the same account."
-                    QuickProblem.Repayment -> "Record repayments on the Owed screen, next to the person's name."
-                    null -> if (account == null) (if (to != null) "From which account? Write “from” and its name." else "Choose an account.") else null
-                },
-                askAmount = i in asked,
-                key = "$i:${typed[i].text}",
-                rest = read.filterIndexed { j, _ -> j != i }.joinToString(", ") { it.text },
-            )
-        }
+    /** The user's own rule first, then last time, then a guess from the words. */
+    override suspend fun defaultsFor(kind: EntryKind, name: String): NameDefaults {
+        if (name.isBlank() || (kind != EntryKind.Expense && kind != EntryKind.Income)) return NameDefaults()
+        val last = repo.labels(0).firstOrNull { it.label.trim().equals(name.trim(), ignoreCase = true) && it.type == kind.name }
+        val categories = repo.categories().filter { it.transactionType == kind.name }
+        fun named(c: String?) = categories.firstOrNull { it.name == c }?.id
+        return NameDefaults(
+            named(repo.suggestCategory(name)) ?: categories.firstOrNull { it.id == last?.categoryId }?.id
+                ?: named(engine.parseQuickEntries(name, emptyList(), zero).singleOrNull()?.categoryHint),
+            last?.accountId?.takeIf { id -> repo.accounts().any { it.id == id && !it.archived } },
+        )
     }
 
     /** "lunch" → "Lunch"; anything already typed with a capital keeps its spelling. */
@@ -695,8 +624,13 @@ class AppController(
         return if (everyWord) text.split(' ').joinToString(" ", transform = ::up) else up(text)
     }
 
-    override fun saveQuick(drafts: List<EntryDraft>, done: (String?) -> Unit) = run(done) {
-        repo.postAll(drafts.map { input(it, null) })
+    override fun add(draft: EntryDraft, accountPicked: Boolean, done: (String?) -> Unit) = run(done) {
+        val who = draft.person.trim()
+        // The same person, however it is typed.
+        val person = repo.people().firstOrNull { it.equals(who, ignoreCase = true) } ?: tidy(who, everyWord = true)
+        val input = input(draft.copy(note = tidy(draft.note.trim()), person = person), null)
+        repo.post(input)
+        if (accountPicked) repo.putSetting(LedgerRepository.KEY_DEFAULT_ACCOUNT, input.ledger.accountId)
     }
 
     override fun undoSave(ids: List<String>) = run({}) { repo.voidAll(ids) }

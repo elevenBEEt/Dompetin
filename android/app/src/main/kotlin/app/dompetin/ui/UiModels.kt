@@ -148,35 +148,22 @@ data class EntryDraft(
     val duplicate: Boolean = false,
 )
 
-/** One entry as quick add understood it: exactly what Save will store, or what is still missing. */
-data class QuickEntryUi(
-    val draft: EntryDraft,
-    val title: String,
-    /** e.g. "Expense, Food, from Cash". */
-    val meta: String,
-    /** Signed and preformatted; null when no amount was read. */
-    val amount: String?,
-    val tone: Tone,
-    /** What to do about it, in one sentence. null = ready to save. */
-    val problem: String? = null,
-    /** Typed without an amount: the preview asks for it. Stays set once it is filled in, so the box stays too. */
-    val askAmount: Boolean = false,
-    /** Which entry an answered amount belongs to: its place and its text, so it can never move to another entry. */
-    val key: String = "",
-    /** What stays in the box once this entry is saved from the form. */
-    val rest: String = "",
-)
-
 /** A saved entry to use again (PRD §14). */
 data class BookmarkUi(val id: String, val label: String, val draft: EntryDraft)
 
-/** Something logged before, offered as a button in quick add. Its category and account come back when it's used again. */
+/** Something logged before, offered as a button when adding. Its category and account come back when it's used again. */
 data class QuickLabelUi(
     val label: String,
     val income: Boolean,
     /** Logged lately. Others are only found by typing. */
     val recent: Boolean,
 )
+
+/** [categoryId] and [accountId] to start with for a name; null = nothing known. */
+data class NameDefaults(val categoryId: String? = null, val accountId: String? = null)
+
+/** An amount as it will be saved, e.g. "Rp 25.000". */
+data class AmountUi(val text: String, val warning: String? = null)
 
 data class EntryFormUi(
     val accounts: List<ChoiceUi>,
@@ -305,10 +292,12 @@ enum class AccountKindUi(val label: String) { Cash("Cash"), Bank("Bank"), EWalle
  * null = saved, otherwise a plain sentence for the form. All money decisions happen behind this interface.
  */
 interface LedgerActions {
-    /** Reads the quick-add box without saving anything. [amounts]: answers to "How much?", by [QuickEntryUi.key]. */
-    suspend fun readQuick(text: String, amounts: Map<String, String> = emptyMap()): List<QuickEntryUi>
-    /** Saves every entry or none. Saving the same drafts twice posts them once. */
-    fun saveQuick(drafts: List<EntryDraft>, done: (String?) -> Unit)
+    /** What to fill in for a name: its category and account from last time, else what the user's rules or its words suggest. */
+    suspend fun defaultsFor(kind: EntryKind, name: String): NameDefaults
+    /** Saves a new entry; saving the same draft twice posts it once. [accountPicked]: the account becomes the usual one. */
+    fun add(draft: EntryDraft, accountPicked: Boolean, done: (String?) -> Unit)
+    /** Like [amountText], with a warning when it looks like the zeros were left out. */
+    suspend fun readAmount(text: String): AmountUi?
     fun undoSave(ids: List<String>)
     /** The amount as it will be saved ("35k" → "Rp 35.000"), or null if it can't be read yet. */
     suspend fun amountText(text: String): String?

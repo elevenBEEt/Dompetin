@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,9 +24,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -42,7 +46,7 @@ import app.dompetin.designsystem.SegmentedControl
 import app.dompetin.designsystem.Tone
 import app.dompetin.designsystem.Txt
 
-/** Labelled single-line input in the quick-add pill style. */
+/** Labelled single-line input in the pill style. */
 @Composable
 fun Field(
     label: String,
@@ -56,6 +60,10 @@ fun Field(
     large: Boolean = false,
     /** How the app understood what was typed, shown at the end of the field. */
     hint: String? = null,
+    focus: FocusRequester? = null,
+    /** What the keyboard's own button does; [last] = it finishes the form instead of going on. */
+    onIme: (() -> Unit)? = null,
+    last: Boolean = false,
 ) {
     val c = DompetinTheme.colors
     val style = if (large) DompetinType.h1.copy(fontSize = 24.sp, lineHeight = 30.sp) else DompetinType.body
@@ -74,9 +82,11 @@ fun Field(
                     keyboardType = when { numeric -> KeyboardType.Number; password -> KeyboardType.Password; else -> KeyboardType.Text },
                     capitalization = if (numeric || password) KeyboardCapitalization.None else KeyboardCapitalization.Sentences,
                     autoCorrectEnabled = !password,
+                    imeAction = when { onIme == null -> ImeAction.Unspecified; last -> ImeAction.Done; else -> ImeAction.Next },
                 ),
+                keyboardActions = if (onIme == null) KeyboardActions.Default else KeyboardActions { onIme() },
                 visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+                modifier = Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).semantics { contentDescription = label },
             )
             if (hint != null) Txt(hint, DompetinType.button, c.labelSecondary, modifier = Modifier.align(Alignment.CenterEnd), maxLines = 1)
         }
@@ -114,7 +124,7 @@ private fun SaveRow(saveLabel: String, onCancel: () -> Unit, onSave: () -> Unit,
     }
 }
 
-/** Add or edit an entry. Rust parses the amount and validates everything on save. */
+/** Edit or duplicate an entry, with every field open; new ones start in [AddSheet]. Rust parses the amount and validates everything on save. */
 @Composable
 fun EntrySheet(
     form: EntryFormUi,
@@ -133,23 +143,9 @@ fun EntrySheet(
     var date by rememberSaveable { mutableStateOf(initial.dateText) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by rememberSaveable { mutableStateOf(false) }
-    var picked by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        when {
-            initial.editingId != null -> SheetHeader("Edit entry")
-            initial.duplicate -> SheetHeader("Duplicate entry", "Saved as a new entry. The original stays as it is.")
-            else -> SheetHeader("New entry")
-        }
-        if (initial.editingId == null && !initial.duplicate && form.bookmarks.isNotEmpty()) {
-            ChoiceRow("Bookmarks", form.bookmarks.map { ChoiceUi(it.id, it.label) }, picked, { id ->
-                val d = form.bookmarks.first { it.id == id }.draft
-                picked = id
-                kind = d.kind; amount = d.amountText; note = d.note; category = d.categoryId; person = d.person
-                account = d.accountId ?: form.defaultAccountId; toAccount = d.toAccountId
-                error = null
-            }, Tone.Neutral)
-        }
+        if (initial.duplicate) SheetHeader("Duplicate entry", "Saved as a new entry. The original stays as it is.") else SheetHeader("Edit entry")
         SegmentedControl(EntryKind.entries.map { it.label }, kind.ordinal, { kind = EntryKind.entries[it]; error = null })
         val readAs by produceState<String?>(null, amount) { value = if (amount.isBlank()) null else amountText(amount) }
         Field("Amount", amount, { amount = it; error = null }, placeholder = "25000", numeric = true, large = true, hint = readAs)
@@ -187,7 +183,7 @@ fun EntrySheet(
 
 /** Today or yesterday with one tap; any other day is typed. [value] is the form's date text, empty = today. */
 @Composable
-private fun DateChoice(value: String, yesterday: String, onValue: (String) -> Unit) {
+internal fun DateChoice(value: String, yesterday: String, onValue: (String) -> Unit) {
     var other by rememberSaveable { mutableStateOf(value.isNotEmpty() && value != yesterday) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ChoiceRow(

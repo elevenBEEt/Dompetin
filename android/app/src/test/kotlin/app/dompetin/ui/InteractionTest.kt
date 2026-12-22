@@ -26,7 +26,7 @@ class InteractionTest {
 
     private val accepted = mutableListOf<String>()
     private val undone = mutableListOf<String>()
-    private val actions = AppActions({ accepted += it.id }, { undone += it.id }, {}, {}, {}, {}, {})
+    private val actions = AppActions({ accepted += it.id }, { undone += it.id }, {}, {}, {}, {})
 
     private fun launch(tab: Int = 1) = compose.setContent {
         DompetinShell(DemoData.appUi(), actions, versionName = "test", initialTab = tab, initialTheme = ThemeChoice.Light)

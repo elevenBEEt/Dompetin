@@ -17,7 +17,7 @@ class DemoActivity : ComponentActivity() {
         val actions = AppActions(
             onAccept = { item -> inbox.remove(item) },
             onUndoAccept = { item -> if (item !in inbox) inbox.add(DemoData.inbox.indexOf(item).coerceIn(0, inbox.size), item) },
-            onQuickAdd = {}, onScan = {}, onUpload = {}, onPartialPay = {}, onMarkRepaid = {},
+            onScan = {}, onUpload = {}, onPartialPay = {}, onMarkRepaid = {},
         )
         setContent { DompetinShell(DemoData.appUi(inbox.toList()), actions, versionName = "demo", notice = "Demo data – nothing here is saved") }
     }

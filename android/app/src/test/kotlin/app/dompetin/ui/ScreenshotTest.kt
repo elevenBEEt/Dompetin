@@ -23,7 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 class ScreenshotTest {
     @get:Rule val compose = createComposeRule()
 
-    private val actions = AppActions({}, {}, {}, {}, {}, {}, {})
+    private val actions = AppActions({}, {}, {}, {}, {}, {})
 
     private fun shot(name: String, tab: Int = 0, review: String? = null, dark: Boolean) {
         compose.setContent {

@@ -305,3 +305,18 @@ receipt lost its quick accept button because the shop model was unsure. Balances
   last use, order by use, deleted entries kept, amount not focused after a tap, a hint that saves the wrong thing, the two
   checks on offered names. Renders inspected (light: open, names, amount asked; dark: preview).
 - Unverified: on a real phone.
+
+### 0.7.0 – four add buttons instead of the typing bar (user's decision)
+- The user found the bar confusing: it assumed spending and other kinds needed special words. Home now has Spent, Got, Lend
+  and Transfer; each opens one short sheet (`AddSheet.kt`): amount, name, Save. Names used before are offered per kind.
+  Category, account and day are filled in and shown in one line; "Change" opens them. What is changed by hand is kept.
+- Given up knowingly, told to the user first: several entries in one line, and typing the kind or account as words. The Rust
+  reader (`quickentry.rs`) stays, tested, and still supplies the category guess and the missing-zeros warning.
+- An amount under Rp 1.000 without k/rb gets a warning but can be saved (the bar refused it).
+- Edit and Duplicate keep the full form.
+- `scripts/check.sh` passed: Gradle app 114 (0 failed), database 48 (0 failed), bridge 10 (0 failed), designsystem 8 (0 failed); Rust unchanged since 0.6.0 and passing. Manifest gate OK.
+- Nine deliberate breaks, each caught by a test: income memory leaking into spending, one person becoming two, a remembered
+  account becoming the usual one, no zeros warning, a hand-picked category overwritten, the remembered account ignored, names of
+  the wrong kind offered, Undo losing the entry, a transfer target guessed. Not tested: Save waiting for a name's defaults.
+- Renders inspected: home, Got (empty, filled), Spent (dark, opened), Lend, Transfer, nothing logged.
+- Unverified: on a real phone, above all that the number keyboard opens by itself and doesn't hide Save.
