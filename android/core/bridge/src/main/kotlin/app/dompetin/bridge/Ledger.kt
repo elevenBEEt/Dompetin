@@ -77,6 +77,9 @@ data class PeriodReport(
     val entries: Int,
 )
 
+/** Money in, out and net over a list of entries (history summary). Transfers and corrections are neither. */
+data class FlowTotals(val moneyIn: Money, val moneyOut: Money, val net: Money)
+
 enum class IouStatus { Outstanding, PartiallyRepaid, Settled }
 
 /** Lending and borrowing with one person are separate IOUs, never netted (ADR 0007). */

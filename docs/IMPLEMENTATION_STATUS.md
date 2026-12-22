@@ -243,3 +243,14 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - Six deliberate breaks of the new code were all caught by tests. APK 0.4.9 / 18: manifest gate OK.
 - Unverified: everything on a real phone (ML Kit's text, time, memory).
 - Next for shops: names over two lines; fewer sure mistakes on names never seen; real Indonesian receipts to test on.
+
+### 0.5.0 – history, duplicate, bookmarks, dated entries, receipt photos in backups (ADR 0012, Room v5)
+- `scripts/check.sh` passed: Rust ffi 7, finance 37 + 30 (1 ignored), receipt 6 + 35 + 10; Gradle app 91, database 48,
+  bridge 10, designsystem 2, no failures. APK 0.5.0 / 19: manifest gate OK.
+- Nine deliberate breaks of the new code (engine totals, day edge, bookmark follow, photo hash check, bookmark validation,
+  half-written photo, safety-copy photos, first backup after updating, duplicate posting twice) each failed a test.
+- Bug found by a new test and fixed: with two receipts of the same photo, the older discard could delete the photo from the
+  folder while a kept backup still needed it.
+- History search over 10,000 entries: p50 77 ms, max 111 ms on the build machine (JVM). PRD's 300 ms on a phone: unverified.
+- Visual: JVM renders inspected (history light, filters dark, details, entry with bookmark, settings); deviations in UI_SPEC.
+- Unverified: everything on a real phone, above all photo backup with real folder apps (Downloads, Drive).

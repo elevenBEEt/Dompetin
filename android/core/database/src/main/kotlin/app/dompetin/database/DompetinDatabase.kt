@@ -29,6 +29,7 @@ interface SettingsDao {
 }
 
 /**
+ * Schema v5 (bookmarks) adds the bookmarks table; additive only.
  * Schema v4 (receipts) adds the receipts queue and merchant aliases; additive only.
  * Schema v3 (M3b) adds bills (obligations), category rules and the IOU counterparty column; additive only.
  * Schema v2 (M3a) adds the ledger: accounts, categories, transactions. Schema v1 (settings only) upgrades
@@ -40,10 +41,11 @@ interface SettingsDao {
     entities = [
         SettingEntity::class, AccountEntity::class, CategoryEntity::class, TransactionEntity::class,
         ObligationEntity::class, RuleEntity::class, ReceiptEntity::class, MerchantAliasEntity::class,
+        BookmarkEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
 )
 abstract class DompetinDatabase : RoomDatabase() {
     abstract fun settings(): SettingsDao
@@ -55,11 +57,12 @@ abstract class DompetinDatabase : RoomDatabase() {
     abstract fun backup(): BackupDao
     abstract fun receipts(): ReceiptDao
     abstract fun aliases(): MerchantAliasDao
+    abstract fun bookmarks(): BookmarkDao
 
     companion object {
         const val FILE_NAME = "dompetin.db"
         /** Must equal `@Database(version)`; backups record it and refuse files from a newer schema. */
-        const val SCHEMA_VERSION = 4
+        const val SCHEMA_VERSION = 5
 
         fun build(context: Context): DompetinDatabase =
             Room.databaseBuilder<DompetinDatabase>(context.applicationContext, FILE_NAME)

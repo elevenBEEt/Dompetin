@@ -26,8 +26,7 @@ is unchanged. `android:allowBackup` stays `false`, so Android's own cloud backup
   tampered file both fail authentication and nothing is restored. **There is no recovery without the password**,
   and the UI says so.
 - Built only on the platform (`javax.crypto`, `java.util.zip`, `org.json`). **No new dependency.**
-- Receipt images are not part of the backup yet because there are none (OCR is M4). Adding them will need format
-  version 2.
+- Receipt photos: separate encrypted files next to the backups since 0.5.0, see ADR 0012. The format version stays 1.
 
 ## Restore (PRD §22.3, §37.3)
 1. Check magic, version and (if needed) the password. 2. Reject a newer schema ("update the app first").

@@ -208,6 +208,41 @@ pub struct PeriodReport {
     pub entries: usize,
 }
 
+/// Money in, out and net over a list of entries (the history summary line). This is cash movement, so lending counts
+/// as out and being repaid as in, unlike [`PeriodReport`]. Moves between own accounts and corrections are neither.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FlowTotals {
+    pub money_in: Money,
+    pub money_out: Money,
+    /// In − out; may be negative.
+    pub net: Money,
+}
+
+pub fn flow_totals(txs: &[Transaction], currency: Currency) -> Result<FlowTotals, FinanceError> {
+    let zero = Money::new(0, currency);
+    let (mut money_in, mut money_out) = (zero, zero);
+    for t in txs
+        .iter()
+        .filter(|t| t.status == TxStatus::Posted && t.amount.currency() == currency)
+    {
+        match t.kind {
+            TxKind::Income
+            | TxKind::Refund
+            | TxKind::MoneyBorrowed
+            | TxKind::IouRepaymentReceived => money_in = money_in.checked_add(t.amount)?,
+            TxKind::Expense | TxKind::MoneyLent | TxKind::IouRepaymentPaid => {
+                money_out = money_out.checked_add(t.amount)?;
+            }
+            TxKind::Transfer | TxKind::BalanceAdjustment => {}
+        }
+    }
+    Ok(FlowTotals {
+        money_in,
+        money_out,
+        net: money_in.checked_sub(money_out)?,
+    })
+}
+
 const UNCATEGORISED: &str = "Other";
 
 fn bump(map: &mut BTreeMap<String, Money>, label: &str, delta: Money) -> Result<(), FinanceError> {

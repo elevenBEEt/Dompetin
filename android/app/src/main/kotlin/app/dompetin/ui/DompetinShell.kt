@@ -75,8 +75,8 @@ data class AppActions(
 )
 
 private val draftSaver = listSaver<EntryDraft?, String?>(
-    save = { d -> if (d == null) emptyList() else listOf(d.kind.name, d.amountText, d.note, d.categoryId, d.accountId, d.toAccountId, d.person, d.editingId) },
-    restore = { l -> if (l.isEmpty()) null else EntryDraft(EntryKind.valueOf(l[0]!!), l[1] ?: "", l[2] ?: "", l[3], l[4], l[5], l[6] ?: "", l[7]) },
+    save = { d -> if (d == null) emptyList() else listOf(d.kind.name, d.amountText, d.note, d.categoryId, d.accountId, d.toAccountId, d.person, d.editingId, d.dateText, d.newId) },
+    restore = { l -> if (l.isEmpty()) null else EntryDraft(EntryKind.valueOf(l[0]!!), l[1] ?: "", l[2] ?: "", l[3], l[4], l[5], l[6] ?: "", l[7], l[8] ?: "", l[9]) },
 )
 
 /** Result of an image shared into the app; a new instance (new [seq]) shows again even with the same text. */
@@ -129,6 +129,22 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
         if (err == null) { route = null; if (message != null) toast = ToastUi(message, undo?.let { u -> { u(); toast = null } }) }
     }
     BackHandler(route != null) { route = null }
+    // An entry opened from history can be older than the ones the screens hold, so it is read on its own.
+    var openedEntry by remember { mutableStateOf<TxDetailUi?>(null) }
+    LaunchedEffect(route, ui) {
+        val id = route?.takeIf { it.startsWith("detail:") }?.removePrefix("detail:")
+        openedEntry = if (id == null || ledger == null) null else ledger.entry(id)
+    }
+    // History search (PRD §7.5). A new keystroke cancels the search still running.
+    var historyQuery by rememberSaveable(stateSaver = historyQuerySaver) { mutableStateOf(HistoryQuery()) }
+    var history by remember { mutableStateOf<HistoryUi?>(null) }
+    var searchedText by remember { mutableStateOf("") }
+    LaunchedEffect(historyQuery, ui, tab) {
+        if (ledger == null || tab != TAB_STATS) return@LaunchedEffect
+        if (historyQuery.text != searchedText) delay(120)
+        searchedText = historyQuery.text
+        history = ledger.history(historyQuery)
+    }
 
     // Backup/restore flow (ADR 0008). A typed password and the picked file live only in memory (never saved state):
     // after process death the flow simply closes and nothing has changed.
@@ -275,6 +291,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                                         else l.setAutoBackup(on)
                                     },
                                     onPassword = { fileSheet = "password" },
+                                    onRemoveBookmark = { b -> l.removeBookmark(b.id) { err -> toast = if (err != null) ToastUi(err, null) else ToastUi("Bookmark removed") { l.undoRemoveBookmark(b.id); toast = null } } },
                                     onExportCsv = { saveCsv.launch("dompetin-entries-${LocalDate.now()}.csv") },
                                 )
                             })
@@ -309,7 +326,11 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                                 onMarkAll = { p -> route = "repay:${p.direction.name}:full:${p.id}" },
                                 onAdd = { if (ui.home.needsSetup) route = "account" else openEntry(EntryDraft(kind = EntryKind.Lent)) },
                             ) else OwedScreen(ui.owed, actions.onPartialPay, actions.onMarkRepaid)
-                            else -> StatsScreen(ui.stats, onPeriod = ledger?.let { it::setStatsPeriod })
+                            else -> StatsScreen(
+                                ui.stats, onPeriod = ledger?.let { it::setStatsPeriod },
+                                history = history, query = if (ledger != null) historyQuery else null, onQuery = { historyQuery = it },
+                                onOpen = { row -> route = "detail:${row.id}" },
+                            )
                         }
                     }
                 }
@@ -337,7 +358,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
 
         if (ledger != null) BottomSheet(route != null, onDismiss = { route = null }) {
             val r = route ?: return@BottomSheet
-            key(r) { LedgerSheet(r, ui, ledger, draft, onClose = { route = null }, openEntry = ::openEntry, closed = ::closed, showToast = { m, u -> toast = ToastUi(m, u?.let { f -> { f(); toast = null } }) }) }
+            key(r) { LedgerSheet(r, ui, ledger, draft, openedEntry, onClose = { route = null }, openEntry = ::openEntry, closed = ::closed, showToast = { m, u -> toast = ToastUi(m, u?.let { f -> { f(); toast = null } }) }) }
         }
 
         if (receiptActions != null) BottomSheet(addSheet, onDismiss = { addSheet = false }) {
@@ -405,6 +426,7 @@ private fun LedgerSheet(
     ui: AppUi,
     ledger: LedgerActions,
     draft: EntryDraft?,
+    opened: TxDetailUi?,
     onClose: () -> Unit,
     openEntry: (EntryDraft) -> Unit,
     closed: (String?, (() -> Unit)?) -> (String?) -> Unit,
@@ -414,13 +436,28 @@ private fun LedgerSheet(
     val parts = route.split(":", limit = 4)
     when (parts[0]) {
         "entry" -> EntrySheet(form, draft ?: EntryDraft(), onClose) { d, report ->
-            ledger.save(d) { err -> report(err); closed(if (d.editingId != null) "Changes saved" else "Saved", null)(err) }
+            ledger.save(d) { err ->
+                report(err)
+                when {
+                    d.editingId != null -> closed("Changes saved", null)(err)
+                    d.newId != null -> closed("Duplicated") { ledger.delete(d.newId) {} }(err)
+                    else -> closed("Saved", null)(err)
+                }
+            }
         }
         "detail" -> {
-            val detail = ui.details[parts.getOrNull(1)] ?: return
+            val detail = opened?.takeIf { it.id == parts.getOrNull(1) } ?: ui.details[parts.getOrNull(1)] ?: return
             DetailSheet(detail, onClose, onEdit = { openEntry(detail.draft) }, onDelete = {
                 ledger.delete(detail.id) { err ->
                     if (err == null) { onClose(); showToast("Deleted ${detail.title}") { ledger.undoDelete(detail.id) } } else showToast(err, null)
+                }
+            }, onDuplicate = {
+                openEntry(detail.draft.copy(editingId = null, dateText = "", newId = java.util.UUID.randomUUID().toString()))
+            }, onBookmark = {
+                val mark = detail.bookmarkId
+                if (mark == null) ledger.bookmark(detail.id) { err -> if (err == null) onClose(); showToast(err ?: "Bookmarked. Pick it when you add a new entry.", null) }
+                else ledger.removeBookmark(mark) { err ->
+                    if (err == null) { onClose(); showToast("Bookmark removed") { ledger.undoRemoveBookmark(mark) } } else showToast(err, null)
                 }
             })
         }

@@ -115,11 +115,26 @@ fun EntrySheet(form: EntryFormUi, initial: EntryDraft, onCancel: () -> Unit, onS
     var account by rememberSaveable { mutableStateOf(initial.accountId ?: form.defaultAccountId) }
     var toAccount by rememberSaveable { mutableStateOf(initial.toAccountId) }
     var person by rememberSaveable { mutableStateOf(initial.person) }
+    var date by rememberSaveable { mutableStateOf(initial.dateText) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by rememberSaveable { mutableStateOf(false) }
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SheetHeader(if (initial.editingId != null) "Edit entry" else "New entry")
+        when {
+            initial.editingId != null -> SheetHeader("Edit entry")
+            initial.newId != null -> SheetHeader("Duplicate entry", "Saved as a new entry. The original stays as it is.")
+            else -> SheetHeader("New entry")
+        }
+        if (initial.editingId == null && initial.newId == null && form.bookmarks.isNotEmpty()) {
+            ChoiceRow("Bookmarks", form.bookmarks.map { ChoiceUi(it.id, it.label) }, picked, { id ->
+                val d = form.bookmarks.first { it.id == id }.draft
+                picked = id
+                kind = d.kind; amount = d.amountText; note = d.note; category = d.categoryId; person = d.person
+                account = d.accountId ?: form.defaultAccountId; toAccount = d.toAccountId
+                error = null
+            }, Tone.Neutral)
+        }
         SegmentedControl(EntryKind.entries.map { it.label }, kind.ordinal, { kind = EntryKind.entries[it]; error = null })
         Field("Amount", amount, { amount = it; error = null }, placeholder = "25000", numeric = true)
         when (kind) {
@@ -129,6 +144,7 @@ fun EntrySheet(form: EntryFormUi, initial: EntryDraft, onCancel: () -> Unit, onS
             }
             else -> {}
         }
+        Field("Date", date, { date = it; error = null }, placeholder = "Today, or dd/mm/yyyy")
         Field("Note", note, { note = it }, placeholder = if (kind == EntryKind.Income) "Salary" else "Lunch")
         val accountLabel = when (kind) {
             EntryKind.Income, EntryKind.Borrowed -> "Into account"
@@ -148,13 +164,13 @@ fun EntrySheet(form: EntryFormUi, initial: EntryDraft, onCancel: () -> Unit, onS
             val cat = category?.takeIf { id ->
                 (kind == EntryKind.Expense && form.expenseCategories.any { it.id == id }) || (kind == EntryKind.Income && form.incomeCategories.any { it.id == id })
             }
-            onSave(EntryDraft(kind, amount, note, cat, account, toAccount, person, initial.editingId)) { error = it; saving = false }
+            onSave(EntryDraft(kind, amount, note, cat, account, toAccount, person, initial.editingId, date, initial.newId)) { error = it; saving = false }
         }, enabled = !saving)
     }
 }
 
 @Composable
-fun DetailSheet(detail: TxDetailUi, onClose: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+fun DetailSheet(detail: TxDetailUi, onClose: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onDuplicate: () -> Unit = {}, onBookmark: () -> Unit = {}) {
     val c = DompetinTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SheetHeader(detail.title)
@@ -167,7 +183,11 @@ fun DetailSheet(detail: TxDetailUi, onClose: () -> Unit, onEdit: () -> Unit, onD
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (detail.repeatable) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Duplicate", ButtonKind.Secondary, onDuplicate, Modifier.weight(1f))
+            PillButton(if (detail.bookmarkId == null) "Bookmark" else "Unbookmark", ButtonKind.Secondary, onBookmark, Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("Delete", ButtonKind.Secondary, onDelete, Modifier.weight(1f))
             if (detail.editable) PillButton("Edit", ButtonKind.Primary, onEdit, Modifier.weight(1f))
             else PillButton("Close", ButtonKind.Primary, onClose, Modifier.weight(1f))

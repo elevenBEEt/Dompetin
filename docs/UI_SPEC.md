@@ -62,3 +62,12 @@ Measured WCAG ratios before → after (text on white/canvas/secondary fill; dark
 - Dark `labelSecondary` #98989D → #A8A8AD. Dark `labelTertiary` #6E6E73 → #9A9AA0 (3.36 → 6.1 on surface).
 - New `transferText` token (#5E5E63 light / #A8A8AD dark) used for Transfer badge + avatar text; the grey fill colour #8E8E93 stays for fills/dots.
 - **Fixed in v0.1.3 (APPROVED):** text-only tokens `safeText` #17703C, `reviewText` #9A4A06, `errorText` #B3261E (light), `owedText` #A3A1FF (dark); each is ≥4.5:1 on canvas, surface, secondary and its own tint (computed, not device-checked). Fill colours (dots, bars, icons, buttons) stay as in the mockup. Known remaining: white label on the Primary green button (≈4.4:1).
+
+## History drawer (0.5.0, mockup Stats card)
+Follows the mockup: accordion button, search, In/Out/Net line, 14px rows, "Show more (N left)", item count in the header.
+Deviations, checked on JVM renders (light + dark, not on a device):
+- PRD §7.5 filters (absent in the mockup) sit behind a "Filters" chip in the existing chip style; also "Bookmarked", "Clear".
+- Rows are grouped under day headings (PRD), so the row shows the account where the mockup shows the date.
+- Search field 48 high instead of 38 (hit target). The totals line wraps instead of cutting an amount.
+- "Show more" adds 20 instead of 5; no inner 320px scroll area (the page itself scrolls).
+- Entry sheet: Date field and Bookmarks chips. Entry details: Duplicate / Bookmark row. Settings: Bookmarks section.

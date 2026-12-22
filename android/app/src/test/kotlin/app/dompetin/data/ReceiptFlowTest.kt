@@ -207,6 +207,9 @@ class ReceiptFlowTest {
             return StoredImage(name, fp)
         }
         override fun path(fileName: String): String? = if (stored.containsKey(fileName)) "/fake/$fileName" else null
+        override fun read(fileName: String) = stored[fileName]
+        override fun size(fileName: String) = stored[fileName]?.size?.toLong()
+        override fun put(fileName: String, bytes: ByteArray) { stored[fileName] = bytes }
         override fun delete(fileName: String) { stored.remove(fileName); deleted += fileName }
         override fun keepOnly(names: Set<String>) { stored.keys.retainAll(names) }
     }

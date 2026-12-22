@@ -58,6 +58,24 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE status = 'Posted' ORDER BY transaction_date DESC, created_at DESC, id LIMIT :limit")
     suspend fun recent(limit: Int): List<TransactionEntity>
 
+    /**
+     * Transaction history (PRD §7.5), newest first; a null filter means "any". [from]/[to] are epoch ms, inclusive.
+     * A transfer belongs to both of its accounts. Text search happens on the result, not here.
+     */
+    @Query(
+        """SELECT * FROM transactions WHERE status = 'Posted'
+        AND (:from IS NULL OR transaction_date >= :from) AND (:to IS NULL OR transaction_date <= :to)
+        AND (:account IS NULL OR account_id = :account OR destination_account_id = :account)
+        AND (:category IS NULL OR category_id = :category)
+        AND (:minMinor IS NULL OR amount_minor >= :minMinor) AND (:maxMinor IS NULL OR amount_minor <= :maxMinor)
+        AND (:bookmarked = 0 OR id IN (SELECT source_transaction_id FROM bookmarks))
+        AND type IN (:types)
+        ORDER BY transaction_date DESC, created_at DESC, id""",
+    )
+    suspend fun history(
+        types: List<String>, from: Long?, to: Long?, account: String?, category: String?, minMinor: Long?, maxMinor: Long?, bookmarked: Boolean,
+    ): List<TransactionEntity>
+
     /** Distinct people the user has had IOUs with, most recent first (for suggestions). */
     @Query("SELECT counterparty FROM transactions WHERE counterparty IS NOT NULL AND status = 'Posted' GROUP BY counterparty ORDER BY MAX(transaction_date) DESC")
     suspend fun counterparties(): List<String>
@@ -115,6 +133,9 @@ interface BackupDao {
     @Query("SELECT * FROM receipts ORDER BY created_at, id") suspend fun receipts(): List<ReceiptEntity>
     @Query("SELECT * FROM merchant_aliases ORDER BY created_at, id") suspend fun aliases(): List<MerchantAliasEntity>
 
+    @Query("SELECT * FROM bookmarks ORDER BY created_at, id") suspend fun bookmarks(): List<BookmarkEntity>
+
+    @Query("DELETE FROM bookmarks") suspend fun clearBookmarks()
     @Query("DELETE FROM merchant_aliases") suspend fun clearAliases()
     @Query("DELETE FROM receipts") suspend fun clearReceipts()
     @Query("DELETE FROM obligations") suspend fun clearObligations()
@@ -132,4 +153,5 @@ interface BackupDao {
     @Insert suspend fun insertRules(rows: List<RuleEntity>)
     @Insert suspend fun insertReceipts(rows: List<ReceiptEntity>)
     @Insert suspend fun insertAliases(rows: List<MerchantAliasEntity>)
+    @Insert suspend fun insertBookmarks(rows: List<BookmarkEntity>)
 }

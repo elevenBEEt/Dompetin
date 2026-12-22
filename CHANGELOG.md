@@ -1,6 +1,17 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.5.0 – 2026-12-22
+- **History** in Stats: tap "Tap to expand history" to see every entry by day. Search by shop, note, person, category or
+  account; filter by date, type, category, account, amount or bookmark. Shows money in, out and net for what you found.
+- **Duplicate** an entry (with Undo) and **bookmark** ones you use often; bookmarks are offered when you add a new entry.
+- Entries can have another **date** than today, when adding and when editing.
+- **Receipt photos are now backed up**, encrypted, in a dompetin-photos folder inside your backup folder. Restoring brings
+  them back; Settings says so if some are missing.
+- You can keep using the app while a backup runs. Older backups still restore.
+- Fix: editing an entry made from a receipt keeps the receipt linked to it.
+- Local debug build: installs over 0.4.9.
+
 ## 0.4.9 – 2026-12-22
 - Shop names: the reader now learned from Indonesian headers (made-up ones on real receipts). On headers it had never
   seen: 67 → 83% right, and it is sure of 88 right names instead of 33 (of 172), so more receipts get quick accept.

@@ -30,6 +30,11 @@ interface ReceiptFiles {
     suspend fun store(id: String, bytes: ByteArray): StoredImage
     /** Absolute path of a stored file, or null if it's missing (e.g. restored from a backup without images). */
     fun path(fileName: String): String?
+    /** The stored bytes, or null if missing. Backup and restore only (ADR 0012). */
+    fun read(fileName: String): ByteArray?
+    fun size(fileName: String): Long?
+    /** Puts a photo from a backup back under its own name. Throws IOException when the phone is nearly full. */
+    fun put(fileName: String, bytes: ByteArray)
     fun delete(fileName: String)
     /** Removes files no receipt refers to (after a restore, or a crash between saving and recording). */
     fun keepOnly(fileNames: Set<String>)
@@ -56,13 +61,30 @@ class AndroidReceiptFiles(context: Context) : ReceiptFiles {
         // Warn before receipt storage becomes unavailable (PRD §27.13).
         if (dir.usableSpace < bytes.size + MIN_FREE) throw ImageRejected("Your phone is almost out of space. Free some up, then try again.")
         val name = "$id.$ext"
-        val tmp = File(dir, "$name.tmp")
-        tmp.writeBytes(bytes)
-        if (!tmp.renameTo(File(dir, name))) { tmp.delete(); throw IOException("could not store receipt") }
+        write(name, bytes)
         StoredImage(name, MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
     }
 
     override fun path(fileName: String): String? = File(dir, fileName).takeIf { it.isFile && it.parentFile == dir }?.absolutePath
+
+    private fun write(name: String, bytes: ByteArray) {
+        val tmp = File(dir, "$name.tmp")
+        try {
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(File(dir, name))) throw IOException("could not store receipt")
+        } finally { tmp.delete() }
+    }
+
+    override fun read(fileName: String): ByteArray? = path(fileName)?.let { File(it).readBytes() }
+
+    override fun size(fileName: String): Long? = path(fileName)?.let { File(it).length() }
+
+    override fun put(fileName: String, bytes: ByteArray) {
+        if (File(dir, fileName).parentFile != dir) throw IOException("bad name")
+        dir.mkdirs()
+        if (dir.usableSpace < bytes.size + MIN_FREE) throw IOException("low storage")
+        write(fileName, bytes)
+    }
 
     override fun delete(fileName: String) { File(dir, fileName).takeIf { it.parentFile == dir }?.delete() }
 

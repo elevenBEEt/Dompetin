@@ -7,12 +7,18 @@ import app.dompetin.bridge.NativeDompetinEngine
 import app.dompetin.database.BackupStore
 import app.dompetin.database.DompetinDatabase
 import app.dompetin.database.LedgerRepository
+import app.dompetin.database.TransactionEntity
 import app.dompetin.ui.AccountKindUi
 import app.dompetin.ui.AppUi
 import app.dompetin.ui.BackupCheck
 import app.dompetin.ui.BackupSource
 import app.dompetin.ui.EntryDraft
 import app.dompetin.ui.EntryKind
+import app.dompetin.ui.HistoryQuery
+import app.dompetin.ui.HistoryRange
+import app.dompetin.ui.HistoryType
+import app.dompetin.ui.HistoryUi
+import app.dompetin.ui.StatsMode
 import app.dompetin.ui.OwedDirection
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -213,25 +219,6 @@ class AppControllerTest {
         assertTrue(ui.home.dailyLine!!.endsWith("for today"))
     }
 
-    /** The chosen folder, in memory. */
-    private class FakePlace : BackupPlace {
-        val files = linkedMapOf<String, ByteArray>()
-        var failWrites = false
-        private var folder: String? = null
-        private var pw: String? = null
-        override val folderName get() = folder
-        override var auto = false
-        override val password get() = pw
-        override fun setPassword(password: String?) { pw = password }
-        override var lastFingerprint: String? = null
-        override var autoFailed = false
-        override fun chooseFolder(folder: String): String { this.folder = "Backups"; return "Backups" }
-        override fun write(name: String, bytes: ByteArray) { if (failWrites) throw IOException("full"); files[name] = bytes }
-        override fun list() = files.keys.filter(::isOurs).sortedDescending().map { BackupFile(it, it, 0, files[it]!!.size.toLong()) }
-        override fun read(id: String) = files[id] ?: throw IOException("gone")
-        override fun delete(id: String) { files.remove(id) }
-    }
-
     private fun check(source: BackupSource, password: String?): BackupCheck = runBlocking {
         val d = CompletableDeferred<BackupCheck>()
         c.checkBackup(source, password) { d.complete(it) }
@@ -353,5 +340,143 @@ class AppControllerTest {
         assertEquals(2, lines.size)
         assertTrue(lines[1].startsWith("2024-01-20,"))
         assertTrue(lines[1].contains("'=lunch"))
+    }
+
+    private fun history(q: HistoryQuery = HistoryQuery()) = runBlocking { withTimeout(20_000) { c.history(q) } }
+    private fun HistoryUi.titles() = days.flatMap { d -> d.rows.map { it.title } }
+
+    private fun seedHistory() {
+        account(); account("GoPay", "500000", AccountKindUi.EWallet)
+        val gopay = ui.form!!.accounts.first { it.label == "GoPay" }.id
+        fun save(kind: EntryKind, amount: String, note: String, cat: String? = null, date: String = "", account: String = cash(), to: String? = null, person: String = "") =
+            assertNull(act { c.save(EntryDraft(kind, amount, note, cat, account, to, person, dateText = date), it) })
+        save(EntryKind.Expense, "25000", "Kopi Tuku", "cat-food")
+        save(EntryKind.Expense, "350000", "IndiHome", "cat-bills", "19/01/2024", gopay)
+        save(EntryKind.Income, "2000000", "Gaji", "cat-salary", "15/01/2024")
+        save(EntryKind.Transfer, "100000", "", null, "15/01/2024", cash(), gopay)
+        save(EntryKind.Lent, "50000", "", null, "02/01/2024", person = "Budi")
+        save(EntryKind.Expense, "40000", "Kopi lama", "cat-food", "20/12/2023")
+    }
+
+    @Test
+    fun historyGroupsByDaySearchesAndFilters() {
+        seedHistory()
+        val month = history()
+        assertEquals(listOf("Today", "Yesterday", "Mon 15 Jan", "Tue 2 Jan"), month.days.map { it.label })
+        assertEquals(5, month.total); assertEquals(0, month.left)
+        assertEquals(listOf("Rp 2.000.000", "Rp 425.000", "Rp 1.575.000"), listOf(month.moneyIn, month.moneyOut, month.net))
+        assertEquals("GoPay", month.days[1].rows.single().meta)
+
+        val everything = HistoryQuery(range = HistoryRange.AllTime)
+        assertEquals("Wed 20 Dec 2023", history(everything.copy(limit = 25)).days.last().label)
+        assertEquals("first page", 5, history(everything).titles().size)
+        assertEquals("counts beyond the page", 6 to 1, history(everything).let { it.total to it.left })
+
+        fun find(q: HistoryQuery) = history(q.copy(limit = 25)).titles()
+        assertEquals(listOf("Kopi Tuku", "Kopi lama"), find(everything.copy(text = "KOPI")))
+        assertEquals("words in any order", listOf("Kopi lama"), find(everything.copy(text = " lama  kopi ")))
+        assertEquals("category", listOf("Kopi Tuku", "Kopi lama"), find(everything.copy(text = "food")))
+        assertEquals("person", listOf("Budi"), find(everything.copy(text = "budi")))
+        assertEquals(listOf("To GoPay"), find(everything.copy(type = HistoryType.Transfer)))
+        assertEquals(listOf("IndiHome"), find(everything.copy(mode = StatsMode.Spending, categoryId = "cat-bills")))
+        assertEquals(listOf("Gaji"), find(everything.copy(mode = StatsMode.Income)))
+        assertEquals(listOf("Budi"), find(everything.copy(mode = StatsMode.Owed)))
+        assertEquals(listOf("IndiHome", "To GoPay"), find(everything.copy(accountId = ui.form!!.accounts.first { it.label == "GoPay" }.id)))
+        assertEquals(listOf("Kopi Tuku", "Kopi lama", "Budi").toSet(), find(everything.copy(minText = "25k", maxText = "50000")).toSet())
+        assertEquals(listOf("IndiHome", "Gaji", "To GoPay").toSet(), find(everything.copy(range = HistoryRange.Custom, fromText = "15/01/2024", toText = "19-1-2024")).toSet())
+        assertTrue(find(everything.copy(text = "nothing like this")).isEmpty())
+    }
+
+    @Test
+    fun historyFollowsTheStatsPeriodAndExplainsBadFilters() {
+        seedHistory()
+        assertNull(act { done -> c.setStatsPeriod(2); c.refreshAsync().invokeOnCompletion { done(null) } })
+        assertEquals(listOf("Kopi lama"), history().titles())
+        assertEquals("Last month", history().periodLabel)
+        val custom = HistoryQuery(range = HistoryRange.Custom)
+        assertEquals("Enter the date as day/month/year, like 21/12/2026.", history(custom.copy(fromText = "31/02/2024")).problem)
+        assertEquals("The first date is after the last one.", history(custom.copy(fromText = "02/01/2024", toText = "01/01/2024")).problem)
+        assertEquals("The lowest amount is above the highest.", history(HistoryQuery(minText = "2", maxText = "1")).problem)
+        assertNull(history(custom).problem)
+    }
+
+    @Test
+    fun entriesCanBeDatedAndEditingKeepsTheTime() {
+        account()
+        assertEquals("That date is in the future.", act { c.save(EntryDraft(amountText = "1000", accountId = cash(), dateText = "21/01/2024"), it) })
+        assertNull(act { c.save(EntryDraft(amountText = "1000", note = "A", accountId = cash()), it) })
+        val d = ui.details.values.single().draft
+        assertEquals("20/01/2024", d.dateText)
+        now += 3_600_000L
+        assertNull(act { c.save(d.copy(note = "B"), it) })
+        assertEquals("Today, 10:00", ui.home.activity.single().whenText)
+        assertNull(act { c.save(ui.details.values.single().draft.copy(dateText = "05/01/2024"), it) })
+        assertEquals("Jan 5", ui.home.activity.single().whenText)
+    }
+
+    @Test
+    fun aDuplicateIsNewPostsOnceAndCanBeUndone() {
+        account()
+        assertNull(act { c.save(EntryDraft(EntryKind.Expense, "25000", "Kopi", "cat-food", cash(), dateText = "05/01/2024"), it) })
+        val original = ui.details.values.single()
+        assertTrue(original.repeatable)
+        val copy = original.draft.copy(editingId = null, dateText = "", newId = "copy-1", amountText = "30000")
+        assertNull(act { c.save(copy, it) })
+        assertNull("a second tap changes nothing", act { c.save(copy, it) })
+        assertEquals(2, ui.home.activity.size)
+        assertEquals("Rp 945.000", ui.home.safeToSpend)
+        assertEquals("the original is untouched", original, ui.details[original.id])
+        assertNull(act { c.delete("copy-1", it) })
+        assertEquals("Rp 975.000", ui.home.safeToSpend)
+        assertEquals(listOf(original.id), ui.home.activity.map { it.id })
+    }
+
+    @Test
+    fun bookmarksPrefillNewEntriesAndRemovalCanBeUndone() {
+        account(); account("GoPay", "0", AccountKindUi.EWallet)
+        val gopay = ui.form!!.accounts.first { it.label == "GoPay" }.id
+        assertNull(act { c.save(EntryDraft(EntryKind.Expense, "350000", "IndiHome", "cat-bills", gopay), it) })
+        val id = ui.home.activity.single().id
+        assertNull(act { c.bookmark(id, it) })
+        val b = ui.form!!.bookmarks.single()
+        assertEquals("IndiHome · Rp 350.000", b.label)
+        assertEquals(EntryDraft(EntryKind.Expense, "350000", "IndiHome", "cat-bills", gopay), b.draft)
+        assertEquals(b.id, ui.details[id]!!.bookmarkId)
+        assertEquals(b.id, runBlocking { c.entry(id) }!!.bookmarkId)
+        assertEquals(1, history(HistoryQuery(bookmarked = true)).total)
+
+        assertNull(act { c.removeBookmark(b.id, it) })
+        assertTrue(ui.settings!!.bookmarks.isEmpty())
+        assertNull(act { done -> c.undoRemoveBookmark(b.id); c.refreshAsync().invokeOnCompletion { done(null) } })
+        assertEquals(listOf(b), ui.settings!!.bookmarks)
+
+        assertNull(act { c.archiveAccount(gopay, it) })
+        assertNull("an archived account must be chosen again", ui.form!!.bookmarks.single().draft.accountId)
+    }
+
+    @Test
+    fun repaymentsCannotBeDuplicated() {
+        account()
+        assertNull(act { c.save(EntryDraft(EntryKind.Lent, "100000", accountId = cash(), person = "Budi"), it) })
+        assertNull(act { c.repay("Budi", OwedDirection.OwedToMe, "40000", cash(), it) })
+        assertEquals(listOf(false, true), ui.home.activity.map { ui.details[it.id]!!.repeatable })
+    }
+
+    /** PRD §37.5: search under 300 ms. Host timing only (not a phone); prints the numbers, fails only if far off. */
+    @Test
+    fun searchingTenThousandEntriesIsFast() {
+        account()
+        val names = listOf("Kopi Tuku", "Indomaret", "Gojek", "Warung Bu Sri", "PLN")
+        runBlocking {
+            val rows = List(10_000) { i ->
+                TransactionEntity("p$i", "pk$i", "Expense", 1_000L + i, "IDR", 0, cash(), null, "cat-food", names[i % 5], null, now - i * 3_600_000L, "Posted", i.toLong(), i.toLong(), null)
+            }
+            db.backup().insertTransactions(rows)
+        }
+        val q = HistoryQuery(range = HistoryRange.AllTime, text = "tuku")
+        history(q)
+        val ms = List(15) { kotlin.system.measureNanoTime { assertEquals(2_000, history(q).total) } / 1_000_000 }.sorted()
+        println("history search, 10,000 entries, host JVM: p50 ${ms[7]} ms, max ${ms.last()} ms")
+        assertTrue("p50 ${ms[7]} ms", ms[7] < 1_000)
     }
 }

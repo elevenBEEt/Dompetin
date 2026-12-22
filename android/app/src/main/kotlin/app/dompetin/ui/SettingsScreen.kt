@@ -35,6 +35,7 @@ data class SettingsActions(
     val onChooseFolder: () -> Unit = {},
     val onAutoBackup: (Boolean) -> Unit = {},
     val onPassword: () -> Unit = {},
+    val onRemoveBookmark: (BookmarkUi) -> Unit = {},
 )
 
 /** Settings (C8, designed in the mockup's style). */
@@ -119,13 +120,27 @@ fun SettingsScreen(
             }
         }
         if (ui != null && actions != null) {
+            if (ui.bookmarks.isNotEmpty()) {
+                SectionTitle("Bookmarks")
+                Card {
+                    Txt("Entries you use again. Pick one when you add a new entry.", DompetinType.caption, c.labelSecondary)
+                    ui.bookmarks.forEachIndexed { i, b ->
+                        if (i > 0) Hairline()
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Txt(b.label, DompetinType.button, c.label, Modifier.weight(1f).padding(end = 10.dp), maxLines = 1)
+                            PillButton("Remove", ButtonKind.Subtle, { actions.onRemoveBookmark(b) })
+                        }
+                    }
+                }
+            }
             SectionTitle("Backup")
             Card {
                 Txt(ui.lastBackup, DompetinType.button, if (ui.backupFailed) c.errorText else c.label)
                 Txt(
-                    "Backups go to a folder you choose, for example in Downloads or Google Drive. Keep it somewhere safe: uninstalling Dompetin deletes its data.",
+                    "Backups go to a folder you choose, for example in Downloads or Google Drive. Receipt photos go into dompetin-photos inside it; keep the two together. Keep the folder somewhere safe: uninstalling Dompetin deletes its data.",
                     DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
                 )
+                if (ui.photosMissing != null) Txt(ui.photosMissing, DompetinType.caption13, c.reviewText, modifier = Modifier.padding(bottom = 10.dp))
                 SettingRow("Backup folder", ui.backupFolder ?: "Not chosen yet", if (ui.backupFolder == null) "Choose" else "Change", actions.onChooseFolder)
                 Hairline()
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

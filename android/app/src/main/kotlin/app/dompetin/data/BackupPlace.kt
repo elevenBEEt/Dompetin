@@ -17,6 +17,9 @@ import javax.crypto.spec.GCMParameterSpec
 /** A backup file in the chosen folder. [id] is opaque to callers. */
 data class BackupFile(val id: String, val name: String, val modified: Long, val size: Long)
 
+/** A sealed receipt photo in the backup folder. [size] null = the folder's app doesn't say. */
+data class PhotoFile(val id: String, val size: Long?)
+
 /**
  * Where backups go on this phone (ADR 0008): the folder the user chose once, the automatic-backup switch and the
  * backup password. All of it is device-local and is never part of a backup itself (a folder permission or a
@@ -41,7 +44,15 @@ interface BackupPlace {
     fun read(id: String): ByteArray
     fun delete(id: String)
 
+    /** Sealed receipt photos in the [PHOTOS] folder inside the backup folder, by file name (ADR 0012). */
+    fun photos(): Map<String, PhotoFile>
+    /** Call [photos] first in every run. */
+    fun writePhoto(name: String, bytes: ByteArray)
+    fun readPhoto(id: String): ByteArray = read(id)
+    fun deletePhoto(id: String) = delete(id)
+
     companion object {
+        const val PHOTOS = "dompetin-photos"
         const val PREFIX = "dompetin-backup-"
         /** Dompetin keeps this many of its own backups in the folder and deletes older ones (never other files). */
         const val KEEP = 7
@@ -101,9 +112,29 @@ class AndroidBackupPlace(context: Context) : BackupPlace {
         return name
     }
 
-    override fun write(name: String, bytes: ByteArray) {
+    override fun write(name: String, bytes: ByteArray) = writeInto(folderDoc(tree ?: throw IOException("no folder")), name, bytes)
+
+    /** The photos folder found (or made) in this run. */
+    private var photoDir: Uri? = null
+
+    override fun photos(): Map<String, PhotoFile> {
+        photoDir = null
+        val t = tree ?: return emptyMap()
+        val dir = children(t, DocumentsContract.getTreeDocumentId(t))
+            .firstOrNull { it.name == BackupPlace.PHOTOS && it.mime == DocumentsContract.Document.MIME_TYPE_DIR } ?: return emptyMap()
+        photoDir = DocumentsContract.buildDocumentUriUsingTree(t, dir.id)
+        return children(t, dir.id).associate { it.name to PhotoFile(it.id, it.size) }
+    }
+
+    override fun writePhoto(name: String, bytes: ByteArray) {
         val t = tree ?: throw IOException("no folder")
-        val doc = DocumentsContract.createDocument(resolver, folderDoc(t), "application/octet-stream", name)
+        val dir = photoDir ?: DocumentsContract.createDocument(resolver, folderDoc(t), DocumentsContract.Document.MIME_TYPE_DIR, BackupPlace.PHOTOS)
+            ?.also { photoDir = it } ?: throw IOException("could not create")
+        writeInto(dir, name, bytes)
+    }
+
+    private fun writeInto(dir: Uri, name: String, bytes: ByteArray) {
+        val doc = DocumentsContract.createDocument(resolver, dir, "application/octet-stream", name)
             ?: throw IOException("could not create")
         try {
             (resolver.openOutputStream(doc, "wt") ?: throw IOException("no stream")).use { it.write(bytes) }
@@ -115,20 +146,24 @@ class AndroidBackupPlace(context: Context) : BackupPlace {
 
     override fun list(): List<BackupFile> {
         val t = tree ?: return emptyList()
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(t, DocumentsContract.getTreeDocumentId(t))
+        return children(t, DocumentsContract.getTreeDocumentId(t)).filter { isOurs(it.name) }
+            .map { BackupFile(it.id, it.name, it.modified ?: 0, it.size ?: 0) }.sortedByDescending { it.name }
+    }
+
+    private class Child(val id: String, val name: String, val modified: Long?, val size: Long?, val mime: String?)
+
+    private fun children(t: Uri, parentId: String): List<Child> {
         val cols = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_LAST_MODIFIED, DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED, DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_MIME_TYPE,
         )
-        val out = mutableListOf<BackupFile>()
-        resolver.query(children, cols, null, null, null)?.use { c ->
+        val out = mutableListOf<Child>()
+        resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(t, parentId), cols, null, null, null)?.use { c ->
             while (c.moveToNext()) {
-                val name = c.getString(1) ?: continue
-                if (!isOurs(name)) continue
-                out += BackupFile(c.getString(0), name, if (c.isNull(2)) 0 else c.getLong(2), if (c.isNull(3)) 0 else c.getLong(3))
+                out += Child(c.getString(0), c.getString(1) ?: continue, if (c.isNull(2)) null else c.getLong(2), if (c.isNull(3)) null else c.getLong(3), c.getString(4))
             }
         } ?: throw IOException("folder not readable")
-        return out.sortedByDescending { it.name }
+        return out
     }
 
     override fun read(id: String): ByteArray {

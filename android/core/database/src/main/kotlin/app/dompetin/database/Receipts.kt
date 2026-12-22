@@ -85,6 +85,15 @@ interface ReceiptDao {
     @Query("UPDATE receipts SET processing_status = 'Accepted', linked_transaction_id = :txId, failure_reason = NULL, updated_at = :now WHERE id = :id")
     suspend fun markAccepted(id: String, txId: String, now: Long): Int
 
+    /** An edited entry is a new row; its receipt goes with it. */
+    @Query("UPDATE receipts SET linked_transaction_id = :newTxId WHERE linked_transaction_id = :oldTxId")
+    suspend fun follow(oldTxId: String, newTxId: String): Int
+
+    /** Receipts whose photo should be on this phone (a discarded receipt's photo is deleted). */
+    @Query("SELECT * FROM receipts WHERE processing_status != 'Archived' ORDER BY created_at, id") suspend fun withPhoto(): List<ReceiptEntity>
+
+    @Query("SELECT local_file_reference FROM receipts WHERE processing_status != 'Archived'") suspend fun photoNames(): List<String>
+
     @Query("SELECT local_file_reference FROM receipts") suspend fun files(): List<String>
 }
 

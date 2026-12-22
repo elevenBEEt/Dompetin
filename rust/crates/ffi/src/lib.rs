@@ -600,6 +600,29 @@ pub fn compute_period_report(
     )?))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FlowTotalsRecord {
+    pub money_in: MoneyRecord,
+    pub money_out: MoneyRecord,
+    pub net: MoneyRecord,
+}
+
+/// Money in, out and net over the given entries (history summary).
+#[uniffi::export]
+pub fn compute_flow_totals(
+    transactions: Vec<TransactionRecord>,
+    currency_code: String,
+    scale: u8,
+) -> Result<FlowTotalsRecord, EngineError> {
+    let cur = Currency::new(&currency_code, scale)?;
+    let t = finance::flow_totals(&to_txs(&transactions)?, cur)?;
+    Ok(FlowTotalsRecord {
+        money_in: to_record(t.money_in),
+        money_out: to_record(t.money_out),
+        net: to_record(t.net),
+    })
+}
+
 /// Average per day of `total` over `days` (≥ 1).
 #[uniffi::export]
 pub fn daily_average(total: MoneyRecord, days: i64) -> Result<MoneyRecord, EngineError> {

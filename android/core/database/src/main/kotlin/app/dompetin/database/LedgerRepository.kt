@@ -4,6 +4,7 @@ import androidx.room3.withWriteTransaction
 import app.dompetin.bridge.AccountBalance
 import app.dompetin.bridge.AccountKind
 import app.dompetin.bridge.DompetinEngine
+import app.dompetin.bridge.FlowTotals
 import app.dompetin.bridge.LedgerAccount
 import app.dompetin.bridge.LedgerTransaction
 import app.dompetin.bridge.Money
@@ -17,7 +18,9 @@ import app.dompetin.bridge.Period
 import app.dompetin.bridge.PeriodKind
 import app.dompetin.bridge.PeriodReport
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import java.util.UUID
 
 data class NewAccount(
     val id: String,
@@ -35,6 +38,21 @@ data class TransactionInput(
     val merchant: String? = null,
     val description: String? = null,
 )
+
+/** What to show in the history (PRD §7.5); null = any. Days are local day numbers, inclusive. */
+data class HistoryFilter(
+    val kinds: Set<TxKind> = TxKind.entries.toSet(),
+    val fromDay: Long? = null,
+    val toDay: Long? = null,
+    val accountId: String? = null,
+    val categoryId: String? = null,
+    val min: Money? = null,
+    val max: Money? = null,
+    val bookmarkedOnly: Boolean = false,
+)
+
+/** Every matching entry, newest first, and the engine's totals over exactly those. */
+data class History(val entries: List<TransactionEntity>, val totals: FlowTotals)
 
 enum class PostResult { Posted, AlreadyPosted }
 
@@ -138,7 +156,10 @@ class LedgerRepository(
             check(db.transactions().byKey(new.idempotencyKey) == null) { "idempotency key already used" }
             db.transactions().markVoided(oldId, clock())
             engine.checkRepayment(postedLedger(), new)
-            db.transactions().insert(new.toEntity(input, clock()))
+            val row = new.toEntity(input, clock())
+            db.transactions().insert(row)
+            db.receipts().follow(oldId, row.id)
+            db.bookmarks().follow(oldId, row.id, EntryTemplate.of(row).toJson())
             verifyLedger()
         }
     }
@@ -195,6 +216,39 @@ class LedgerRepository(
     suspend fun categories(): List<CategoryEntity> = db.categories().active()
 
     suspend fun recent(limit: Int): List<TransactionEntity> = db.transactions().recent(limit)
+
+    /** Matching entries, narrowed by [matches] (text search), with their totals. */
+    suspend fun history(f: HistoryFilter, matches: (TransactionEntity) -> Boolean = { true }): History {
+        val rows = db.transactions().history(
+            f.kinds.map { it.name }, f.fromDay?.let(::startOfDay), f.toDay?.let { startOfDay(it + 1) - 1 },
+            f.accountId, f.categoryId, f.min?.minor, f.max?.minor, f.bookmarkedOnly,
+        ).filter(matches)
+        return History(rows, engine.flowTotals(rows.map { it.toLedger(emptyMap(), 0) }, Money.idr(0)))
+    }
+
+    private fun startOfDay(day: Long): Long = LocalDate.ofEpochDay(day).atStartOfDay(zone()).toInstant().toEpochMilli()
+
+    // ---------- bookmarks (PRD §14) ----------
+
+    suspend fun bookmarks(): List<Bookmark> =
+        db.bookmarks().all().mapNotNull { b -> EntryTemplate.fromJson(b.templateData)?.let { Bookmark(b.id, b.sourceTransactionId, it) } }
+
+    /** Bookmarks an entry; doing it again changes nothing. The entry itself is never touched. */
+    suspend fun bookmark(txId: String): Unit = db.withWriteTransaction<Unit> {
+        val t = db.transactions().byId(txId) ?: throw NoSuchElementException("unknown transaction")
+        if (db.bookmarks().bySource(txId) == null) {
+            db.bookmarks().insert(BookmarkEntity(UUID.randomUUID().toString(), txId, EntryTemplate.of(t).toJson(), clock()))
+        }
+    }
+
+    /** Removes a bookmark and returns it, so Undo can put exactly that one back with [restoreBookmark]. */
+    suspend fun removeBookmark(id: String): BookmarkEntity? = db.withWriteTransaction {
+        db.bookmarks().byId(id)?.also { db.bookmarks().delete(id) }
+    }
+
+    suspend fun restoreBookmark(b: BookmarkEntity): Unit = db.withWriteTransaction<Unit> {
+        if (db.bookmarks().byId(b.id) == null && db.bookmarks().bySource(b.sourceTransactionId) == null) db.bookmarks().insert(b)
+    }
 
     suspend fun transaction(id: String): TransactionEntity? = db.transactions().byId(id)
 

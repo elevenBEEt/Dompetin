@@ -30,8 +30,8 @@ pub use iou::{
     IouBalance, IouStatus, check_repayment, iou_balances, total_i_owe, total_owed_to_me,
 };
 pub use ledger::{
-    Ledger, PeriodReport, PostPlan, balances, eligible_total, net_spending, period_report,
-    plan_post,
+    FlowTotals, Ledger, PeriodReport, PostPlan, balances, eligible_total, flow_totals,
+    net_spending, period_report, plan_post,
 };
 pub use money::{Currency, Money};
 pub use quickadd::{QuickAdd, parse_quick_add};

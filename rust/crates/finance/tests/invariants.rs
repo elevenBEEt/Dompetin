@@ -353,7 +353,46 @@ fn build(raw: &[(TxKind, i64, usize, usize)]) -> Vec<Transaction> {
         .collect()
 }
 
+#[test]
+fn flow_totals_count_cash_in_and_out() {
+    let mut txs = vec![
+        tx(1, TxKind::Income, 1_000, "cash", None),
+        tx(2, TxKind::Expense, 300, "cash", None),
+        tx(3, TxKind::Refund, 50, "cash", None),
+        tx(4, TxKind::MoneyLent, 200, "cash", None),
+        tx(5, TxKind::IouRepaymentReceived, 80, "cash", None),
+        tx(6, TxKind::MoneyBorrowed, 40, "cash", None),
+        tx(7, TxKind::IouRepaymentPaid, 10, "cash", None),
+        tx(8, TxKind::Transfer, 9_999, "cash", Some("bank")),
+        tx(9, TxKind::BalanceAdjustment, -777, "cash", None),
+        tx(10, TxKind::Expense, 5_000, "cash", None),
+    ];
+    txs[9].status = TxStatus::Voided;
+    let t = flow_totals(&txs, Currency::IDR).unwrap();
+    assert_eq!(
+        (t.money_in, t.money_out, t.net),
+        (idr(1_170), idr(510), idr(660))
+    );
+    let empty = flow_totals(&[], Currency::IDR).unwrap();
+    assert_eq!(empty.net, idr(0));
+    let huge = [
+        tx(1, TxKind::Income, i64::MAX, "cash", None),
+        tx(2, TxKind::Income, 1, "cash", None),
+    ];
+    assert!(flow_totals(&huge, Currency::IDR).is_err());
+}
+
 proptest! {
+    /// In − out equals what the entries did to all balances together, except corrections (neither in nor out).
+    #[test]
+    fn flow_net_matches_ledger_effects(raw in proptest::collection::vec(arb_tx(), 0..60)) {
+        let mut txs = build(&raw);
+        for t in &mut txs { t.status = TxStatus::Posted; }
+        let effect: i64 = txs.iter().filter(|t| t.kind != TxKind::BalanceAdjustment)
+            .flat_map(|t| t.effects().unwrap()).map(|e| e.delta.minor()).sum();
+        prop_assert_eq!(flow_totals(&txs, Currency::IDR).unwrap().net.minor(), effect);
+    }
+
     /// Money is conserved: total of all balances = total openings + external flows.
     /// Transfers (and nothing else) are net-zero across the whole ledger.
     #[test]

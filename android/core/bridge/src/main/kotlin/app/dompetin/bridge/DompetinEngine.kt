@@ -20,6 +20,7 @@ import app.dompetin.bridge.nativeengine.ObligationRecord
 import app.dompetin.bridge.nativeengine.PeriodKindRecord
 import app.dompetin.bridge.nativeengine.PeriodRecord
 import app.dompetin.bridge.nativeengine.computeDashboard
+import app.dompetin.bridge.nativeengine.computeFlowTotals
 import app.dompetin.bridge.nativeengine.computePeriodReport
 import app.dompetin.bridge.nativeengine.dailyAverage as nativeDailyAverage
 import app.dompetin.bridge.nativeengine.signedPercent as nativeSignedPercent
@@ -107,6 +108,10 @@ interface DompetinEngine {
     /** Income / spending / transfers / categories for an inclusive day range. */
     @Throws(EngineException::class)
     suspend fun periodReport(transactions: List<LedgerTransaction>, currency: Money, period: Period): PeriodReport
+
+    /** Cash in, out and net over exactly these entries (posted ones only). */
+    @Throws(EngineException::class)
+    suspend fun flowTotals(transactions: List<LedgerTransaction>, currency: Money): FlowTotals
 
     /** "kopi 25k" → 25.000 + "kopi". Throws `InvalidAmountText` when no amount is found. */
     @Throws(EngineException::class)
@@ -241,6 +246,11 @@ class NativeDompetinEngine(
                 PeriodRecord(period.startDay, period.endDay),
             ).toReport()
         }
+
+    override suspend fun flowTotals(transactions: List<LedgerTransaction>, currency: Money): FlowTotals = withContext(dispatcher) {
+        computeFlowTotals(transactions.map { it.toRecord() }, currency.currencyCode, currency.scale.toUByte())
+            .let { FlowTotals(it.moneyIn.toMoney(), it.moneyOut.toMoney(), it.net.toMoney()) }
+    }
 
     override suspend fun parseQuickAdd(text: String, currency: Money): QuickAdd = withContext(dispatcher) {
         val q = nativeParseQuickAdd(text, currency.currencyCode, currency.scale.toUByte())

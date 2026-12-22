@@ -12,6 +12,9 @@ import app.dompetin.bridge.TxStatus
 import app.dompetin.bridge.nativeengine.EngineException
 import app.dompetin.database.BackupException
 import app.dompetin.database.BackupFormat
+import app.dompetin.database.BookmarkEntity
+import app.dompetin.database.HistoryFilter
+import app.dompetin.database.PhotoVault
 import app.dompetin.database.BackupStore
 import app.dompetin.database.CsvExport
 import app.dompetin.database.LedgerRepository
@@ -29,7 +32,14 @@ import app.dompetin.ui.BackupFileUi
 import app.dompetin.ui.BackupSource
 import app.dompetin.ui.BadgeUi
 import app.dompetin.ui.BillRowUi
+import app.dompetin.ui.BookmarkUi
 import app.dompetin.ui.BreakdownUi
+import app.dompetin.ui.HistoryDayUi
+import app.dompetin.ui.HistoryQuery
+import app.dompetin.ui.HistoryRange
+import app.dompetin.ui.HistoryRowUi
+import app.dompetin.ui.HistoryType
+import app.dompetin.ui.HistoryUi
 import app.dompetin.ui.ChoiceUi
 import app.dompetin.ui.EntryDraft
 import app.dompetin.ui.EntryFormUi
@@ -63,6 +73,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -107,11 +119,12 @@ class AppController(
             runCatching { repo.seedCategories() }
             receipts?.let { r ->
                 runCatching { r.resetInterrupted() }
-                runCatching { receiptFiles?.keepOnly(r.fileNames()) }
+                runCatching { tidyPhotos(r) }
             }
             refresh()
         }
         processReceipts()
+        bringBackPhotos()
     }
 
     fun refreshAsync() = scope.launch(start = CoroutineStart.UNDISPATCHED) { mutex.withLock { refresh() } }
@@ -198,9 +211,12 @@ class AppController(
         val cats = repo.categories()
         val catNames = cats.associate { it.id to it.name }
         val recent = repo.recent(60)
+        val saved = repo.bookmarks()
+        val marks = saved.associate { it.sourceTransactionId to it.id }
 
         val rows = recent.map { row(it, catNames, accountNames) }
-        val details = recent.associate { it.id to detail(it, catNames, accountNames) }
+        val details = recent.associate { it.id to detail(it, catNames, accountNames, marks) }
+        val bookmarks = saved.mapNotNull { bookmark(it, accountNames, accounts.map { a -> a.id }.toSet(), catNames) }
 
         val net = d.monthReport.net
         val netUp = net.minor >= 0
@@ -266,7 +282,7 @@ class AppController(
             bills = bills,
             reserve = fmt(repo.savingsReserve()),
             safePeriodIndex = repo.safePeriod().ordinal,
-            lastBackup = when {
+            lastBackup = photoNote ?: when {
                 place?.autoFailed == true -> "The last automatic backup failed. Choose the folder again or tap Back up now."
                 else -> repo.setting(BackupStore.LAST_BACKUP_KEY)?.toLongOrNull()?.let { "Last backup: ${localDateTime(it)}" } ?: "Not backed up yet"
             },
@@ -274,6 +290,8 @@ class AppController(
             autoBackup = place?.auto == true,
             backupPassword = place?.password != null,
             backupFailed = place?.autoFailed == true,
+            bookmarks = bookmarks,
+            photosMissing = if (photoNote == null) missingPhotos() else null,
         )
 
         val defaultAccount = repo.setting(LedgerRepository.KEY_DEFAULT_ACCOUNT)?.takeIf { id -> accounts.any { it.id == id } }
@@ -284,6 +302,7 @@ class AppController(
             incomeCategories = cats.filter { it.transactionType == "Income" }.map { ChoiceUi(it.id, it.name) },
             people = repo.people(),
             defaultAccountId = defaultAccount,
+            bookmarks = bookmarks,
         )
 
         val cards = receipts?.let { receiptCards(it, catNames, defaultAccount) }
@@ -316,10 +335,38 @@ class AppController(
     }
 
     private fun title(t: TransactionEntity, k: TxKind, accounts: Map<String, String>): String =
-        t.merchant?.takeIf { it.isNotBlank() } ?: t.description?.takeIf { it.isNotBlank() } ?: t.counterparty
-            ?: if (k == TxKind.Transfer) "To ${accounts[t.destinationAccountId] ?: "account"}" else kindLabel(k)
+        title(t.merchant, t.description, t.counterparty, t.destinationAccountId, k, accounts)
 
-    private fun detail(t: TransactionEntity, cats: Map<String, String>, accounts: Map<String, String>): TxDetailUi {
+    private fun title(merchant: String?, description: String?, person: String?, toAccount: String?, k: TxKind, accounts: Map<String, String>): String =
+        merchant?.takeIf { it.isNotBlank() } ?: description?.takeIf { it.isNotBlank() } ?: person
+            ?: if (k == TxKind.Transfer) "To ${accounts[toAccount] ?: "account"}" else kindLabel(k)
+
+    /** The kinds the entry form can make; null for repayments, refunds and corrections. */
+    private fun entryKind(k: TxKind) = when (k) {
+        TxKind.Expense -> EntryKind.Expense
+        TxKind.Income -> EntryKind.Income
+        TxKind.Transfer -> EntryKind.Transfer
+        TxKind.MoneyLent -> EntryKind.Lent
+        TxKind.MoneyBorrowed -> EntryKind.Borrowed
+        else -> null
+    }
+
+    /** An account or category that has been archived since is left for the user to choose again. */
+    private fun bookmark(b: app.dompetin.database.Bookmark, accountNames: Map<String, String>, open: Set<String>, cats: Map<String, String>): BookmarkUi? {
+        val t = b.template
+        val k = runCatching { TxKind.valueOf(t.type) }.getOrNull() ?: return null
+        val kind = entryKind(k) ?: return null
+        val name = title(t.merchant, null, t.counterparty, t.destinationAccountId, k, accountNames)
+        return BookmarkUi(
+            b.id, "$name · ${fmt(Money(t.amountMinor, t.currencyCode, t.currencyScale))}",
+            EntryDraft(
+                kind, t.amountMinor.toString(), t.merchant.orEmpty(), t.categoryId?.takeIf { it in cats },
+                t.accountId.takeIf { it in open }, t.destinationAccountId?.takeIf { it in open }, t.counterparty.orEmpty(),
+            ),
+        )
+    }
+
+    private fun detail(t: TransactionEntity, cats: Map<String, String>, accounts: Map<String, String>, marks: Map<String, String>): TxDetailUi {
         val k = TxKind.valueOf(t.type)
         val lines = buildList {
             add("Type" to kindLabel(k))
@@ -328,21 +375,124 @@ class AppController(
             t.categoryId?.let { cats[it] }?.let { add("Category" to it) }
             t.counterparty?.let { add("Person" to it) }
         }
-        val entryKind = when (k) {
-            TxKind.Expense -> EntryKind.Expense
-            TxKind.Income -> EntryKind.Income
-            TxKind.Transfer -> EntryKind.Transfer
-            TxKind.MoneyLent -> EntryKind.Lent
-            TxKind.MoneyBorrowed -> EntryKind.Borrowed
-            else -> null
-        }
+        val entryKind = entryKind(k)
         val draft = EntryDraft(
             entryKind ?: EntryKind.Expense, t.amountMinor.toString(), t.merchant ?: "", t.categoryId,
             t.accountId, t.destinationAccountId, t.counterparty ?: "", t.id,
+            dateText = localDate(t.transactionDate).format(dayFormat),
         )
         return TxDetailUi(t.id, title(t, k, accounts), fmt(Money(t.amountMinor, t.currencyCode, t.currencyScale)), lines, draft,
-            editable = entryKind != null && !t.idempotencyKey.startsWith("bill:"))
+            editable = entryKind != null && !t.idempotencyKey.startsWith("bill:"), repeatable = entryKind != null, bookmarkId = marks[t.id])
     }
+
+    // ---------- history (PRD §7.5) ----------
+
+    override suspend fun entry(id: String): TxDetailUi? {
+        val t = repo.transaction(id)?.takeIf { it.status == TxStatus.Posted.name } ?: return null
+        return detail(t, repo.categories().associate { it.id to it.name }, repo.accounts().associate { it.id to it.name }, repo.bookmarks().associate { it.sourceTransactionId to it.id })
+    }
+
+    /** Runs off the main thread and can be cancelled by the next keystroke. Matching words is all Kotlin does; totals come from Rust. */
+    override suspend fun history(query: HistoryQuery): HistoryUi = withContext(background) {
+        val all = repo.accounts()
+        val accounts = all.associate { it.id to it.name }
+        val categories = repo.categories()
+        val cats = categories.associate { it.id to it.name }
+        val periodLabel = periodLabels[statsIndex]
+        val accountChoices = all.map { ChoiceUi(it.id, if (it.archived) "${it.name} (archived)" else it.name) }
+        val categoryChoices = when (query.mode) {
+            StatsMode.All -> categories
+            StatsMode.Spending -> categories.filter { it.transactionType == "Expense" }
+            StatsMode.Income -> categories.filter { it.transactionType == "Income" }
+            StatsMode.Owed -> emptyList()
+        }.map { ChoiceUi(it.id, it.name) }
+        val filter = try { historyFilter(query) } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            return@withContext HistoryUi(0, fmt(zero), fmt(zero), fmt(zero), true, emptyList(), 0, periodLabel, accountChoices, categoryChoices, message(t))
+        }
+        val words = query.text.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val found = repo.history(filter) { t ->
+            words.isEmpty() || run {
+                val k = TxKind.valueOf(t.type)
+                val hay = listOfNotNull(t.merchant, t.description, t.counterparty, t.categoryId?.let { cats[it] }, accounts[t.accountId], t.destinationAccountId?.let { accounts[it] }, kindLabel(k))
+                    .joinToString("\n").lowercase(Locale.ROOT)
+                words.all { it in hay }
+            }
+        }
+        val shown = found.entries.take(query.limit)
+        val net = found.totals.net
+        HistoryUi(
+            total = found.entries.size,
+            moneyIn = fmt(found.totals.moneyIn),
+            moneyOut = fmt(found.totals.moneyOut),
+            net = fmt(if (net.minor >= 0) net else engine.subtract(zero, net)),
+            netUp = net.minor >= 0,
+            days = shown.groupBy { localDate(it.transactionDate) }.map { (day, txs) -> HistoryDayUi(dayHeader(day), txs.map { historyRow(it, cats, accounts) }) },
+            left = found.entries.size - shown.size,
+            periodLabel = periodLabel,
+            accounts = accountChoices,
+            categories = categoryChoices,
+        )
+    }
+
+    private fun historyRow(t: TransactionEntity, cats: Map<String, String>, accounts: Map<String, String>): HistoryRowUi {
+        val r = row(t, cats, accounts)
+        val account = accounts[t.accountId].orEmpty() + (t.destinationAccountId?.let { " → ${accounts[it].orEmpty()}" } ?: "")
+        return HistoryRowUi(r.id, r.title, r.badge, account, r.amount, r.amountTone)
+    }
+
+    private val headerSameYear = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
+    private val headerOtherYear = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH)
+
+    private fun dayHeader(d: LocalDate): String {
+        val today = localDate(clock())
+        return when (d) {
+            today -> "Today"
+            today.minusDays(1) -> "Yesterday"
+            else -> d.format(if (d.year == today.year) headerSameYear else headerOtherYear)
+        }
+    }
+
+    private suspend fun historyFilter(q: HistoryQuery): HistoryFilter {
+        val owed = setOf(TxKind.MoneyLent, TxKind.MoneyBorrowed, TxKind.IouRepaymentReceived, TxKind.IouRepaymentPaid)
+        val kinds = when (q.mode) {
+            StatsMode.Spending -> setOf(TxKind.Expense, TxKind.Refund)
+            StatsMode.Income -> setOf(TxKind.Income)
+            StatsMode.Owed -> owed
+            StatsMode.All -> when (q.type) {
+                null -> TxKind.entries.toSet()
+                HistoryType.Expense -> setOf(TxKind.Expense)
+                HistoryType.Income -> setOf(TxKind.Income)
+                HistoryType.Transfer -> setOf(TxKind.Transfer)
+                HistoryType.Lent -> setOf(TxKind.MoneyLent)
+                HistoryType.Borrowed -> setOf(TxKind.MoneyBorrowed)
+                HistoryType.Repayment -> setOf(TxKind.IouRepaymentReceived, TxKind.IouRepaymentPaid)
+            }
+        }
+        val (from, to) = when (q.range) {
+            HistoryRange.Period -> statsPeriod(statsIndex, repo.today()).let { it.startDay to it.endDay }
+            HistoryRange.AllTime -> null to null
+            HistoryRange.Custom -> parseDay(q.fromText) to parseDay(q.toText)
+        }
+        if (from != null && to != null && from > to) throw UserError("The first date is after the last one.")
+        val min = q.minText.takeIf { it.isNotBlank() }?.let { amountOrZero(it) }
+        val max = q.maxText.takeIf { it.isNotBlank() }?.let { amountOrZero(it) }
+        if (min != null && max != null && min.minor > max.minor) throw UserError("The lowest amount is above the highest.")
+        return HistoryFilter(kinds, from, to, q.accountId, q.categoryId, min, max, q.bookmarked)
+    }
+
+    // ---------- bookmarks (PRD §14) ----------
+
+    override fun bookmark(entryId: String, done: (String?) -> Unit) = run(done) { repo.bookmark(entryId) }
+
+    /** The last bookmarks removed, for Undo. */
+    private val removedBookmarks = mutableMapOf<String, BookmarkEntity>()
+
+    override fun removeBookmark(id: String, done: (String?) -> Unit) = run(done) {
+        removedBookmarks[id] = repo.removeBookmark(id) ?: throw UserError("That bookmark was already removed.")
+    }
+
+    override fun undoRemoveBookmark(id: String) = run({}) { removedBookmarks.remove(id)?.let { repo.restoreBookmark(it) } }
 
     private val periodLabels = listOf("This week", "This month", "Last month", "This year")
 
@@ -449,15 +599,20 @@ class AppController(
         val person = draft.person.trim()
         if (iou && person.isEmpty()) throw UserError("Enter the person's name.")
         if (kind == TxKind.Transfer && draft.toAccountId == null) throw UserError("Choose the account to move money to.")
-        val id = UUID.randomUUID().toString()
+        val id = draft.newId ?: UUID.randomUUID().toString()
         val old = draft.editingId?.let { repo.transaction(it) }
+        val day = day(draft.dateText)
         val input = TransactionInput(
             LedgerTransaction(
-                id, UUID.randomUUID().toString(), kind, money, account,
+                id, draft.newId?.let { "copy:$it" } ?: UUID.randomUUID().toString(), kind, money, account,
                 if (kind == TxKind.Transfer) draft.toAccountId else null, TxStatus.Posted,
                 counterparty = if (iou) person else null,
             ),
-            occurredAt = old?.transactionDate ?: clock(),
+            occurredAt = when {
+                old != null && (day == null || day == repo.dayOf(old.transactionDate)) -> old.transactionDate
+                day == null || day == repo.today() -> clock()
+                else -> LocalDate.ofEpochDay(day).atTime(java.time.LocalTime.NOON).atZone(zone()).toInstant().toEpochMilli()
+            },
             categoryId = if (kind == TxKind.Expense || kind == TxKind.Income) draft.categoryId else null,
             merchant = draft.note.trim().ifEmpty { null },
         )
@@ -549,6 +704,8 @@ class AppController(
             throw UserError("Dompetin can't use that folder. Pick another one.")
         }
         if (first) p.auto = true // the point of a folder is daily backups; the switch is right there to turn off
+        p.lastFingerprint = null // nothing is in this folder yet, as far as we know
+        scope.launch { bringBackPhotos() }
     }
 
     override fun setAutoBackup(on: Boolean) = run({}) { place?.auto = on }
@@ -559,44 +716,155 @@ class AppController(
         p.lastFingerprint = null // the next automatic backup uses the new password even if nothing else changed
     }
 
-    override fun backupNow(done: (String?) -> Unit) = run(done) { backupToFolder() }
+    /** One backup, restore or photo transfer at a time. Separate from [mutex], so entries can be saved meanwhile. */
+    private val backupLock = Mutex()
+    /** Progress while photos are being copied; shown in Settings. */
+    @Volatile private var photoNote: String? = null
+
+    override fun backupNow(done: (String?) -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val err = try { backupLock.withLock { backupToFolder() }; null } catch (t: Throwable) { if (t is kotlinx.coroutines.CancellationException) throw t; message(t) }
+            refreshAsync().join()
+            done(err)
+        }
+    }
 
     /** Called when the user leaves the app: one backup a day, only if something changed since the last one. */
     fun autoBackupIfDue() = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-        mutex.withLock {
+        backupLock.withLock {
             val p = place ?: return@withLock
             if (!p.auto || !p.hasFolder || backups == null) return@withLock
             val last = repo.setting(BackupStore.LAST_BACKUP_KEY)?.toLongOrNull()
             if (last != null && localDate(last) == localDate(clock())) return@withLock
             try {
+                photoVault()
                 if (withContext(Dispatchers.Default) { backups.fingerprint() } == p.lastFingerprint) return@withLock
                 backupToFolder()
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 p.autoFailed = true
             }
-            runCatching { refresh() }
         }
+        refreshAsync().join()
     }
 
     private suspend fun backupToFolder() {
         val p = folder()
         val now = clock()
-        val (bytes, fingerprint) = withContext(Dispatchers.Default) { store().exportWithFingerprint(p.password) }
+        val vault = photoVault()
+        val made = withContext(Dispatchers.Default) { store().exportWithFingerprint(p.password) }
         val name = "${BackupPlace.PREFIX}${Instant.ofEpochMilli(now).atZone(zone()).format(fileStamp)}.${BackupFormat.FILE_EXTENSION}"
         try {
             withContext(Dispatchers.IO) {
-                p.write(name, bytes)
+                // Photos first: a backup file in the folder always has its photos next to it.
+                backupPhotos(p, vault, made.receipts)
+                p.write(name, made.bytes)
                 p.list().drop(BackupPlace.KEEP).forEach { old -> runCatching { p.delete(old.id) } }
+                runCatching { forgetDiscardedPhotos(p, vault, made.receipts) }
             }
         } catch (e: java.io.IOException) {
             throw UserError("Couldn't save to the backup folder. Choose the folder again.")
         } catch (e: SecurityException) {
             throw UserError("Couldn't save to the backup folder. Choose the folder again.")
-        }
+        } catch (e: IllegalArgumentException) { // how the system reports a folder that was deleted or moved
+            throw UserError("Couldn't save to the backup folder. Choose the folder again.")
+        } finally { photoNote = null }
         repo.putSetting(BackupStore.LAST_BACKUP_KEY, now.toString())
-        p.lastFingerprint = fingerprint
+        p.lastFingerprint = made.fingerprint
         p.autoFailed = false
+    }
+
+    // ---------- receipt photos in the backup folder (ADR 0012) ----------
+
+    /** The key the photos are sealed with; made once and kept with the data, so every backup carries it. */
+    private suspend fun photoVault(): PhotoVault =
+        PhotoVault.decode(repo.setting(PhotoVault.KEY_SETTING)) ?: PhotoVault.create().also { repo.putSetting(PhotoVault.KEY_SETTING, it.encodedKey()) }
+
+    private fun note(text: String) {
+        photoNote = text
+        _state.update { s -> s?.copy(settings = s.settings?.copy(lastBackup = text, backupFailed = false, photosMissing = null)) }
+    }
+
+    /** Copies the photos the folder doesn't have yet, one at a time; a half-written one is replaced. */
+    private suspend fun backupPhotos(p: BackupPlace, vault: PhotoVault, rows: List<ReceiptEntity>) {
+        val files = receiptFiles ?: return
+        val live = rows.filter { it.processingStatus != ReceiptStatus.Archived.name }.distinctBy { it.imageFingerprint }
+        if (live.isEmpty()) return
+        val have = p.photos()
+        val todo = live.filter { r ->
+            val size = files.size(r.localFileReference) ?: return@filter false // not on this phone
+            val there = have[vault.fileName(r.imageFingerprint)]
+            there == null || (there.size != null && there.size != size + PhotoVault.OVERHEAD)
+        }
+        todo.forEachIndexed { i, r ->
+            kotlin.coroutines.coroutineContext.ensureActive()
+            note("Backing up receipt photos: ${i + 1} of ${todo.size}")
+            val photo = files.read(r.localFileReference) ?: return@forEachIndexed // discarded meanwhile
+            val name = vault.fileName(r.imageFingerprint)
+            have[name]?.let { p.deletePhoto(it.id) }
+            p.writePhoto(name, vault.seal(photo, r.imageFingerprint))
+        }
+    }
+
+    /** A discarded receipt's photo leaves the folder once every backup still there was made after the discard. */
+    private fun forgetDiscardedPhotos(p: BackupPlace, vault: PhotoVault, rows: List<ReceiptEntity>) {
+        val (gone, live) = rows.partition { it.processingStatus == ReceiptStatus.Archived.name }
+        if (gone.isEmpty()) return
+        val stamp = p.list().lastOrNull()?.name?.removePrefix(BackupPlace.PREFIX)?.removeSuffix(".${BackupFormat.FILE_EXTENSION}") ?: return
+        val oldest = java.time.LocalDateTime.parse(stamp, fileStamp).atZone(zone()).toInstant().toEpochMilli()
+        val inUse = live.map { it.imageFingerprint }.toSet()
+        val have = p.photos()
+        // The same photo can belong to several receipts: the last discard counts.
+        gone.groupBy { it.imageFingerprint }.forEach { (print, receipts) ->
+            if (print !in inUse && receipts.all { it.updatedAt < oldest }) have[vault.fileName(print)]?.let { p.deletePhoto(it.id) }
+        }
+    }
+
+    /** Fetches photos this phone doesn't have (after a restore, or once the folder is chosen). Missing ones stay missing. */
+    private suspend fun bringBackPhotos() {
+        val p = place?.takeIf { it.hasFolder } ?: return
+        val r = receipts ?: return
+        val files = receiptFiles ?: return
+        var found = false
+        backupLock.withLock {
+            try {
+                withContext(Dispatchers.IO) {
+                    val missing = r.withPhoto().filter { files.path(it.localFileReference) == null }
+                    if (missing.isEmpty()) return@withContext
+                    val vault = PhotoVault.decode(repo.setting(PhotoVault.KEY_SETTING)) ?: return@withContext
+                    val have = p.photos()
+                    val todo = missing.mapNotNull { row -> have[vault.fileName(row.imageFingerprint)]?.let { row to it } }
+                    todo.forEachIndexed { i, (row, file) ->
+                        ensureActive()
+                        note("Bringing back receipt photos: ${i + 1} of ${todo.size}")
+                        val photo = vault.open(p.readPhoto(file.id), row.imageFingerprint) ?: return@forEachIndexed
+                        files.put(row.localFileReference, photo)
+                        found = true
+                    }
+                }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                // Folder gone or phone full: Settings keeps saying how many photos are missing.
+            } finally { photoNote = null }
+        }
+        refreshAsync().join()
+        if (found) processReceipts()
+    }
+
+    private suspend fun missingPhotos(): String? {
+        val r = receipts ?: return null
+        val files = receiptFiles ?: return null
+        val n = r.photoNames().count { files.path(it) == null }
+        if (n == 0) return null
+        val what = if (n == 1) "1 receipt photo isn't on this phone" else "$n receipt photos aren't on this phone"
+        return if (place?.hasFolder == true) "$what or in the backup folder." else "$what. Choose the backup folder to bring ${if (n == 1) "it" else "them"} back."
+    }
+
+    /** Deletes photos nothing refers to any more; the safety copies' photos count as referred to. */
+    private suspend fun tidyPhotos(r: ReceiptRepository) {
+        val files = receiptFiles ?: return
+        val keep = r.fileNames() + withContext(Dispatchers.IO) { backups?.safetyPhotoNames().orEmpty() }
+        files.keepOnly(keep)
     }
 
     override fun backupFiles(done: (List<BackupFileUi>) -> Unit) {
@@ -643,11 +911,11 @@ class AppController(
 
     override fun restoreBackup(source: BackupSource, password: String?, done: (String?) -> Unit) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val err = mutex.withLock {
+            val err = backupLock.withLock { mutex.withLock {
                 val e = try {
                     val bytes = read(source)
                     store().restore(bytes, passwordFor(password))
-                    receipts?.let { r -> runCatching { receiptFiles?.keepOnly(r.fileNames()) } }
+                    receipts?.let { r -> runCatching { r.resetInterrupted(); tidyPhotos(r) } }
                     place?.lastFingerprint = null
                     null
                 } catch (t: Throwable) {
@@ -656,8 +924,9 @@ class AppController(
                 }
                 runCatching { refresh() }
                 e
-            }
+            } }
             done(err)
+            if (err == null) { bringBackPhotos(); processReceipts() }
         }
     }
 
@@ -779,7 +1048,7 @@ class AppController(
             ocrRows = row.extractedText.orEmpty().lines().filter { it.isNotBlank() },
             failure = if (state == ReceiptState.Failed) when (row.failureReason) {
                 "no-text" -> "No text was found in this photo. Retake it in good light, or type the details in."
-                "missing" -> "This photo isn't on this phone (backups don't include photos yet). Type the details in."
+                "missing" -> "This photo isn't on this phone. Choose your backup folder in Settings to bring it back, or type the details in."
                 else -> "This photo couldn't be read. Retry, or type the details in."
             } else null,
         )
@@ -844,13 +1113,14 @@ class AppController(
         scope.launch(start = CoroutineStart.UNDISPATCHED) { done(mutex.withLock { runCatching { review(id) }.getOrNull() }) }
     }
 
-    private fun day(text: String): Long? {
+    private fun parseDay(text: String): Long? {
         val t = text.trim().replace('-', '/').replace('.', '/')
         if (t.isEmpty()) return null
         val d = runCatching { LocalDate.parse(t, dayParse) }.getOrNull() ?: throw UserError("Enter the date as day/month/year, like 21/12/2026.")
-        if (d.toEpochDay() > repo.today()) throw UserError("That date is in the future.")
         return d.toEpochDay()
     }
+
+    private fun day(text: String): Long? = parseDay(text)?.also { if (it > repo.today()) throw UserError("That date is in the future.") }
 
     private suspend fun postReceipt(id: String, draft: ReceiptDraft) {
         val r = receiptRepo()

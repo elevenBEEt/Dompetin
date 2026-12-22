@@ -134,7 +134,14 @@ data class EntryDraft(
     val person: String = "",
     /** Set when editing an existing entry. */
     val editingId: String? = null,
+    /** "dd/mm/yyyy"; empty = now (or, when editing, unchanged). */
+    val dateText: String = "",
+    /** Set for a duplicate: the id the new entry will get, so saving twice can't post twice and Undo knows it. */
+    val newId: String? = null,
 )
+
+/** A saved entry to use again (PRD §14). */
+data class BookmarkUi(val id: String, val label: String, val draft: EntryDraft)
 
 data class EntryFormUi(
     val accounts: List<ChoiceUi>,
@@ -142,6 +149,7 @@ data class EntryFormUi(
     val incomeCategories: List<ChoiceUi>,
     val people: List<String>,
     val defaultAccountId: String?,
+    val bookmarks: List<BookmarkUi> = emptyList(),
 )
 
 data class TxDetailUi(
@@ -152,6 +160,65 @@ data class TxDetailUi(
     val draft: EntryDraft,
     /** Bill payments are undone from the bill, repayments from Owed; both can still be deleted. */
     val editable: Boolean,
+    /** Can be duplicated and bookmarked (everything except repayments, which belong to one debt). */
+    val repeatable: Boolean = false,
+    /** Set when this entry is bookmarked. */
+    val bookmarkId: String? = null,
+)
+
+// ---------- History (PRD §7.5; mockup Stats drawer) ----------
+
+enum class HistoryType(val label: String) { Expense("Expense"), Income("Income"), Transfer("Transfer"), Lent("Lent"), Borrowed("Borrowed"), Repayment("Repayment") }
+
+/** [Period] follows the period chosen at the top of Stats. */
+enum class HistoryRange { Period, AllTime, Custom }
+
+data class HistoryQuery(
+    val open: Boolean = false,
+    val filtersOpen: Boolean = false,
+    val mode: StatsMode = StatsMode.All,
+    val text: String = "",
+    val type: HistoryType? = null,
+    val categoryId: String? = null,
+    val accountId: String? = null,
+    val range: HistoryRange = HistoryRange.Period,
+    val fromText: String = "",
+    val toText: String = "",
+    val minText: String = "",
+    val maxText: String = "",
+    val bookmarked: Boolean = false,
+    val limit: Int = FIRST,
+) {
+    val filterCount: Int
+        get() = listOf(type != null && mode == StatsMode.All, categoryId != null, accountId != null, range != HistoryRange.Period, minText.isNotBlank() || maxText.isNotBlank(), bookmarked).count { it }
+
+    fun cleared() = HistoryQuery(open = open, filtersOpen = filtersOpen, mode = mode, text = text)
+
+    companion object {
+        const val FIRST = 5
+        const val MORE = 20
+    }
+}
+
+data class HistoryRowUi(val id: String, val title: String, val badge: BadgeUi, val meta: String, val amount: String, val amountTone: Tone)
+
+data class HistoryDayUi(val label: String, val rows: List<HistoryRowUi>)
+
+data class HistoryUi(
+    /** All matches, not just the ones in [days]. */
+    val total: Int,
+    val moneyIn: String,
+    val moneyOut: String,
+    val net: String,
+    val netUp: Boolean,
+    val days: List<HistoryDayUi>,
+    val left: Int,
+    val periodLabel: String,
+    /** For the filters; includes archived accounts, whose entries are still history. */
+    val accounts: List<ChoiceUi>,
+    val categories: List<ChoiceUi>,
+    /** A filter that can't be used as typed (an unfinished date, say): shown instead of rows. */
+    val problem: String? = null,
 )
 
 data class AccountRowUi(val id: String, val name: String, val kind: String, val balance: String, val included: Boolean)
@@ -171,6 +238,9 @@ data class SettingsUi(
     val backupPassword: Boolean = false,
     /** The last automatic backup failed ([lastBackup] then says what to do). */
     val backupFailed: Boolean = false,
+    val bookmarks: List<BookmarkUi> = emptyList(),
+    /** Set when receipt photos are missing on this phone: what to do about it. */
+    val photosMissing: String? = null,
 )
 
 /** A backup in the chosen folder, for the restore list. */
@@ -201,6 +271,12 @@ interface LedgerActions {
     fun save(draft: EntryDraft, done: (String?) -> Unit)
     fun delete(id: String, done: (String?) -> Unit)
     fun undoDelete(id: String)
+    /** Any entry, however old (null = gone). */
+    suspend fun entry(id: String): TxDetailUi?
+    suspend fun history(query: HistoryQuery): HistoryUi
+    fun bookmark(entryId: String, done: (String?) -> Unit)
+    fun removeBookmark(id: String, done: (String?) -> Unit)
+    fun undoRemoveBookmark(id: String)
     fun repay(person: String, direction: OwedDirection, amountText: String?, accountId: String?, done: (String?) -> Unit)
     fun addAccount(name: String, kind: AccountKindUi, balanceText: String, include: Boolean, done: (String?) -> Unit)
     fun setIncluded(id: String, include: Boolean)

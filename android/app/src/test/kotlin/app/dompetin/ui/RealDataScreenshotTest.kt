@@ -9,9 +9,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
@@ -174,4 +181,77 @@ class RealDataScreenshotTest {
         )
     }
     @Test fun addReceiptSheet() = shot("add-receipt") { AddReceiptSheet({}, {}) }
+
+    /** The whole shell with history open: type, filter, open an entry, duplicate, bookmark and undo, all on the real ledger. */
+    private fun live(tab: Int = 3, theme: ThemeChoice = ThemeChoice.Light) {
+        val actions = AppActions({}, {}, {}, null, null, {}, {}, ledger = c)
+        compose.setContent { val ui by c.state.collectAsState(); DompetinShell(ui!!, actions, versionName = "test", initialTab = tab, initialTheme = theme) }
+    }
+    private fun waitText(text: String, n: Int = 1) = compose.waitUntil(15_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().size >= n }
+    private fun waitGone(text: String) = compose.waitUntil(15_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
+    private fun save(file: String) { compose.mainClock.advanceTimeBy(1000); compose.onRoot().captureRoboImage("build/outputs/roborazzi/real-$file.png") }
+
+    private fun historyShot(file: String, theme: ThemeChoice, filters: Boolean) {
+        seed(); live(theme = theme)
+        waitText("Tap to expand history (7)")
+        compose.onNodeWithText("Tap to expand history (7)").performClick()
+        waitText("Hide history (7)")
+        if (filters) compose.onNodeWithText("Filters").performClick()
+        compose.waitForIdle()
+        save(file)
+    }
+    @Test @Config(qualifiers = "w390dp-h1700dp-xhdpi") fun historyLight() = historyShot("history-light", ThemeChoice.Light, false)
+    @Test @Config(qualifiers = "w390dp-h1900dp-xhdpi") fun historyFiltersDark() = historyShot("history-filters-dark", ThemeChoice.Dark, true)
+
+    @Test @Config(qualifiers = "w390dp-h1900dp-xhdpi") fun historySearchDuplicateAndBookmark() {
+        seed(); live()
+        waitText("Tap to expand history (7)")
+        compose.onNodeWithText("Tap to expand history (7)").performClick()
+        waitText("Show more (2 left)")
+        compose.onNodeWithText("Show more (2 left)").performClick()
+        waitGone("Show more (2 left)")
+        compose.onNodeWithContentDescription("Search activity history").performTextInput("kenangan")
+        waitText("Hide history (1)")
+        compose.onNodeWithText("Kopi Kenangan").performClick()
+        waitText("Duplicate")
+        save("history-detail-light")
+        compose.onNodeWithText("Duplicate").performClick()
+        waitText("Duplicate entry")
+        save("duplicate-light")
+        compose.onNodeWithText("Save").performClick()
+        waitText("Duplicated"); waitText("Hide history (2)")
+        compose.onNodeWithText("Undo").performClick()
+        waitText("Hide history (1)")
+
+        compose.onNodeWithText("Kopi Kenangan").performClick()
+        waitText("Bookmark")
+        compose.onNodeWithText("Bookmark").performClick()
+        compose.waitUntil(15_000) { c.state.value!!.form!!.bookmarks.size == 1 }
+        compose.onNodeWithText("Bookmarked").performClick()
+        waitText("Hide history (1)")
+        compose.onNodeWithText("Kopi Kenangan").performClick()
+        waitText("Unbookmark")
+        compose.onNodeWithText("Unbookmark").performClick()
+        waitText("No matching activities.")
+        compose.onNodeWithText("Undo").performClick()
+        waitText("Hide history (1)")
+    }
+
+    @Test fun bookmarkFillsANewEntry() {
+        seed()
+        act { c.bookmark(c.state.value!!.home.activity.first { r -> r.title == "Kopi Kenangan" }.id, it) }
+        live(tab = 0)
+        compose.onNodeWithContentDescription("Add entry").performClick()
+        waitText("Bookmarks")
+        compose.onNodeWithText("Kopi Kenangan · Rp 28.000").performClick()
+        waitText("28000")
+        save("entry-bookmarks-light")
+    }
+
+    @Test @Config(qualifiers = "w411dp-h2800dp") fun settingsBookmarks() {
+        seed()
+        act { c.bookmark(c.state.value!!.home.activity.first { r -> r.title == "Kopi Kenangan" }.id, it) }
+        val s = c.state.value!!.settings!!.copy(photosMissing = "12 receipt photos aren't on this phone. Choose the backup folder to bring them back.")
+        shot("settings-bookmarks") { SettingsScreen(ThemeChoice.System, {}, "0.5.0", {}, s, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) }
+    }
 }

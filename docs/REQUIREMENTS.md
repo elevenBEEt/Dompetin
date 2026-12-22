@@ -19,7 +19,7 @@ P = PRD §34 priority where stated (P0 reliability, P1, P2; blank = core scope).
 | IOU-001 | Lend/borrow create IOU, not income/expense | 7.3 | | IP (built + tested) |
 | IOU-002 | Partial/full repayment, no overpayment, status incl. overdue | 7.3, 27.5 | P0 | IP (no overdue dates yet) |
 | TXN-001 | Quick-add parsing (`25k`, `1,5 juta`, `Rp25.000`), multi-entry, never guess | 9 | | IP (single entry; confirmed in form) |
-| TXN-002 | History: search/filter/group by date, duplicate, bookmark | 7.5, 14 | P1 | NS |
+| TXN-002 | History: search/filter/group by date, duplicate, bookmark | 7.5, 14 | P1 | IP – built 0.5.0 (`HistoryTest`, `AppControllerTest`, `RealDataScreenshotTest`); device test pending |
 | TXN-003 | Validation rules & duplicate-submission prevention | 8.3 | | IP (idempotency keys + validation) |
 | RUL-001 | Rules: conditions, actions, priority, preview/test, undo, no silent creation | 10, 34 | P1 | IP (engine + storage; no UI) |
 | OCR-001 | Local-only hybrid pipeline: import→OCR→Rust parse→draft | 20.2 | P0 | IP – built 0.4.0 (ADR 0009, ML Kit bundled + Rust `receipt`); device test pending |
@@ -31,7 +31,7 @@ P = PRD §34 priority where stated (P0 reliability, P1, P2; blank = core scope).
 | OCR-007 | Evaluation harness, frozen set, measured report | 20.6, 37.4 | P0 | IP – synthetic parser tests (11); no frozen photo set / accuracy report yet (needs consented receipts) |
 | DB-001 | Room schema v1, UUIDs, indexes, versioned migrations preserving data | 19 | | IP (v3; v1→v3 and v2→v3 migration tests) |
 | DB-002 | Failed/interrupted writes leave no partial records | 23.3, 27.12 | | IP (write transactions + rollback test) |
-| BAK-001 | Full backup/restore with staging validation + safety backup | 22, 34 | P0 | IP – built 0.3.0 (ADR 0008); device test pending, no receipt images yet |
+| BAK-001 | Full backup/restore with staging validation + safety backup | 22, 34 | P0 | IP – built 0.3.0 (ADR 0008); receipt photos 0.5.0 (ADR 0012, `PhotoBackupTest`); device test pending |
 | BAK-002 | Optional password-encrypted backup; CSV clearly unencrypted | 34, 37.3 | P0 | IP – built 0.3.0 (AES-GCM/PBKDF2; CSV = entries only) |
 | PRV-001 | No INTERNET use, analytics, SMS/notification access, uploads, PII logs | 21 | | IP (manifest gate passes on release APK; rest ongoing) |
 | UI-001 | Design tokens/components from mockup (blocked by C1) | 35 | | B |

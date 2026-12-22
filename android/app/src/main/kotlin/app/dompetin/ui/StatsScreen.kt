@@ -37,9 +37,23 @@ import app.dompetin.designsystem.cardSurface
 import app.dompetin.designsystem.fg
 
 @Composable
-fun StatsScreen(ui: StatsUi, initialMode: StatsMode = StatsMode.All, onPeriod: ((Int) -> Unit)? = null) {
+fun StatsScreen(
+    ui: StatsUi,
+    initialMode: StatsMode = StatsMode.All,
+    onPeriod: ((Int) -> Unit)? = null,
+    /** Real data only; without it (the demo) the card has no history. */
+    history: HistoryUi? = null,
+    query: HistoryQuery? = null,
+    onQuery: (HistoryQuery) -> Unit = {},
+    onOpen: (HistoryRowUi) -> Unit = {},
+) {
     val c = DompetinTheme.colors
-    var seg by rememberSaveable { mutableIntStateOf(initialMode.ordinal) }
+    var local by rememberSaveable { mutableIntStateOf(initialMode.ordinal) }
+    val seg = query?.mode?.ordinal ?: local
+    // Categories differ per tab, so a category filter doesn't carry over (nor does a type).
+    val onSeg: (Int) -> Unit = { i ->
+        if (query != null) onQuery(query.copy(mode = StatsMode.entries[i], type = null, categoryId = null, limit = HistoryQuery.FIRST)) else local = i
+    }
     val mode = StatsMode.entries[seg]
     val b = ui.breakdowns.getValue(mode)
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -79,9 +93,9 @@ fun StatsScreen(ui: StatsUi, initialMode: StatsMode = StatsMode.All, onPeriod: (
         Card {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Txt(b.title, DompetinType.heroLabel, c.labelSecondary)
-                Txt(b.itemCount, DompetinType.body, c.labelSecondary)
+                Txt(history?.takeIf { it.problem == null }?.let { if (it.total == 1) "1 item" else "${it.total} items" } ?: b.itemCount, DompetinType.body, c.labelSecondary)
             }
-            Box(Modifier.padding(top = 10.dp)) { SegmentedControl(StatsMode.entries.map { it.label }, seg, { seg = it }) }
+            Box(Modifier.padding(top = 10.dp)) { SegmentedControl(StatsMode.entries.map { it.label }, seg, onSeg) }
             if (b.segments.isEmpty()) {
                 Txt(b.emptyText, DompetinType.body, c.labelSecondary, Modifier.padding(vertical = 24.dp).fillMaxWidth(), align = TextAlign.Center)
             } else Column {
@@ -109,6 +123,7 @@ fun StatsScreen(ui: StatsUi, initialMode: StatsMode = StatsMode.All, onPeriod: (
                 }
             }
             }
+            if (history != null && query != null) HistoryDrawer(history, query, onQuery, onOpen)
         }
     }
 }

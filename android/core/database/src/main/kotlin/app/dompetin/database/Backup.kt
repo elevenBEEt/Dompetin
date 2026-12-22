@@ -31,9 +31,11 @@ data class BackupSnapshot(
     val transactions: List<TransactionEntity>,
     val obligations: List<ObligationEntity>,
     val rules: List<RuleEntity>,
-    /** v4. Receipt rows only: the images themselves are not in the backup yet (the app says so). */
+    /** v4. Receipt rows; the photos are separate files next to the backup ([PhotoVault], ADR 0012). */
     val receipts: List<ReceiptEntity> = emptyList(),
     val aliases: List<MerchantAliasEntity> = emptyList(),
+    /** v5. */
+    val bookmarks: List<BookmarkEntity> = emptyList(),
 )
 
 /** Why a file can't be restored, in terms the UI turns into one plain sentence. */
@@ -188,6 +190,10 @@ internal object BackupJson {
             JSONObject().put("id", it.id).put("raw_key", it.rawKey).put("name", it.name)
                 .put("category_id", it.categoryId ?: JSONObject.NULL).put("created_at", it.createdAt).put("updated_at", it.updatedAt)
         })
+        put("bookmarks", arr(s.bookmarks) {
+            JSONObject().put("id", it.id).put("source_transaction_id", it.sourceTransactionId)
+                .put("template_data", it.templateData).put("created_at", it.createdAt)
+        })
     }.toString()
 
     fun read(text: String): BackupSnapshot = try {
@@ -251,6 +257,9 @@ internal object BackupJson {
             aliases = list(o, "merchant_aliases") {
                 MerchantAliasEntity(it.getString("id"), it.getString("raw_key"), it.getString("name"), it.str("category_id"), it.getLong("created_at"), it.getLong("updated_at"))
             },
+            bookmarks = list(o, "bookmarks") {
+                BookmarkEntity(it.getString("id"), it.getString("source_transaction_id"), it.getString("template_data"), it.getLong("created_at"))
+            },
         )
     } catch (e: org.json.JSONException) {
         throw BackupException.Damaged("json")
@@ -280,15 +289,17 @@ class BackupStore(
     suspend fun snapshot(): BackupSnapshot = db.withWriteTransaction {
         // A write transaction gives a consistent read of every table at once.
         val d = db.backup()
-        BackupSnapshot(DompetinDatabase.SCHEMA_VERSION, clock(), d.settings(), d.accounts(), d.categories(), d.transactions(), d.obligations(), d.rules(), d.receipts(), d.aliases())
+        BackupSnapshot(DompetinDatabase.SCHEMA_VERSION, clock(), d.settings(), d.accounts(), d.categories(), d.transactions(), d.obligations(), d.rules(), d.receipts(), d.aliases(), d.bookmarks())
     }
 
     suspend fun export(password: String?): ByteArray = BackupFormat.encode(snapshot(), password)
 
-    /** A backup file plus the [fingerprint] of what it contains, both from one consistent read. */
-    suspend fun exportWithFingerprint(password: String?): Pair<ByteArray, String> {
+    /** A backup file, the [fingerprint] of what it contains and its receipt rows, all from one consistent read. */
+    class Exported(val bytes: ByteArray, val fingerprint: String, val receipts: List<ReceiptEntity>)
+
+    suspend fun exportWithFingerprint(password: String?): Exported {
         val s = snapshot()
-        return BackupFormat.encode(s, password) to fingerprint(s)
+        return Exported(BackupFormat.encode(s, password), fingerprint(s), s.receipts)
     }
 
     /** Fingerprint of the current data, to tell whether anything changed since the last backup. */
@@ -313,7 +324,7 @@ class BackupStore(
         writeSafetyCopy()
         db.withWriteTransaction<Unit> {
             val d = db.backup()
-            d.clearAliases(); d.clearReceipts()
+            d.clearBookmarks(); d.clearAliases(); d.clearReceipts()
             d.clearObligations(); d.clearTransactions(); d.clearRules(); d.clearCategories(); d.clearAccounts(); d.clearSettings()
             d.insertSettings(incoming.settings)
             d.insertAccounts(incoming.accounts)
@@ -323,9 +334,15 @@ class BackupStore(
             d.insertRules(incoming.rules)
             d.insertReceipts(incoming.receipts)
             d.insertAliases(incoming.aliases)
+            d.insertBookmarks(incoming.bookmarks)
             repository.verifyLedger() // the engine must accept the restored ledger, or everything rolls back
         }
     }
+
+    /** Photo files the safety copies still refer to: kept, or a safety copy would lose its receipts. */
+    fun safetyPhotoNames(): Set<String> = safetyCopies().flatMap { f ->
+        runCatching { BackupFormat.decode(f.readBytes(), null).receipts.map { it.localFileReference } }.getOrDefault(emptyList())
+    }.toSet()
 
     /** The most recent safety copy, if any (kept on this phone only; the last [KEEP] are kept). */
     fun safetyCopies(): List<File> =
@@ -370,6 +387,8 @@ class BackupStore(
             // Only a plain file name inside the receipts folder, never a path.
             if (it.localFileReference.isEmpty() || it.localFileReference.contains('/') || it.localFileReference.contains('\\') || it.localFileReference.startsWith(".")) fail("receipt file")
         }
+        unique(s.bookmarks, { it.id }, "bookmark"); unique(s.bookmarks, { it.sourceTransactionId }, "bookmark entry")
+        s.bookmarks.forEach { if (it.sourceTransactionId !in txIds || EntryTemplate.fromJson(it.templateData) == null) fail("bookmark") }
         s.aliases.forEach { if (it.categoryId != null && it.categoryId !in categories) fail("merchant category") }
     }
 

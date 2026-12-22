@@ -43,6 +43,10 @@ class ReceiptRepository(
     /** All file names still referenced (anything else in the receipts folder is an orphan). */
     suspend fun fileNames(): Set<String> = db.receipts().files().toSet()
 
+    /** Every receipt that isn't discarded, and just their photo file names. */
+    suspend fun withPhoto(): List<ReceiptEntity> = db.receipts().withPhoto()
+    suspend fun photoNames(): List<String> = db.receipts().photoNames()
+
     /** Call once at start: receipts left mid-OCR by a killed process go back to the queue. */
     suspend fun resetInterrupted(): Int = db.receipts().resetInterrupted(clock())
 

@@ -65,6 +65,7 @@ class BackupTest {
             a.receipts().insert(receipt("rc1", "t1", ReceiptStatus.Accepted))
             a.receipts().insert(receipt("rc2", null, ReceiptStatus.NeedsReview))
             a.aliases().upsert(MerchantAliasEntity("al1", "warung contoh", "Warung Contoh", "cat-food", 1L, 1L))
+            repoA.bookmark("t1")
 
             repoB.createAccount(NewAccount("other", "Other phone", AccountKind.Cash, Money.idr(7)))
         }
@@ -93,6 +94,22 @@ class BackupTest {
         assertTrue(b.backup().receipts().isEmpty())
     }
 
+    @Test
+    fun aBookmarkWithoutItsEntryIsRejected() = runBlocking {
+        val good = storeA.snapshot()
+        val file = BackupFormat.encode(good.copy(bookmarks = good.bookmarks.map { it.copy(sourceTransactionId = "missing") }), null)
+        expect<BackupException.Damaged> { storeB.restore(file, null) }
+        assertEquals(1, b.backup().accounts().size)
+    }
+
+    @Test
+    fun safetyCopiesStillNameTheirPhotos() = runBlocking {
+        assertTrue(storeA.safetyPhotoNames().isEmpty())
+        storeA.restore(storeB.export(null), null) // replaces everything, receipts included
+        assertTrue(a.backup().receipts().isEmpty())
+        assertEquals(setOf("rc1.jpg", "rc2.jpg"), storeA.safetyPhotoNames())
+    }
+
     private fun tables(store: BackupStore) = runBlocking { store.snapshot().copy(createdAt = 0, schemaVersion = 0) }
 
     @Test
@@ -101,6 +118,7 @@ class BackupTest {
         assertFalse(BackupFormat.isEncrypted(file))
         storeB.restore(file, null)
         assertEquals(tables(storeA), tables(storeB))
+        assertEquals("=lunch, with \"friends\"", repoB.bookmarks().single().template.merchant)
         assertEquals(repoA.balances(), repoB.balances())
         assertEquals(repoA.savingsReserve(), repoB.savingsReserve())
     }
