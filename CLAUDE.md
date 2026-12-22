@@ -51,7 +51,7 @@ Never claim visual QA without having inspected rendered output; otherwise mark "
 
 ## Workflow
 **Builds (user rule, 2026-12-21):** develop and test locally and send the user a locally built debug APK directly
-(`./gradlew :app:assemblePreview` since 0.6.0: same app id and key as debug but not debuggable, because debuggable builds animate badly; verify package + `scripts/check-manifest.sh`). Commit and push code to the branch as
+(`./gradlew :app:assemblePreview` since 0.6.0: same app id and key as debug but not debuggable, because debuggable builds animate badly; verify package + `scripts/check-manifest.sh`). Commit and push code straight to `main` (user rule, 2026-12-22) as
 usual; pushes do **not** build a release. The CI-signed release (Actions "Run workflow" or a `v*` tag) only happens when
 the user says so, typically once a batch of features is done. Local builds use this machine's debug key, so they don't
 install over CI builds (and vice versa) – say so whenever switching.
