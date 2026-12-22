@@ -1,6 +1,19 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.8.0 – 2026-12-22
+- **Bahasa Indonesia**: the whole app, including the built-in categories (Allowance is "Uang saku"). It follows the phone, or
+  choose English or Indonesia in Settings. Your own names stay as you typed them.
+- **Dots while you type**: 200000 shows as 200.000 in the amount box itself.
+- **Clearer words**, one per idea everywhere: Expense, Income, Loan, Transfer. "Got" is Income, the Inbox tab is Receipts, the
+  Owed tab is Loans, "Upload" is Gallery (nothing is ever uploaded), "Savings reserve" is Savings set aside, "Merchant" is Shop.
+- "Lend" is now **Loan**: inside, choose "I lent" or "I borrowed". New income category: Allowance ("sangu" suggests it).
+- **Animations**: tabs slide in from their side, new entries open into the list and removed ones close, changed totals roll
+  over, the Stats ring draws itself, buttons press in, and a sheet can be pulled down anywhere and springs back.
+- **Labels fit**: no text cut off or squeezed on small phones or with large text, in both languages.
+- The chosen theme is remembered after a restart (it wasn't).
+- Local test build: installs over 0.7.0.
+
 ## 0.7.0 – 2026-12-22
 - Home has four buttons instead of the typing bar: Spent, Got, Lend, Transfer. Each opens a short sheet: how much, what, Save.
 - Names you used before are buttons there, only the ones that fit (Got shows income). Category and account are as last time.

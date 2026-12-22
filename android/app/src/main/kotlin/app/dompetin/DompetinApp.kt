@@ -11,11 +11,13 @@ import app.dompetin.database.ReceiptRepository
 import app.dompetin.database.BackupStore
 import app.dompetin.database.DompetinDatabase
 import app.dompetin.database.LedgerRepository
+import app.dompetin.ui.LookPrefs
 import kotlinx.coroutines.MainScope
 import java.io.File
 
 /** Process-wide singletons. Plain manual wiring until a DI framework is justified (ADR required). */
 class DompetinApp : Application() {
+    val look: LookPrefs by lazy { LookPrefs(this) }
     val engine: DompetinEngine by lazy { NativeDompetinEngine() }
     val database: DompetinDatabase by lazy { DompetinDatabase.build(this) }
     val repository: LedgerRepository by lazy { LedgerRepository(database, engine) }
@@ -25,6 +27,11 @@ class DompetinApp : Application() {
 
     /** Receipt drafts: photos in app-private storage, text read on this phone (ML Kit, ADR 0009). */
     val receipts: ReceiptRepository by lazy { ReceiptRepository(database, repository) }
+
+    override fun onCreate() {
+        super.onCreate()
+        look.applyLanguage(resources.configuration.locales[0])
+    }
 
     /** Lives as long as the process, so screen state survives rotation; the ledger itself is in Room. */
     val controller: AppController by lazy { AppController(repository, engine, MainScope(), backups = backups, place = AndroidBackupPlace(this),

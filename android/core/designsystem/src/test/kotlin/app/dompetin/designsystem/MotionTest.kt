@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -109,5 +110,90 @@ class MotionTest {
         val pressed = shot()
         assertEquals("the corner outside the pill must not change", idle[0], pressed[0])
         assertNotEquals("the pill itself must react", idle[1], pressed[1])
+    }
+
+    @Test fun chipFadesWithoutComposing() {
+        var on by mutableStateOf(false)
+        theme { val m = remember { CountedModifier() }; Chip("Food", on, {}, m) }
+        assertEquals(0, runsDuring { on = true })
+    }
+
+    private fun frames(ms: Long) = compose.mainClock.advanceTimeBy(ms)
+    private fun change(block: () -> Unit) { compose.runOnUiThread { block(); Snapshot.sendApplyNotifications() }; compose.mainClock.advanceTimeByFrame(); compose.mainClock.advanceTimeByFrame() }
+    private fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+
+    /** A new row opens a gap, a removed one closes it, and both are the row itself, not a jump. */
+    @Test fun rowsOpenAndCloseInPlace() {
+        var items by mutableStateOf(listOf("A", "B", "C"))
+        var scope by mutableIntStateOf(0)
+        theme { AnimatedRows(items, { it }, scope) { _, t -> Box(Modifier.height(50.dp)) { Txt(t, DompetinType.body, Color.Black) } } }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        assertEquals(50f, top("B"), 1f) // the first list is simply there
+
+        change { items = listOf("N", "A", "B", "C") }
+        frames(60)
+        assert(top("A") in 1f..49f) { "opening: ${top("A")}" }
+        frames(600)
+        assertEquals(50f, top("A"), 1f)
+
+        change { items = listOf("N", "A", "C") }
+        frames(60)
+        compose.onNodeWithText("B").assertExists() // leaving, in its own place
+        assert(top("C") in 101f..149f) { "closing: ${top("C")}" }
+        frames(600)
+        compose.onNodeWithText("B").assertDoesNotExist()
+        assertEquals(100f, top("C"), 1f)
+
+        change { items = listOf("X", "Y"); scope = 1 } // another filter
+        assertEquals(50f, top("Y"), 1f)
+        compose.onNodeWithText("A").assertDoesNotExist()
+    }
+
+    /** A row deleted and brought back with Undo while it is still closing must stay. */
+    @Test fun aRowThatComesBackStays() {
+        var items by mutableStateOf(listOf("A", "B"))
+        theme { AnimatedRows(items, { it }) { _, t -> Box(Modifier.height(50.dp)) { Txt(t, DompetinType.body, Color.Black) } } }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        change { items = listOf("B") }
+        frames(60)
+        change { items = listOf("A", "B") }
+        frames(1000)
+        assertEquals(50f, top("B"), 1f)
+        compose.onNodeWithText("A").assertExists()
+    }
+
+    private fun sheet(tall: Boolean, closed: () -> Unit) {
+        var open by mutableStateOf(true)
+        theme { BottomSheet(Unit.takeIf { open }, { open = false; closed() }) { Txt("Title", DompetinType.body, Color.Black, Modifier.fillMaxWidth().height(if (tall) 2000.dp else 400.dp)) } }
+        compose.waitForIdle()
+    }
+
+    /** Pulling down on the form itself closes the sheet; a small pull lets it spring back. */
+    @Test fun sheetFollowsAPullAnywhere() {
+        var closed = 0
+        sheet(tall = false) { closed++ }
+        val at = top("Title")
+        compose.onNodeWithText("Title").performTouchInput { down(center); repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(0f, 10f), 40) } }
+        assert(top("Title") > at + 40f) { "it must follow the finger" }
+        compose.onNodeWithText("Title").performTouchInput { advanceEventTime(300); up() }
+        compose.waitForIdle()
+        assertEquals(0, closed); assertEquals(at, top("Title"), 1f)
+        compose.onNodeWithText("Title").performTouchInput { down(topCenter); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, 30f), 40) }; advanceEventTime(300); up() }
+        compose.waitForIdle()
+        assertEquals(1, closed)
+    }
+
+    /** A form scrolled down scrolls back first; it must not close under the finger. */
+    @Test fun aScrolledSheetScrollsBeforeItMoves() {
+        var closed = 0
+        sheet(tall = true) { closed++ }
+        fun drag(dy: Float) = compose.onRoot().performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, dy), 40) }; advanceEventTime(300); up() }
+        drag(-35f); compose.waitForIdle()
+        val scrolled = compose.onNodeWithText("Title").fetchSemanticsNode().positionInRoot.y
+        drag(25f); compose.waitForIdle()
+        assertEquals(0, closed)
+        assert(compose.onNodeWithText("Title").fetchSemanticsNode().positionInRoot.y > scrolled + 100f)
     }
 }

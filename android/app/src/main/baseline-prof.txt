@@ -1,0 +1,4 @@
+# Compiled ahead of time on the phone, so the first scroll and the first sheet don't stutter while Android warms up.
+HSPLapp/dompetin/ui/**->**(**)**
+HSPLapp/dompetin/designsystem/**->**(**)**
+HSPLapp/dompetin/data/AppController**->**(**)**

@@ -1,5 +1,16 @@
 package app.dompetin.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.SnapSpec
+import androidx.compose.animation.core.animateFloatAsState
+import app.dompetin.designsystem.motionSpec
+import app.dompetin.designsystem.Expandable
+import app.dompetin.designsystem.AnimatedRows
+import app.dompetin.designsystem.tr
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -65,29 +76,29 @@ fun ReceiptInboxScreen(
     val c = DompetinTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Column {
-            ScreenTitle("Inbox") {
+            ScreenTitle(tr("Receipts", "Struk")) {
                 Row(
                     Modifier.clickable(role = Role.Button, onClick = onUpload).touchTarget()
                         .clip(DompetinShapes.pill).background(c.safeTint).border(1.dp, c.safe.copy(alpha = .25f), DompetinShapes.pill).padding(horizontal = 16.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     DompetinIcon(IconKind.Upload, c.safe, size = 18.dp)
-                    Txt("Upload", DompetinType.button, c.safeText)
+                    Txt(tr("Gallery", "Galeri"), DompetinType.button, c.safeText)
                 }
             }
-            Txt("Receipts are read on this phone and wait here. Nothing changes your balance until you accept it.", DompetinType.body, c.labelSecondary)
+            Txt(tr("Receipts are read on this phone and wait here. Nothing changes your balance until you save it.", "Struk dibaca di HP ini dan menunggu di sini. Saldo kamu tidak berubah sampai kamu menyimpannya."), DompetinType.body, c.labelSecondary)
         }
         if (cards.isEmpty()) {
             Card {
-                Txt("Inbox is clear", DompetinType.sheetTitle, c.label)
-                Txt("Scan a paper receipt or upload a photo of one. You'll check the amount before anything is saved.", DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 4.dp))
+                Txt(tr("No receipts to check", "Belum ada struk"), DompetinType.sheetTitle, c.label)
+                Txt(tr("Scan a paper receipt or choose a photo of one. You'll check the amount before anything is saved.", "Pindai struk kertas atau pilih fotonya. Kamu cek dulu jumlahnya sebelum disimpan."), DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 4.dp))
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillButton("Upload photo", ButtonKind.Secondary, onUpload, Modifier.weight(1f))
-                    PillButton("Scan receipt", ButtonKind.Primary, onScan, Modifier.weight(1f))
+                    PillButton(tr("Choose photo", "Pilih foto"), ButtonKind.Secondary, onUpload, Modifier.weight(1f))
+                    PillButton(tr("Scan receipt", "Pindai struk"), ButtonKind.Primary, onScan, Modifier.weight(1f))
                 }
             }
         }
-        cards.forEach { card -> ReceiptCard(card, onOpen, onQuickAccept) }
+        AnimatedRows(cards, { it.id }) { _, card -> Box(Modifier.padding(bottom = 14.dp)) { ReceiptCard(card, onOpen, onQuickAccept) } }
     }
 }
 
@@ -103,16 +114,16 @@ private fun ReceiptCard(card: ReceiptCardUi, onOpen: (ReceiptCardUi) -> Unit, on
                     Txt(card.title, DompetinType.sheetTitle.copy(fontSize = TextUnit(17f, TextUnitType.Sp)), c.label, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                     Badge(card.badge.label, card.badge.tone, dot = true)
                 }
-                Txt(card.amount ?: if (busy) "…" else "No amount", DompetinType.h1.copy(fontSize = TextUnit(22f, TextUnitType.Sp)), if (card.amount == null) c.labelTertiary else c.label)
+                Txt(card.amount ?: if (busy) "…" else tr("No amount", "Tanpa jumlah"), DompetinType.h1.copy(fontSize = TextUnit(22f, TextUnitType.Sp)), if (card.amount == null) c.labelTertiary else c.label)
                 Txt(card.meta, DompetinType.body, c.labelSecondary, maxLines = 1)
             }
         }
         if (!busy) Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (card.quickAccept) {
-                PillButton("Review", ButtonKind.Secondary, { onOpen(card) }, Modifier.weight(1f))
-                PillButton("Accept", ButtonKind.Primary, { onQuickAccept(card) }, Modifier.weight(1f))
+                PillButton(tr("Check", "Periksa"), ButtonKind.Secondary, { onOpen(card) }, Modifier.weight(1f))
+                PillButton(tr("Save", "Simpan"), ButtonKind.Primary, { onQuickAccept(card) }, Modifier.weight(1f))
             } else {
-                PillButton(if (card.state == ReceiptState.Failed) "Open" else "Check & save", ButtonKind.Primary, { onOpen(card) }, Modifier.weight(1f))
+                PillButton(if (card.state == ReceiptState.Failed) tr("Open", "Buka") else tr("Check & save", "Cek & simpan"), ButtonKind.Primary, { onOpen(card) }, Modifier.weight(1f))
             }
         }
     }
@@ -123,10 +134,10 @@ private fun ReceiptCard(card: ReceiptCardUi, onOpen: (ReceiptCardUi) -> Unit, on
 fun AddReceiptSheet(onCamera: () -> Unit, onGallery: () -> Unit) {
     val c = DompetinTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SheetHeader("Add a receipt", "Paper receipts, or screenshots from e-wallets, shops and bank apps.")
+        SheetHeader(tr("Add a receipt", "Tambah struk"), tr("Paper receipts, or screenshots from e-wallets, shops and bank apps.", "Struk kertas, atau tangkapan layar dari e-wallet, toko, dan aplikasi bank."))
         listOf(
-            Triple(IconKind.Scan, "Take a photo", onCamera),
-            Triple(IconKind.Upload, "Choose from gallery", onGallery),
+            Triple(IconKind.Scan, tr("Take a photo", "Ambil foto"), onCamera),
+            Triple(IconKind.Upload, tr("Choose from gallery", "Pilih dari galeri"), onGallery),
         ).forEach { (icon, label, action) ->
             Row(
                 Modifier.fillMaxWidth().clip(DompetinShapes.tile).background(c.secondary).clickable(role = Role.Button, onClick = action)
@@ -151,14 +162,22 @@ fun ReceiptImage(path: String?, width: Dp, height: Dp, scanning: Boolean = false
     val bmp = bitmap
     Box(modifier.size(width = width, height = height).clip(DompetinShapes.receiptThumb).background(c.secondary)) {
         if (bmp != null) {
-            Image(bmp.asImageBitmap(), contentDescription = "Receipt photo", contentScale = if (crop) ContentScale.Crop else ContentScale.Fit, modifier = Modifier.size(width = width, height = height))
+            Image(bmp.asImageBitmap(), contentDescription = tr("Receipt photo", "Foto struk"), contentScale = if (crop) ContentScale.Crop else ContentScale.Fit, modifier = Modifier.size(width = width, height = height))
         } else {
             Column(Modifier.padding(start = 6.dp, top = 12.dp, end = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf(34, 22, 34, 20).forEach { w -> Box(Modifier.size(width = w.dp, height = 2.dp).clip(DompetinShapes.pill).background(c.labelTertiary.copy(alpha = .55f))) }
             }
         }
-        if (scanning) Box(Modifier.align(Alignment.Center).fillMaxWidth().height(2.dp).background(c.safe))
+        if (scanning) ScanLine(height)
     }
+}
+
+/** Moves up and down for as long as the text is being read. Stands still when animations are off. */
+@Composable
+private fun ScanLine(height: Dp) {
+    val still = motionSpec<Float>(1) is SnapSpec
+    val at = if (still) null else rememberInfiniteTransition(label = "scan").animateFloat(0.12f, 0.88f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "scan")
+    Box(Modifier.fillMaxWidth().graphicsLayer { translationY = height.toPx() * (at?.value ?: 0.5f) }.height(2.dp).background(DompetinTheme.colors.safe))
 }
 
 private fun Dp.roundToPxSafe(): Int = (value * 3).toInt().coerceIn(64, 2048)
@@ -174,7 +193,7 @@ internal fun decodeBounded(path: String, maxSide: Int): Bitmap? = runCatching {
 }.getOrNull()
 
 /**
- * Review one receipt before it becomes an entry (PRD §7.2): photo, the values read with "Check this" flags,
+ * Review one receipt before it becomes an entry (PRD §7.2): photo, the values read with tr("Check this", "Cek ini") flags,
  * warnings and duplicate notice, editable fields, the text that was read. Accept posts exactly one expense.
  */
 @Composable
@@ -205,11 +224,11 @@ fun ReceiptReviewSheet(
                 ReceiptImage(ui.imagePath, 72.dp, 96.dp, scanning = busy, modifier = if (ui.imagePath != null) Modifier.clickable(role = Role.Button) { zoom = true } else Modifier)
                 Column(Modifier.weight(1f)) {
                     SheetHeader(
-                        when (ui.state) { ReceiptState.Failed -> "Couldn't read this receipt"; ReceiptState.Review -> "Check this receipt"; else -> "Reading this receipt…" },
+                        when (ui.state) { ReceiptState.Failed -> tr("Couldn't read this receipt", "Struk ini tidak terbaca"); ReceiptState.Review -> tr("Check this receipt", "Cek struk ini"); else -> tr("Reading this receipt…", "Membaca struk ini…") },
                         when {
-                            busy -> "The text is read on this phone. This takes a few seconds."
-                            ui.imagePath != null -> "Tap the photo to zoom. Fields marked Check this need a look."
-                            else -> "The photo isn't on this phone."
+                            busy -> tr("The text is read on this phone. This takes a few seconds.", "Teksnya dibaca di HP ini. Butuh beberapa detik.")
+                            ui.imagePath != null -> tr("Tap the photo to zoom. Fields marked Check this need a look.", "Ketuk foto untuk memperbesar. Bagian bertanda Cek ini perlu dilihat.")
+                            else -> tr("The photo isn't on this phone.", "Fotonya tidak ada di HP ini.")
                         },
                     )
                 }
@@ -217,8 +236,8 @@ fun ReceiptReviewSheet(
         }
         if (busy) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Discard", ButtonKind.Secondary, onDiscard, Modifier.weight(1f))
-                PillButton("Close", ButtonKind.Primary, onClose, Modifier.weight(1f))
+                PillButton(tr("Discard", "Buang"), ButtonKind.Secondary, onDiscard, Modifier.weight(1f))
+                PillButton(tr("Close", "Tutup"), ButtonKind.Primary, onClose, Modifier.weight(1f))
             }
             return@Column
         }
@@ -226,28 +245,29 @@ fun ReceiptReviewSheet(
         ui.duplicate?.let { Notice(it, Tone.Error) }
         ui.warnings.forEach { Notice(it, Tone.Review) }
 
-        CheckedField("Merchant", merchant, { merchant = it }, ui.merchant.check && merchant == ui.merchant.text, placeholder = "Shop name")
-        CheckedField("Amount (Rp)", amount, { amount = it }, ui.amount.check && amount == ui.amount.text, placeholder = "25000", numeric = true)
-        Field("Date", date, { date = it }, placeholder = "Today (dd/mm/yyyy)")
-        ui.printedDate?.takeIf { it != date }?.let { printed -> Chip("Use the date on the receipt: $printed", false, { date = printed }) }
-        if (ui.categories.isNotEmpty()) ChoiceRow("Category", ui.categories, category, { category = if (category == it) null else it })
-        if (ui.accounts.isNotEmpty()) ChoiceRow("Paid from", ui.accounts, account, { account = it }, tone = Tone.Transfer)
+        CheckedField(tr("Shop", "Toko"), merchant, { merchant = it }, ui.merchant.check && merchant == ui.merchant.text, placeholder = tr("Shop name", "Nama toko"))
+        CheckedField(tr("Amount (Rp)", "Jumlah (Rp)"), amount, { amount = it }, ui.amount.check && amount == ui.amount.text, placeholder = "25.000", numeric = true)
+        Field(tr("Date", "Tanggal"), date, { date = it }, placeholder = tr("Today (dd/mm/yyyy)", "Hari ini (hh/bb/tttt)"))
+        ui.printedDate?.takeIf { it != date }?.let { printed -> Chip(tr("Use the date on the receipt: $printed", "Pakai tanggal di struk: $printed"), false, { date = printed }) }
+        if (ui.categories.isNotEmpty()) ChoiceRow(tr("Category", "Kategori"), ui.categories, category, { category = if (category == it) null else it })
+        if (ui.accounts.isNotEmpty()) ChoiceRow(tr("Paid from", "Dibayar dari"), ui.accounts, account, { account = it }, tone = Tone.Transfer)
 
         if (ui.ocrRows.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(DompetinShapes.tile).background(c.secondary)) {
+            val turn = animateFloatAsState(if (showText) 180f else 0f, motionSpec(240), label = "chevron")
             Row(
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { showText = !showText }.padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
             ) {
-                Txt("Text read from the photo", DompetinType.button.copy(fontWeight = FontWeight.Medium), c.label)
-                DompetinIcon(IconKind.ChevronDown, c.label, size = 20.dp, description = if (showText) "Hide text" else "Show text")
+                Txt(tr("Text read from the photo", "Teks yang terbaca dari foto"), DompetinType.button.copy(fontWeight = FontWeight.Medium), c.label)
+                DompetinIcon(IconKind.ChevronDown, c.label, Modifier.graphicsLayer { rotationZ = turn.value }, size = 20.dp, description = if (showText) tr("Hide text", "Sembunyikan teks") else tr("Show text", "Tampilkan teks"))
             }
-            if (showText) Txt(ui.ocrRows.joinToString("\n"), DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp))
+            Expandable(showText) { Txt(ui.ocrRows.joinToString("\n"), DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) }
         }
         ErrorLine(error)
-        if (ui.state == ReceiptState.Failed && ui.imagePath != null) PillButton("Try reading again", ButtonKind.Secondary, onRetry, Modifier.fillMaxWidth())
+        if (ui.state == ReceiptState.Failed && ui.imagePath != null) PillButton(tr("Try reading again", "Coba baca lagi"), ButtonKind.Secondary, onRetry, Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PillButton("Discard", ButtonKind.Secondary, onDiscard, Modifier.weight(0.36f))
-            PillButton("Accept & Save", ButtonKind.Primary, {
+            PillButton(tr("Discard", "Buang"), ButtonKind.Secondary, onDiscard, Modifier.weight(0.36f))
+            PillButton(tr("Save", "Simpan"), ButtonKind.Primary, {
                 if (!saving) {
                     saving = true
                     error = null
@@ -262,7 +282,7 @@ fun ReceiptReviewSheet(
 private fun CheckedField(label: String, value: String, onValue: (String) -> Unit, check: Boolean, placeholder: String, numeric: Boolean = false) {
     Box {
         Field(label, value, onValue, placeholder = placeholder, numeric = numeric)
-        if (check) Badge("Check this", Tone.Review, Modifier.align(Alignment.TopEnd), dot = true)
+        if (check) Badge(tr("Check this", "Cek ini"), Tone.Review, Modifier.align(Alignment.TopEnd), dot = true)
     }
 }
 
@@ -278,7 +298,7 @@ private fun Notice(text: String, tone: Tone) {
     }
 }
 
-/** Full-width photo with pinch to zoom and drag; tap "Done" to return. */
+/** Full-width photo with pinch to zoom and drag; tap tr("Done", "Selesai") to return. */
 @Composable
 private fun ZoomableReceipt(path: String?, onDone: () -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
@@ -293,11 +313,11 @@ private fun ZoomableReceipt(path: String?, onDone: () -> Unit) {
         Box(Modifier.fillMaxWidth().height(440.dp).clip(DompetinShapes.tile).background(DompetinTheme.colors.secondary).transformable(state), contentAlignment = Alignment.Center) {
             bitmap?.let { b ->
                 Image(
-                    b.asImageBitmap(), contentDescription = "Receipt photo, pinch to zoom", contentScale = ContentScale.Fit,
+                    b.asImageBitmap(), contentDescription = tr("Receipt photo, pinch to zoom", "Foto struk, cubit untuk memperbesar"), contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
                 )
             }
         }
-        PillButton("Done", ButtonKind.Secondary, onDone, Modifier.fillMaxWidth())
+        PillButton(tr("Done", "Selesai"), ButtonKind.Secondary, onDone, Modifier.fillMaxWidth())
     }
 }

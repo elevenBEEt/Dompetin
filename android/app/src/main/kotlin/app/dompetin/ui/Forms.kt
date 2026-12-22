@@ -1,5 +1,6 @@
 package app.dompetin.ui
 
+import app.dompetin.designsystem.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -17,7 +18,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -32,6 +32,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dompetin.designsystem.ButtonKind
@@ -46,6 +51,34 @@ import app.dompetin.designsystem.SegmentedControl
 import app.dompetin.designsystem.Tone
 import app.dompetin.designsystem.Txt
 
+/** Shows 200000 as 200.000 while it is typed. Only the display: the field keeps the digits, and Rust still reads the amount. */
+internal object Thousands : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val digits = text.text
+        if (digits.length < 4 || !digits.all { it in '0'..'9' }) return TransformedText(text, OffsetMapping.Identity)
+        val out = StringBuilder()
+        // Where the cursor goes for each place between the digits: before a dot, never after it.
+        val shownAt = IntArray(digits.length + 1)
+        digits.forEachIndexed { i, d ->
+            if (i > 0 && (digits.length - i) % 3 == 0) out.append('.')
+            out.append(d)
+            shownAt[i + 1] = out.length
+        }
+        return TransformedText(AnnotatedString(out.toString()), object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) = shownAt[offset]
+            override fun transformedToOriginal(offset: Int) = shownAt.indexOfLast { it <= offset }
+        })
+    }
+}
+
+/** The dots come by themselves, so one typed by hand is ignored, and a pasted "200.000" or "Rp 200.000" keeps its digits. */
+internal fun typedAmount(old: String, new: String): String {
+    val digits = new.filter { it in '0'..'9' }
+    val dotTyped = new.length == old.length + 1 && digits == old
+    val grouped = Regex("(Rp ?)?\\d{1,3}([.,]\\d{3})+").matches(new.trim())
+    return if (dotTyped || grouped) digits else new
+}
+
 /** Labelled single-line input in the pill style. */
 @Composable
 fun Field(
@@ -58,8 +91,6 @@ fun Field(
     password: Boolean = false,
     /** For the number a form is about. */
     large: Boolean = false,
-    /** How the app understood what was typed, shown at the end of the field. */
-    hint: String? = null,
     focus: FocusRequester? = null,
     /** What the keyboard's own button does; [last] = it finishes the form instead of going on. */
     onIme: (() -> Unit)? = null,
@@ -75,7 +106,7 @@ fun Field(
         ) {
             if (value.isEmpty()) Txt(placeholder, style, c.labelTertiary, maxLines = 1)
             BasicTextField(
-                value = value, onValueChange = onValue, singleLine = true,
+                value = value, onValueChange = { onValue(if (numeric) typedAmount(value, it) else it) }, singleLine = true,
                 textStyle = style.copy(color = c.label),
                 cursorBrush = SolidColor(c.safe),
                 keyboardOptions = KeyboardOptions(
@@ -85,10 +116,9 @@ fun Field(
                     imeAction = when { onIme == null -> ImeAction.Unspecified; last -> ImeAction.Done; else -> ImeAction.Next },
                 ),
                 keyboardActions = if (onIme == null) KeyboardActions.Default else KeyboardActions { onIme() },
-                visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                visualTransformation = when { password -> PasswordVisualTransformation(); numeric -> Thousands; else -> VisualTransformation.None },
                 modifier = Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).semantics { contentDescription = label },
             )
-            if (hint != null) Txt(hint, DompetinType.button, c.labelSecondary, modifier = Modifier.align(Alignment.CenterEnd), maxLines = 1)
         }
     }
 }
@@ -111,15 +141,23 @@ internal fun SheetHeader(title: String, subtitle: String? = null) {
     if (subtitle != null) Txt(subtitle, DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 2.dp))
 }
 
+/** A sentence that opens where it belongs, and is still readable while it closes. */
+@Composable
+internal fun Note(text: String?, content: @Composable (String) -> Unit) {
+    var last by remember { mutableStateOf(text) }
+    if (text != null && text != last) last = text
+    Expandable(text != null) { last?.let { content(it) } }
+}
+
 @Composable
 internal fun ErrorLine(error: String?) {
-    if (error != null) Txt(error, DompetinType.body, DompetinTheme.colors.errorText)
+    Note(error) { Txt(it, DompetinType.body, DompetinTheme.colors.errorText) }
 }
 
 @Composable
 private fun SaveRow(saveLabel: String, onCancel: () -> Unit, onSave: () -> Unit, enabled: Boolean = true) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PillButton("Cancel", ButtonKind.Secondary, onCancel, Modifier.weight(1f))
+        PillButton(tr("Cancel", "Batal"), ButtonKind.Secondary, onCancel, Modifier.weight(1f))
         PillButton(saveLabel, ButtonKind.Primary, onSave, Modifier.weight(1f), enabled = enabled)
     }
 }
@@ -130,7 +168,6 @@ fun EntrySheet(
     form: EntryFormUi,
     initial: EntryDraft,
     onCancel: () -> Unit,
-    amountText: suspend (String) -> String? = { null },
     onSave: (EntryDraft, (String?) -> Unit) -> Unit,
 ) {
     var kind by rememberSaveable { mutableStateOf(initial.kind) }
@@ -145,33 +182,32 @@ fun EntrySheet(
     var saving by rememberSaveable { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (initial.duplicate) SheetHeader("Duplicate entry", "Saved as a new entry. The original stays as it is.") else SheetHeader("Edit entry")
+        if (initial.duplicate) SheetHeader(tr("Duplicate entry", "Duplikat catatan"), tr("Saved as a new entry. The original stays as it is.", "Disimpan sebagai catatan baru. Yang asli tidak berubah.")) else SheetHeader(tr("Edit entry", "Ubah catatan"))
         SegmentedControl(EntryKind.entries.map { it.label }, kind.ordinal, { kind = EntryKind.entries[it]; error = null })
-        val readAs by produceState<String?>(null, amount) { value = if (amount.isBlank()) null else amountText(amount) }
-        Field("Amount", amount, { amount = it; error = null }, placeholder = "25000", numeric = true, large = true, hint = readAs)
+        Field(tr("Amount", "Jumlah"), amount, { amount = it; error = null }, placeholder = "25.000", numeric = true, large = true)
         when (kind) {
             EntryKind.Lent, EntryKind.Borrowed -> {
-                Field(if (kind == EntryKind.Lent) "Lent to" else "Borrowed from", person, { person = it; error = null }, placeholder = "Name")
-                if (form.people.isNotEmpty()) ChoiceRow("People you've logged", form.people.map { ChoiceUi(it, it) }, person, { person = it }, Tone.Owed)
+                Field(if (kind == EntryKind.Lent) tr("Lent to", "Siapa yang pinjam") else tr("Borrowed from", "Pinjam ke siapa"), person, { person = it; error = null }, placeholder = tr("Name", "Nama"))
+                if (form.people.isNotEmpty()) ChoiceRow(tr("People you've added", "Orang yang pernah dicatat"), form.people.map { ChoiceUi(it, it) }, person, { person = it }, Tone.Owed)
             }
             else -> {}
         }
-        Field(if (kind == EntryKind.Expense) "What for" else "Note", note, { note = it }, placeholder = if (kind == EntryKind.Income) "Salary" else if (kind == EntryKind.Expense) "Lunch" else "Optional")
+        Field(if (kind == EntryKind.Expense) tr("What for", "Untuk apa") else tr("Note", "Catatan"), note, { note = it }, placeholder = if (kind == EntryKind.Income) tr("Allowance", "Uang saku") else if (kind == EntryKind.Expense) tr("Lunch", "Makan siang") else tr("Optional", "Boleh kosong"))
         when (kind) {
-            EntryKind.Expense -> ChoiceRow("Category", form.expenseCategories, category, { category = if (category == it) null else it })
-            EntryKind.Income -> ChoiceRow("Category", form.incomeCategories, category, { category = if (category == it) null else it })
+            EntryKind.Expense -> ChoiceRow(tr("Category", "Kategori"), form.expenseCategories, category, { category = if (category == it) null else it })
+            EntryKind.Income -> ChoiceRow(tr("Category", "Kategori"), form.incomeCategories, category, { category = if (category == it) null else it })
             else -> {}
         }
         val accountLabel = when (kind) {
-            EntryKind.Income, EntryKind.Borrowed -> "Into account"
-            EntryKind.Transfer -> "From account"
-            else -> "Paid from"
+            EntryKind.Income, EntryKind.Borrowed -> tr("Into account", "Masuk ke")
+            EntryKind.Transfer -> tr("From account", "Dari rekening")
+            else -> tr("Paid from", "Dibayar dari")
         }
         ChoiceRow(accountLabel, form.accounts, account, { account = it; error = null })
-        if (kind == EntryKind.Transfer) ChoiceRow("To account", form.accounts.filter { it.id != account }, toAccount, { toAccount = it; error = null }, Tone.Transfer)
+        if (kind == EntryKind.Transfer) ChoiceRow(tr("To account", "Ke rekening"), form.accounts.filter { it.id != account }, toAccount, { toAccount = it; error = null }, Tone.Transfer)
         DateChoice(date, form.yesterday) { date = it; error = null }
         ErrorLine(error)
-        SaveRow(if (initial.editingId != null) "Save changes" else "Save", onCancel, {
+        SaveRow(if (initial.editingId != null) tr("Save changes", "Simpan perubahan") else tr("Save", "Simpan"), onCancel, {
             saving = true
             val cat = category?.takeIf { id ->
                 (kind == EntryKind.Expense && form.expenseCategories.any { it.id == id }) || (kind == EntryKind.Income && form.incomeCategories.any { it.id == id })
@@ -187,14 +223,14 @@ internal fun DateChoice(value: String, yesterday: String, onValue: (String) -> U
     var other by rememberSaveable { mutableStateOf(value.isNotEmpty() && value != yesterday) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ChoiceRow(
-            "Date", listOf(ChoiceUi("today", "Today"), ChoiceUi("yesterday", "Yesterday"), ChoiceUi("other", "Another day")),
+            tr("Date", "Tanggal"), listOf(ChoiceUi("today", tr("Today", "Hari ini")), ChoiceUi("yesterday", tr("Yesterday", "Kemarin")), ChoiceUi("other", tr("Another day", "Hari lain"))),
             when { other -> "other"; value.isEmpty() -> "today"; else -> "yesterday" },
             { id ->
                 other = id == "other"
                 onValue(if (id == "yesterday") yesterday else if (other && value != yesterday) value else "")
             },
         )
-        Expandable(other) { Field("Day", value, onValue, placeholder = "dd/mm/yyyy") }
+        Expandable(other) { Field(tr("Day", "Tanggal"), value, onValue, placeholder = tr("dd/mm/yyyy", "hh/bb/tttt")) }
     }
 }
 
@@ -213,13 +249,13 @@ fun DetailSheet(detail: TxDetailUi, onClose: () -> Unit, onEdit: () -> Unit, onD
             }
         }
         if (detail.repeatable) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton("Duplicate", ButtonKind.Secondary, onDuplicate, Modifier.weight(1f))
-            PillButton(if (detail.bookmarkId == null) "Bookmark" else "Unbookmark", ButtonKind.Secondary, onBookmark, Modifier.weight(1f))
+            PillButton(tr("Duplicate", "Duplikat"), ButtonKind.Secondary, onDuplicate, Modifier.weight(1f))
+            PillButton(if (detail.bookmarkId == null) tr("Bookmark", "Tandai") else tr("Unbookmark", "Hapus tanda"), ButtonKind.Secondary, onBookmark, Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton("Delete", ButtonKind.Secondary, onDelete, Modifier.weight(1f))
-            if (detail.editable) PillButton("Edit", ButtonKind.Primary, onEdit, Modifier.weight(1f))
-            else PillButton("Close", ButtonKind.Primary, onClose, Modifier.weight(1f))
+            PillButton(tr("Delete", "Hapus"), ButtonKind.Secondary, onDelete, Modifier.weight(1f))
+            if (detail.editable) PillButton(tr("Edit", "Ubah"), ButtonKind.Primary, onEdit, Modifier.weight(1f))
+            else PillButton(tr("Close", "Tutup"), ButtonKind.Primary, onClose, Modifier.weight(1f))
         }
     }
 }
@@ -233,13 +269,13 @@ fun RepaySheet(person: OwedPersonUi, full: Boolean, accounts: List<ChoiceUi>, de
     val toMe = person.direction == OwedDirection.OwedToMe
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SheetHeader(
-            if (toMe) "${person.name} paid you back" else "Pay back ${person.name}",
-            "Outstanding: ${person.amount}",
+            if (toMe) tr("${person.name} paid you back", "${person.name} bayar utang ke kamu") else tr("Pay back ${person.name}", "Bayar utang ke ${person.name}"),
+            tr("Still owed: ${person.amount}", "Sisa utang: ${person.amount}"),
         )
-        if (!full) Field("Amount", amount, { amount = it; error = null }, placeholder = "50000", numeric = true)
-        ChoiceRow(if (toMe) "Into account" else "Paid from", accounts, account, { account = it; error = null }, Tone.Owed)
+        if (!full) Field(tr("Amount", "Jumlah"), amount, { amount = it; error = null }, placeholder = "50.000", numeric = true)
+        ChoiceRow(if (toMe) tr("Into account", "Masuk ke") else tr("Paid from", "Dibayar dari"), accounts, account, { account = it; error = null }, Tone.Owed)
         ErrorLine(error)
-        SaveRow(if (full) "Paid in full" else "Save repayment", onCancel, { onSave(if (full) null else amount, account) { error = it } })
+        SaveRow(if (full) tr("Paid in full", "Lunas") else tr("Save repayment", "Simpan pembayaran"), onCancel, { onSave(if (full) null else amount, account) { error = it } })
     }
 }
 
@@ -252,18 +288,18 @@ fun AccountSheet(firstRun: Boolean, onCancel: () -> Unit, onSave: (String, Accou
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SheetHeader(
-            if (firstRun) "Add your first account" else "Add account",
-            "Start with what you have right now. Dompetin counts every entry from this balance.",
+            if (firstRun) tr("Add your first account", "Tambah rekening pertama") else tr("Add account", "Tambah rekening"),
+            tr("Start with what you have right now. Dompetin counts every entry from this balance.", "Mulai dari uang yang kamu punya sekarang. Dompetin menghitung setiap catatan dari saldo ini."),
         )
-        Field("Name", name, { name = it; error = null }, placeholder = "Cash, BCA, GoPay…")
-        ChoiceRow("Type", AccountKindUi.entries.map { ChoiceUi(it.name, it.label) }, kind.name, {
+        Field(tr("Name", "Nama"), name, { name = it; error = null }, placeholder = tr("Cash, BCA, GoPay…", "Tunai, BCA, GoPay…"))
+        ChoiceRow(tr("Type", "Jenis"), AccountKindUi.entries.map { ChoiceUi(it.name, it.label) }, kind.name, {
             kind = AccountKindUi.valueOf(it)
             include = kind != AccountKindUi.Savings
         })
-        Field(if (kind == AccountKindUi.CreditCard) "Amount owed on the card" else "Current balance", balance, { balance = it; error = null }, placeholder = "0", numeric = true)
-        LabeledSwitch(include, { include = it }, "Count toward Safe to Spend")
+        Field(if (kind == AccountKindUi.CreditCard) tr("Amount owed on the card", "Tagihan kartu saat ini") else tr("Current balance", "Saldo sekarang"), balance, { balance = it; error = null }, placeholder = "0", numeric = true)
+        LabeledSwitch(include, { include = it }, tr("Count in Safe to Spend", "Hitung ke Aman Dibelanjakan"))
         ErrorLine(error)
-        SaveRow("Add account", onCancel, { onSave(name, kind, balance, include) { error = it } })
+        SaveRow(tr("Add account", "Tambah rekening"), onCancel, { onSave(name, kind, balance, include) { error = it } })
     }
 }
 
@@ -275,13 +311,13 @@ fun BillSheet(onCancel: () -> Unit, onSave: (String, String, String, Boolean, (S
     var monthly by rememberSaveable { mutableStateOf(true) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SheetHeader("Add bill", "Unpaid bills due this period are set aside from Safe to Spend.")
-        Field("Name", name, { name = it; error = null }, placeholder = "Rent, electricity…")
-        Field("Amount", amount, { amount = it; error = null }, placeholder = "500000", numeric = true)
-        Field("Due on day of month", day, { day = it; error = null }, placeholder = "25", numeric = true)
-        LabeledSwitch(monthly, { monthly = it }, "Repeats every month")
+        SheetHeader(tr("Add bill", "Tambah tagihan"), tr("Unpaid bills due this period are set aside from Safe to Spend.", "Tagihan yang jatuh tempo di periode ini disisihkan dari Aman Dibelanjakan."))
+        Field(tr("Name", "Nama"), name, { name = it; error = null }, placeholder = tr("Rent, electricity…", "Kos, listrik…"))
+        Field(tr("Amount", "Jumlah"), amount, { amount = it; error = null }, placeholder = "500.000", numeric = true)
+        Field(tr("Due on day of month", "Jatuh tempo tanggal"), day, { day = it; error = null }, placeholder = "25", numeric = true)
+        LabeledSwitch(monthly, { monthly = it }, tr("Repeats every month", "Berulang tiap bulan"))
         ErrorLine(error)
-        SaveRow("Add bill", onCancel, { onSave(name, amount, day, monthly) { error = it } })
+        SaveRow(tr("Add bill", "Tambah tagihan"), onCancel, { onSave(name, amount, day, monthly) { error = it } })
     }
 }
 
@@ -290,10 +326,10 @@ fun PayBillSheet(bill: BillRowUi, accounts: List<ChoiceUi>, defaultAccount: Stri
     var account by rememberSaveable { mutableStateOf(defaultAccount) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SheetHeader("Pay ${bill.name}", "${bill.amount} · ${bill.due}")
-        ChoiceRow("Paid from", accounts, account, { account = it; error = null })
+        SheetHeader(tr("Pay ${bill.name}", "Bayar ${bill.name}"), "${bill.amount} · ${bill.due}")
+        ChoiceRow(tr("Paid from", "Dibayar dari"), accounts, account, { account = it; error = null })
         ErrorLine(error)
-        SaveRow("Mark paid", onCancel, { onSave(account) { error = it } })
+        SaveRow(tr("Mark paid", "Sudah dibayar"), onCancel, { onSave(account) { error = it } })
     }
 }
 
@@ -302,10 +338,10 @@ fun ReserveSheet(current: String, onCancel: () -> Unit, onSave: (String, (String
     var amount by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SheetHeader("Savings reserve", "Kept out of Safe to Spend. Now: $current")
-        Field("Reserve", amount, { amount = it; error = null }, placeholder = "0", numeric = true)
+        SheetHeader(tr("Savings set aside", "Tabungan yang disisihkan"), tr("Left out of Safe to Spend. Now: $current", "Tidak ikut dihitung di Aman Dibelanjakan. Sekarang: $current"))
+        Field(tr("Amount to set aside", "Jumlah disisihkan"), amount, { amount = it; error = null }, placeholder = "0", numeric = true)
         ErrorLine(error)
-        SaveRow("Save", onCancel, { onSave(amount) { error = it } })
+        SaveRow(tr("Save", "Simpan"), onCancel, { onSave(amount) { error = it } })
     }
 }
 
@@ -325,25 +361,25 @@ fun BackupPasswordSheet(hasPassword: Boolean, onCancel: () -> Unit, onSave: (pas
     var error by remember { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SheetHeader(
-            if (hasPassword) "Change backup password" else "Set a backup password",
-            "Backups from now on are locked with it. It's saved on this phone, so automatic backups don't need you.",
+            if (hasPassword) tr("Change backup password", "Ganti kata sandi cadangan") else tr("Set a backup password", "Buat kata sandi cadangan"),
+            tr("Backups from now on are locked with it. It's saved on this phone, so automatic backups don't need you.", "Mulai sekarang cadangan dikunci dengan kata sandi ini. Tersimpan di HP ini, jadi pencadangan otomatis tetap jalan sendiri."),
         )
-        Field("Password", pw, { pw = it; error = null }, password = true)
-        Field("Repeat password", again, { again = it; error = null }, password = true)
+        Field(tr("Password", "Kata sandi"), pw, { pw = it; error = null }, password = true)
+        Field(tr("Repeat password", "Ulangi kata sandi"), again, { again = it; error = null }, password = true)
         Txt(
-            "If you lose this phone, you need this password to open your backups. Nobody can recover it, so write it down somewhere safe.",
+            tr("If you lose this phone, you need this password to open your backups. Nobody can recover it, so write it down somewhere safe.", "Kalau HP ini hilang, kamu butuh kata sandi ini untuk membuka cadangan. Tidak ada yang bisa memulihkannya, jadi catat di tempat aman."),
             DompetinType.caption, DompetinTheme.colors.labelSecondary,
         )
         ErrorLine(error)
-        SaveRow("Save password", onCancel, {
+        SaveRow(tr("Save password", "Simpan kata sandi"), onCancel, {
             when {
-                pw.length < 4 -> error = "Use at least 4 characters."
-                pw != again -> error = "The passwords don't match."
+                pw.length < 4 -> error = tr("Use at least 4 characters.", "Pakai minimal 4 karakter.")
+                pw != again -> error = tr("The passwords don't match.", "Kata sandinya tidak sama.")
                 else -> onSave(pw) { err -> error = err }
             }
         })
         if (hasPassword) {
-            PillButton("Turn password off", ButtonKind.Subtle, { onSave(null) { err -> error = err } }, Modifier.fillMaxWidth())
+            PillButton(tr("Turn password off", "Matikan kata sandi"), ButtonKind.Subtle, { onSave(null) { err -> error = err } }, Modifier.fillMaxWidth())
         }
     }
 }
@@ -353,10 +389,10 @@ fun BackupPasswordSheet(hasPassword: Boolean, onCancel: () -> Unit, onSave: (pas
 fun RestoreListSheet(files: List<BackupFileUi>?, onCancel: () -> Unit, onPick: (BackupFileUi) -> Unit, onOther: () -> Unit) {
     val c = DompetinTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SheetHeader("Restore from a backup", "Pick the backup to bring back. You'll see what's in it before anything changes.")
+        SheetHeader(tr("Restore from a backup", "Pulihkan dari cadangan"), tr("Pick the backup to bring back. You'll see what's in it before anything changes.", "Pilih cadangan yang mau dipulihkan. Isinya ditampilkan dulu sebelum ada yang berubah."))
         when {
-            files == null -> Txt("Looking in your backup folder…", DompetinType.body, c.labelSecondary)
-            files.isEmpty() -> Txt("No Dompetin backups in your backup folder yet.", DompetinType.body, c.labelSecondary)
+            files == null -> Txt(tr("Looking in your backup folder…", "Mencari di folder cadangan…"), DompetinType.body, c.labelSecondary)
+            files.isEmpty() -> Txt(tr("No Dompetin backups in your backup folder yet.", "Belum ada cadangan Dompetin di folder ini."), DompetinType.body, c.labelSecondary)
             else -> Column(Modifier.clip(DompetinShapes.card).background(c.surface)) {
                 files.forEachIndexed { i, f ->
                     if (i > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Hairline() }
@@ -370,8 +406,8 @@ fun RestoreListSheet(files: List<BackupFileUi>?, onCancel: () -> Unit, onPick: (
                 }
             }
         }
-        PillButton("Choose another file", ButtonKind.Secondary, onOther, Modifier.fillMaxWidth())
-        PillButton("Cancel", ButtonKind.Subtle, onCancel, Modifier.fillMaxWidth())
+        PillButton(tr("Choose another file", "Pilih file lain"), ButtonKind.Secondary, onOther, Modifier.fillMaxWidth())
+        PillButton(tr("Cancel", "Batal"), ButtonKind.Subtle, onCancel, Modifier.fillMaxWidth())
     }
 }
 
@@ -379,10 +415,10 @@ fun RestoreListSheet(files: List<BackupFileUi>?, onCancel: () -> Unit, onPick: (
 fun RestorePasswordSheet(wrong: Boolean, onCancel: () -> Unit, onSubmit: (String) -> Unit) {
     var pw by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SheetHeader("Enter the backup password", "This backup was saved with a password.")
-        Field("Password", pw, { pw = it }, password = true)
-        ErrorLine(if (wrong) "Wrong password. Try again." else null)
-        SaveRow("Continue", onCancel, { if (pw.isNotEmpty()) onSubmit(pw) }, enabled = pw.isNotEmpty())
+        SheetHeader(tr("Enter the backup password", "Masukkan kata sandi cadangan"), tr("This backup was saved with a password.", "Cadangan ini disimpan dengan kata sandi."))
+        Field(tr("Password", "Kata sandi"), pw, { pw = it }, password = true)
+        ErrorLine(if (wrong) tr("Wrong password. Try again.", "Kata sandi salah. Coba lagi.") else null)
+        SaveRow(tr("Continue", "Lanjut"), onCancel, { if (pw.isNotEmpty()) onSubmit(pw) }, enabled = pw.isNotEmpty())
     }
 }
 
@@ -391,13 +427,13 @@ fun RestoreConfirmSheet(summary: String, onCancel: () -> Unit, onRestore: (repor
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SheetHeader("Restore this backup?", summary)
+        SheetHeader(tr("Restore this backup?", "Pulihkan cadangan ini?"), summary)
         Txt(
-            "Everything in Dompetin now will be replaced by this backup. A copy of your current data is kept on this phone first, and if anything goes wrong nothing is changed.",
+            tr("Everything in Dompetin now will be replaced by this backup. A copy of your current data is kept on this phone first, and if anything goes wrong nothing is changed.", "Semua isi Dompetin sekarang akan diganti dengan cadangan ini. Salinan data kamu saat ini disimpan dulu di HP ini, dan kalau ada yang gagal tidak ada yang berubah."),
             DompetinType.body, DompetinTheme.colors.label,
         )
         ErrorLine(error)
-        SaveRow(if (busy) "Restoring…" else "Restore", onCancel, {
+        SaveRow(if (busy) tr("Restoring…", "Memulihkan…") else tr("Restore", "Pulihkan"), onCancel, {
             busy = true
             onRestore { err -> busy = false; error = err }
         }, enabled = !busy)

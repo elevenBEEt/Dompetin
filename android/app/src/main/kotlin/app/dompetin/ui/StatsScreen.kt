@@ -1,5 +1,11 @@
 package app.dompetin.ui
 
+import app.dompetin.designsystem.motionSpec
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.Animatable
+import app.dompetin.designsystem.tr
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -7,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -57,16 +64,16 @@ fun StatsScreen(
     val mode = StatsMode.entries[seg]
     val b = ui.breakdowns.getValue(mode)
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ScreenTitle("Stats")
+        ScreenTitle(tr("Stats", "Statistik"))
         if (ui.periodLabels.isNotEmpty() && onPeriod != null) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ui.periodLabels.forEachIndexed { i, l -> app.dompetin.designsystem.Chip(l, i == ui.periodIndex, { onPeriod(i) }) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Kpi("Spent per day", ui.dailyAvg, c.label, Modifier.weight(1f))
+            Kpi(tr("Spent per day", "Keluar per hari"), ui.dailyAvg, c.label, Modifier.weight(1f))
             Kpi(ui.remainingLabel, ui.remainingPct, c.label, Modifier.weight(1f))
-            Kpi("Entries", ui.entries, c.label, Modifier.weight(1f))
+            Kpi(tr("Entries", "Catatan"), ui.entries, c.label, Modifier.weight(1f))
         }
         val news = when { ui.surplusFlat -> c.label; ui.surplusUp -> c.safeText; else -> c.errorText }
         Card {
@@ -76,8 +83,8 @@ fun StatsScreen(
             }
             FitTxt(ui.surplus, DompetinType.hero, news, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
             ProgressTrack(ui.keptFraction)
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                listOf("Income " to ui.surplusIncome, "Spent " to ui.surplusSpent).forEach { (label, value) ->
+            FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                listOf(tr("Income ", "Masuk ") to ui.surplusIncome, tr("Spent ", "Keluar ") to ui.surplusSpent).forEach { (label, value) ->
                     Row { Txt(label, DompetinType.caption13, c.labelSecondary); Txt(value, DompetinType.caption13.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.label, maxLines = 1) }
                 }
             }
@@ -97,7 +104,7 @@ fun StatsScreen(
                     b.segments.forEach { s ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(Modifier.size(10.dp).clip(CircleShape).background(s.tone.fg()))
-                            Txt(s.label, DompetinType.body.copy(fontSize = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp)), c.label, Modifier.weight(1f), maxLines = 1)
+                            FitTxt(s.label, DompetinType.body.copy(fontSize = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp)), c.label, Modifier.weight(1f))
                             Txt(s.percent, DompetinType.body, c.labelSecondary)
                         }
                     }
@@ -133,13 +140,19 @@ private fun Kpi(label: String, value: String, valueColor: androidx.compose.ui.gr
 private fun Donut(ui: BreakdownUi) {
     val c = DompetinTheme.colors
     val colors = ui.segments.map { it.tone.fg() }
+    // Drawn round once for each set of shares, so a new period or tab is seen to change.
+    val shares = ui.segments.map { it.fraction }
+    val spec = motionSpec<Float>(520)
+    val drawn = remember { Animatable(1f) }
+    var before by remember { mutableStateOf(shares) }
+    LaunchedEffect(shares) { if (shares != before) { before = shares; drawn.snapTo(0f); drawn.animateTo(1f, spec) } }
     Box(Modifier.size(110.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(110.dp)) {
             val stroke = 18.dp.toPx()
             val d = Size(size.width - stroke, size.height - stroke)
             var start = -90f
             ui.segments.forEachIndexed { i, s ->
-                val sweep = 360f * s.fraction
+                val sweep = 360f * s.fraction * drawn.value
                 drawArc(colors[i], start, sweep, false, Offset(stroke / 2, stroke / 2), d, style = Stroke(stroke))
                 start += sweep
             }

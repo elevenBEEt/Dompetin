@@ -1,5 +1,6 @@
 package app.dompetin.ui
 
+import app.dompetin.designsystem.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,17 +48,27 @@ fun SettingsScreen(
     onBack: () -> Unit,
     ui: SettingsUi? = null,
     actions: SettingsActions? = null,
+    language: LanguageChoice = LanguageChoice.Phone,
+    onLanguage: ((LanguageChoice) -> Unit)? = null,
 ) {
     val c = DompetinTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CircleIconButton(IconKind.Back, "Back", onBack)
-            Txt("Settings", DompetinType.h1, c.label)
+            CircleIconButton(IconKind.Back, tr("Back", "Kembali"), onBack)
+            Txt(tr("Settings", "Pengaturan"), DompetinType.h1, c.label)
+        }
+        if (onLanguage != null) {
+            // First, and titled in both languages: whoever needs it may not read the language the app is in.
+            SectionTitle("Language / Bahasa")
+            Card {
+                SegmentedControl(listOf(tr("Phone", "Ikut HP"), "English", "Indonesia"), language.ordinal, { onLanguage(LanguageChoice.entries[it]) })
+                Txt(tr("Phone uses Indonesian if your phone does, otherwise English.", "Ikut HP memakai bahasa Indonesia kalau HP kamu juga, selain itu Inggris."), DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 6.dp))
+            }
         }
         if (ui != null && actions != null) {
-            SectionTitle("Accounts")
+            SectionTitle(tr("Accounts", "Rekening"))
             Card {
-                if (ui.accounts.isEmpty()) Txt("No accounts yet.", DompetinType.body, c.labelSecondary)
+                if (ui.accounts.isEmpty()) Txt(tr("No accounts yet.", "Belum ada rekening."), DompetinType.body, c.labelSecondary)
                 ui.accounts.forEachIndexed { i, a ->
                     if (i > 0) Hairline()
                     Column(Modifier.padding(vertical = 10.dp)) {
@@ -69,37 +80,37 @@ fun SettingsScreen(
                             Txt(a.balance, DompetinType.rowAmount, c.label, maxLines = 1)
                         }
                         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            DompetinSwitch(a.included, { actions.onIncluded(a, it) }, "Count toward Safe to Spend")
+                            DompetinSwitch(a.included, { actions.onIncluded(a, it) }, tr("Count in Safe to Spend", "Hitung ke Aman Dibelanjakan"))
                             Txt(
-                                if (a.included) "Counts toward Safe to Spend" else "Not counted",
+                                if (a.included) tr("Counted in Safe to Spend", "Dihitung di Aman Dibelanjakan") else tr("Not counted", "Tidak dihitung"),
                                 DompetinType.caption13, c.labelSecondary,
                                 modifier = Modifier.weight(1f).padding(start = 10.dp),
                             )
-                            PillButton("Archive", ButtonKind.Subtle, { actions.onArchive(a) })
+                            PillButton(tr("Archive", "Arsipkan"), ButtonKind.Subtle, { actions.onArchive(a) })
                         }
                     }
                 }
-                PillButton("Add account", ButtonKind.Secondary, actions.onAddAccount, Modifier.fillMaxWidth().padding(top = 8.dp))
+                PillButton(tr("Add account", "Tambah rekening"), ButtonKind.Secondary, actions.onAddAccount, Modifier.fillMaxWidth().padding(top = 8.dp))
             }
 
-            SectionTitle("Safe to Spend")
+            SectionTitle(tr("Safe to Spend", "Aman Dibelanjakan"))
             Card {
-                Txt("Period", DompetinType.button, c.label)
-                Txt("Bills due inside this period are set aside; the daily amount spreads the rest over its remaining days.", DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
-                SegmentedControl(listOf("Today", "This week", "This month"), ui.safePeriodIndex, actions.onSafePeriod)
+                Txt(tr("Period", "Periode"), DompetinType.button, c.label)
+                Txt(tr("Bills due inside this period are set aside; the daily amount spreads the rest over its remaining days.", "Tagihan yang jatuh tempo di periode ini disisihkan; sisanya dibagi rata ke hari yang tersisa."), DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+                SegmentedControl(listOf(tr("Today", "Hari ini"), tr("This week", "Minggu ini"), tr("This month", "Bulan ini")), ui.safePeriodIndex, actions.onSafePeriod)
                 Hairline()
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Txt("Savings reserve", DompetinType.button, c.label)
+                        Txt(tr("Savings set aside", "Tabungan yang disisihkan"), DompetinType.button, c.label)
                         Txt(ui.reserve, DompetinType.caption13, c.labelSecondary)
                     }
-                    PillButton("Change", ButtonKind.Secondary, actions.onReserve)
+                    PillButton(tr("Change", "Ubah"), ButtonKind.Secondary, actions.onReserve)
                 }
             }
 
-            SectionTitle("Bills")
+            SectionTitle(tr("Bills", "Tagihan"))
             Card {
-                if (ui.bills.isEmpty()) Txt("No bills yet. Add rent, electricity or subscriptions so Safe to Spend sets them aside.", DompetinType.body, c.labelSecondary)
+                if (ui.bills.isEmpty()) Txt(tr("No bills yet. Add rent, electricity or subscriptions so Safe to Spend sets them aside.", "Belum ada tagihan. Tambahkan kos, listrik, atau langganan supaya disisihkan dari Aman Dibelanjakan."), DompetinType.body, c.labelSecondary)
                 ui.bills.forEachIndexed { i, b ->
                     if (i > 0) Hairline()
                     Column(Modifier.padding(vertical = 10.dp)) {
@@ -111,73 +122,73 @@ fun SettingsScreen(
                             Txt(b.amount, DompetinType.rowAmount, c.label, maxLines = 1)
                         }
                         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillButton("Mark paid", ButtonKind.Primary, { actions.onPayBill(b) })
-                            PillButton("Remove", ButtonKind.Subtle, { actions.onRemoveBill(b) })
+                            PillButton(tr("Mark paid", "Sudah dibayar"), ButtonKind.Primary, { actions.onPayBill(b) })
+                            PillButton(tr("Remove", "Hapus"), ButtonKind.Subtle, { actions.onRemoveBill(b) })
                         }
                     }
                 }
-                PillButton("Add bill", ButtonKind.Secondary, actions.onAddBill, Modifier.fillMaxWidth().padding(top = 8.dp))
+                PillButton(tr("Add bill", "Tambah tagihan"), ButtonKind.Secondary, actions.onAddBill, Modifier.fillMaxWidth().padding(top = 8.dp))
             }
         }
         if (ui != null && actions != null) {
             if (ui.bookmarks.isNotEmpty()) {
-                SectionTitle("Bookmarks")
+                SectionTitle(tr("Bookmarks", "Tersimpan"))
                 Card {
-                    Txt("Entries you use again. Pick one when you add a new entry.", DompetinType.caption, c.labelSecondary)
+                    Txt(tr("Entries you use again. Pick one when you add a new entry.", "Catatan yang sering kamu pakai. Pilih saat menambah catatan baru."), DompetinType.caption, c.labelSecondary)
                     ui.bookmarks.forEachIndexed { i, b ->
                         if (i > 0) Hairline()
                         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Txt(b.label, DompetinType.button, c.label, Modifier.weight(1f).padding(end = 10.dp), maxLines = 1)
-                            PillButton("Remove", ButtonKind.Subtle, { actions.onRemoveBookmark(b) })
+                            PillButton(tr("Remove", "Hapus"), ButtonKind.Subtle, { actions.onRemoveBookmark(b) })
                         }
                     }
                 }
             }
-            SectionTitle("Backup")
+            SectionTitle(tr("Backup", "Cadangan"))
             Card {
                 Txt(ui.lastBackup, DompetinType.button, if (ui.backupFailed) c.errorText else c.label)
                 Txt(
-                    "Backups go to a folder you choose, for example in Downloads or Google Drive. Receipt photos go into dompetin-photos inside it; keep the two together. Keep the folder somewhere safe: uninstalling Dompetin deletes its data.",
+                    tr("Backups go to a folder you choose, for example in Downloads or Google Drive. Receipt photos go into dompetin-photos inside it; keep the two together. Keep the folder somewhere safe: uninstalling Dompetin deletes its data.", "Cadangan disimpan di folder pilihanmu, misalnya di Download atau Google Drive. Foto struk masuk ke dompetin-photos di dalamnya; jangan dipisah. Simpan folder ini di tempat aman: menghapus aplikasi Dompetin ikut menghapus datanya."),
                     DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
                 )
                 if (ui.photosMissing != null) Txt(ui.photosMissing, DompetinType.caption13, c.reviewText, modifier = Modifier.padding(bottom = 10.dp))
-                SettingRow("Backup folder", ui.backupFolder ?: "Not chosen yet", if (ui.backupFolder == null) "Choose" else "Change", actions.onChooseFolder)
+                SettingRow(tr("Backup folder", "Folder cadangan"), ui.backupFolder ?: tr("Not chosen yet", "Belum dipilih"), if (ui.backupFolder == null) tr("Choose", "Pilih") else tr("Change", "Ubah"), actions.onChooseFolder)
                 Hairline()
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                        Txt("Back up every day", DompetinType.button, c.label)
-                        Txt("When you leave the app, if anything changed. Keeps the last 7.", DompetinType.caption13, c.labelSecondary)
+                        Txt(tr("Back up every day", "Cadangkan tiap hari"), DompetinType.button, c.label)
+                        Txt(tr("When you leave the app, if anything changed. Keeps the last 7.", "Saat kamu keluar dari aplikasi, kalau ada perubahan. Menyimpan 7 terakhir."), DompetinType.caption13, c.labelSecondary)
                     }
-                    DompetinSwitch(ui.autoBackup, actions.onAutoBackup, "Back up every day")
+                    DompetinSwitch(ui.autoBackup, actions.onAutoBackup, tr("Back up every day", "Cadangkan tiap hari"))
                 }
                 Hairline()
                 SettingRow(
-                    "Password",
-                    if (ui.backupPassword) "On. Saved on this phone; you need it to open backups." else "Off. Anyone with the file can read it.",
-                    if (ui.backupPassword) "Change" else "Set",
+                    tr("Password", "Kata sandi"),
+                    if (ui.backupPassword) tr("On. Saved on this phone; you need it to open backups.", "Aktif. Tersimpan di HP ini; dibutuhkan untuk membuka cadangan.") else tr("Off. Anyone with the file can read it.", "Mati. Siapa pun yang punya filenya bisa membacanya."),
+                    if (ui.backupPassword) tr("Change", "Ubah") else tr("Set", "Buat"),
                     actions.onPassword,
                 )
-                PillButton("Back up now", ButtonKind.Primary, actions.onBackup, Modifier.fillMaxWidth().padding(top = 10.dp))
-                PillButton("Restore from a backup", ButtonKind.Secondary, actions.onRestore, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp))
+                PillButton(tr("Back up now", "Cadangkan sekarang"), ButtonKind.Primary, actions.onBackup, Modifier.fillMaxWidth().padding(top = 10.dp))
+                PillButton(tr("Restore from a backup", "Pulihkan dari cadangan"), ButtonKind.Secondary, actions.onRestore, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp))
                 Hairline()
-                Txt("Export entries as CSV", DompetinType.button, c.label, modifier = Modifier.padding(top = 12.dp))
-                Txt("A spreadsheet of your entries. It isn't encrypted, so anyone with the file can read it.", DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
-                PillButton("Export CSV", ButtonKind.Secondary, actions.onExportCsv, Modifier.fillMaxWidth())
+                Txt(tr("Export entries as CSV", "Ekspor catatan ke CSV"), DompetinType.button, c.label, modifier = Modifier.padding(top = 12.dp))
+                Txt(tr("A spreadsheet of your entries. It isn't encrypted, so anyone with the file can read it.", "Tabel berisi semua catatanmu. Tidak dienkripsi, jadi siapa pun yang punya filenya bisa membacanya."), DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+                PillButton(tr("Export CSV", "Ekspor CSV"), ButtonKind.Secondary, actions.onExportCsv, Modifier.fillMaxWidth())
             }
         }
-        SectionTitle("Appearance")
+        SectionTitle(tr("Appearance", "Tampilan"))
         Card {
-            Txt("Theme", DompetinType.button, c.label)
-            Txt("System follows your phone's light or dark setting.", DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
-            SegmentedControl(listOf("System", "Light", "Dark"), theme.ordinal, { onTheme(ThemeChoice.entries[it]) })
+            Txt(tr("Theme", "Tema"), DompetinType.button, c.label)
+            Txt(tr("System follows your phone's light or dark setting.", "Sistem mengikuti pengaturan terang atau gelap di HP kamu."), DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+            SegmentedControl(listOf(tr("System", "Sistem"), tr("Light", "Terang"), tr("Dark", "Gelap")), theme.ordinal, { onTheme(ThemeChoice.entries[it]) })
         }
-        SectionTitle("Privacy")
+        SectionTitle(tr("Privacy", "Privasi"))
         Card {
-            Txt("Stored on this device only", DompetinType.button, c.label)
-            Txt("Dompetin has no account, no cloud sync and no internet permission. Receipts are read on your phone and never uploaded.", DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 4.dp))
+            Txt(tr("Stored only on this phone", "Hanya tersimpan di HP ini"), DompetinType.button, c.label)
+            Txt(tr("Dompetin has no account, no cloud sync and no internet permission. Receipts are read on your phone and never uploaded.", "Dompetin tidak punya akun, tidak sinkron ke cloud, dan tidak punya izin internet. Struk dibaca di HP kamu dan tidak pernah diunggah."), DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 4.dp))
         }
-        SectionTitle("About")
-        Card { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Txt("Version", DompetinType.body, c.label); Txt(versionName, DompetinType.body, c.labelSecondary) } }
+        SectionTitle(tr("About", "Tentang"))
+        Card { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Txt(tr("Version", "Versi"), DompetinType.body, c.label); Txt(versionName, DompetinType.body, c.labelSecondary) } }
     }
 }
 
@@ -187,7 +198,7 @@ private fun SettingRow(title: String, value: String, button: String, onClick: ()
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 10.dp)) {
             Txt(title, DompetinType.button, c.label)
-            Txt(value, DompetinType.caption13, c.labelSecondary, maxLines = 2)
+            Txt(value, DompetinType.caption13, c.labelSecondary, maxLines = 4)
         }
         PillButton(button, ButtonKind.Secondary, onClick)
     }

@@ -1,5 +1,14 @@
 package app.dompetin.designsystem
 
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.fadeIn
@@ -58,12 +67,15 @@ fun <T : Any> BottomSheet(target: T?, onDismiss: () -> Unit, modifier: Modifier 
     var last by remember { mutableStateOf(target) }
     if (target != null && target != last) last = target
     val focus = LocalFocusManager.current
+    // How far the sheet is pulled down. Letting go hides it from there, or puts it back.
+    val drag = remember { mutableFloatStateOf(0f) }
+    var height by remember { mutableIntStateOf(1) }
     LaunchedEffect(visible) { if (last != null) focus.clearFocus() } // the keyboard never belongs to what is behind or gone
 
     Box(modifier.fillMaxSize()) {
         AnimatedVisibility(visible, enter = fadeIn(motionSpec(250)), exit = fadeOut(motionSpec(200))) {
             Box(
-                Modifier.fillMaxSize().background(c.scrim)
+                Modifier.fillMaxSize().graphicsLayer { alpha = 1f - (drag.floatValue / height).coerceIn(0f, 1f) }.background(c.scrim)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
             )
         }
@@ -73,26 +85,51 @@ fun <T : Any> BottomSheet(target: T?, onDismiss: () -> Unit, modifier: Modifier 
             enter = slideInVertically(motionSpec(340, DompetinMotion.snappy)) { it },
             exit = slideOutVertically(motionSpec(250, DompetinMotion.snappy)) { it },
         ) {
-            val drag = remember { mutableFloatStateOf(0f) }
-            val settle = motionSpec<Float>(240)
+            DisposableEffect(Unit) { onDispose { drag.floatValue = 0f } }
+            val settle = motionSpring()
+            val dismiss = rememberUpdatedState(onDismiss)
+            suspend fun release(velocity: Float) {
+                if (drag.floatValue > height * 0.3f || (drag.floatValue > 0f && velocity > 1800f)) dismiss.value()
+                else animate(drag.floatValue, 0f, velocity, settle) { v, _ -> drag.floatValue = v.coerceAtLeast(0f) }
+            }
+            // Pulling down anywhere works, not just on the grabber: what the scrolled form doesn't use moves the sheet.
+            val pull = remember {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                        if (available.y >= 0f || drag.floatValue <= 0f) return Offset.Zero
+                        val used = maxOf(available.y, -drag.floatValue)
+                        drag.floatValue += used
+                        return Offset(0f, used)
+                    }
+                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                        if (available.y <= 0f || source != NestedScrollSource.UserInput) return Offset.Zero
+                        drag.floatValue += available.y
+                        return Offset(0f, available.y)
+                    }
+                    override suspend fun onPreFling(available: Velocity): Velocity {
+                        if (drag.floatValue <= 0f) return Velocity.Zero
+                        release(available.y)
+                        return available
+                    }
+                }
+            }
             // imePadding: the sheet sits above the keyboard (and its scroll area shrinks) instead of being covered by it.
             Column(
                 Modifier.imePadding().maxHeightFraction(0.92f).fillMaxWidth()
-                    .graphicsLayer { translationY = drag.floatValue.coerceAtLeast(0f) }
+                    .onSizeChanged { height = it.height.coerceAtLeast(1) }
+                    .graphicsLayer { translationY = drag.floatValue }
                     .clip(DompetinShapes.sheet).background(c.elevated)
+                    .nestedScroll(pull)
                     .draggable(
                         orientation = Orientation.Vertical,
-                        state = rememberDraggableState { drag.floatValue += it },
-                        onDragStopped = { velocity ->
-                            if (drag.floatValue > 140f || (drag.floatValue > 0f && velocity > 1800f)) onDismiss()
-                            else animate(drag.floatValue.coerceAtLeast(0f), 0f, animationSpec = settle) { v, _ -> drag.floatValue = v }
-                        },
+                        state = rememberDraggableState { drag.floatValue = (drag.floatValue + it).coerceAtLeast(0f) },
+                        onDragStopped = { velocity -> release(velocity) },
                     ),
             ) {
                 Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(38.dp).height(5.dp).clip(DompetinShapes.pill).background(c.switchOff))
                 }
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 18.dp).padding(bottom = 18.dp)) {
+                Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 18.dp).padding(bottom = 18.dp)) {
                     last?.let { content(it) }
                 }
             }

@@ -79,7 +79,7 @@ fun SegmentedControl(options: List<String>, selectedIndex: Int, onSelect: (Int) 
                         .semantics { selected = i == selectedIndex },
                     contentAlignment = Alignment.Center,
                 ) {
-                    FitTxt(label, if (i == selectedIndex) DompetinType.button else DompetinType.button.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), if (i == selectedIndex) c.label else c.labelSecondary, Modifier.padding(horizontal = 4.dp), min = 9.sp)
+                    FitTxt(label, if (i == selectedIndex) DompetinType.button else DompetinType.button.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), if (i == selectedIndex) c.label else c.labelSecondary, Modifier.padding(horizontal = 3.dp), min = 7.5.sp)
                 }
             }
         }

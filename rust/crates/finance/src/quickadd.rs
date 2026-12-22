@@ -24,6 +24,7 @@ const INCOME_WORDS: &[&str] = &[
     "thr",
     "allowance",
     "scholarship",
+    "sangu",
     "beasiswa",
 ];
 

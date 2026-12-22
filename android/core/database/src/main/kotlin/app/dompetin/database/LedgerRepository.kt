@@ -347,7 +347,7 @@ class LedgerRepository(
         val DEFAULT_CATEGORIES = listOf(
             "Food", "Groceries", "Transport", "Bills", "Shopping", "Health", "Entertainment", "Education", "Gift", "Other",
         ).map { CategoryEntity("cat-${it.lowercase()}", it, null, null, null, "Expense", false) } +
-            listOf("Salary", "Freelance", "Other Income").map {
+            listOf("Allowance", "Salary", "Freelance", "Other Income").map {
                 CategoryEntity("cat-${it.lowercase().replace(' ', '-')}", it, null, null, null, "Income", false)
             }
     }

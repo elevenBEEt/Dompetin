@@ -126,8 +126,8 @@ interface DompetinEngine {
     /** "Rp 1.234.567" (the only money formatter; Kotlin never formats amounts itself). */
     fun format(amount: Money): String
 
-    /** "Rp 238k" / "Rp 2.1m". */
-    fun formatCompact(amount: Money): String
+    /** "Rp 238k" / "Rp 2.1m", or "Rp 238 rb" / "Rp 2,1 jt". */
+    fun formatCompact(amount: Money, indonesian: Boolean = false): String
 
     @Throws(EngineException::class)
     suspend fun shares(amounts: List<Money>): List<Share>
@@ -274,7 +274,7 @@ class NativeDompetinEngine(
 
     override fun format(amount: Money): String = formatMoney(amount.toRecord())
 
-    override fun formatCompact(amount: Money): String = nativeFormatCompact(amount.toRecord())
+    override fun formatCompact(amount: Money, indonesian: Boolean): String = nativeFormatCompact(amount.toRecord(), indonesian)
 
     override suspend fun shares(amounts: List<Money>): List<Share> = withContext(dispatcher) {
         computeShares(amounts.map { it.toRecord() }).map { Share(it.percent, it.barPermille) }

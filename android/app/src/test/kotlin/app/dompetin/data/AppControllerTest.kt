@@ -78,6 +78,7 @@ class AppControllerTest {
 
     @After
     fun tearDown() {
+        app.dompetin.designsystem.AppLanguage.current = app.dompetin.designsystem.Language.English
         scope.cancel()
         db.close()
         context.deleteDatabase(name)
@@ -121,7 +122,8 @@ class AppControllerTest {
         val freelance = ui.form!!.incomeCategories.first { it.label == "Freelance" }.id
         fun defaults(kind: EntryKind, name: String) = runBlocking { withTimeout(20_000) { c.defaultsFor(kind, name) } }
         fun log(kind: EntryKind, note: String, category: String?, account: String) = assertNull(act { c.save(EntryDraft(kind, "10000", note, category, account), it) })
-        assertEquals(NameDefaults(), defaults(EntryKind.Income, "sangu"))
+        assertEquals("a guess from the word", NameDefaults("cat-allowance"), defaults(EntryKind.Income, "sangu"))
+        assertEquals(NameDefaults(), defaults(EntryKind.Income, "mama"))
         assertEquals("a guess from the word", NameDefaults("cat-food"), defaults(EntryKind.Expense, "kopi"))
 
         log(EntryKind.Income, "Sangu", freelance, bank)
@@ -174,7 +176,7 @@ class AppControllerTest {
         fun read(t: String) = runBlocking { withTimeout(20_000) { c.readAmount(t) } }
         assertEquals(AmountUi("Rp 25.000"), read("25000"))
         assertEquals(AmountUi("Rp 25.000"), read("25k"))
-        assertEquals(AmountUi("Rp 25", "That's only Rp 25. Type the zeros too, like 25000."), read("25"))
+        assertEquals(AmountUi("Rp 25", "That's only Rp 25. Type the zeros too, like 25.000."), read("25"))
         assertNull(read("."))
     }
 
@@ -211,7 +213,7 @@ class AppControllerTest {
         assertFalse(ui.home.monthActive)
         assertFalse(ui.home.hasOwed)
         assertTrue(ui.stats.surplusFlat)
-        assertEquals(listOf("In your counted accounts", "Safe to Spend"), ui.home.safeBreakdown.map { it.first })
+        assertEquals(listOf("Money in counted accounts", "Safe to Spend"), ui.home.safeBreakdown.map { it.first })
         spend()
         assertTrue(ui.home.monthActive)
         assertFalse(ui.stats.surplusFlat)
@@ -224,13 +226,13 @@ class AppControllerTest {
         account()
         spend()
         val seg = ui.stats.breakdowns.getValue(app.dompetin.ui.StatsMode.All).segments.single()
-        assertEquals("Spending" to app.dompetin.designsystem.Tone.Review, seg.label to seg.tone)
+        assertEquals("Expenses" to app.dompetin.designsystem.Tone.Review, seg.label to seg.tone)
     }
 
     @Test
     fun savingDeletingAndUndoMoveTheNumbersThroughTheEngine() {
         account()
-        assertEquals("Enter an amount, like 25000 or 25k.", act { c.save(EntryDraft(accountId = cash()), it) })
+        assertEquals("Enter an amount, like 25.000.", act { c.save(EntryDraft(accountId = cash()), it) })
         assertNull(act { c.save(EntryDraft(EntryKind.Expense, "25k", "Kopi", "cat-food", cash()), it) })
         assertEquals("Rp 975.000", ui.home.safeToSpend)
         assertEquals("Rp 25.000", ui.home.spent)
@@ -312,7 +314,7 @@ class AppControllerTest {
         val s = ui.stats
         assertEquals("This month", s.periodLabels[s.periodIndex])
         assertEquals("Rp 375.000", s.surplus)
-        assertEquals("75% kept", s.keptPct)
+        assertEquals("75% left", s.keptPct)
         assertEquals("2", s.entries)
         assertEquals("12", s.remainingPct)
         assertEquals(listOf("Groceries"), s.breakdowns.getValue(app.dompetin.ui.StatsMode.Spending).segments.map { it.label })
@@ -518,7 +520,7 @@ class AppControllerTest {
         assertEquals(2, h.total)
         assertEquals("history isn't a filter by default", 0, HistoryQuery().filterCount)
         assertEquals("1", ui.stats.entries)
-        assertEquals("the breakdown card still counts its own period", listOf("1 item", "1 item", "0 items", "0 items"),
+        assertEquals("the breakdown card still counts its own period", listOf("1 entry", "1 entry", "0 entries", "0 entries"),
             StatsMode.entries.map { ui.stats.breakdowns.getValue(it).itemCount })
     }
 
@@ -600,5 +602,40 @@ class AppControllerTest {
         val ms = List(15) { kotlin.system.measureNanoTime { assertEquals(2_000, history(q).total) } / 1_000_000 }.sorted()
         println("history search, 10,000 entries, host JVM: p50 ${ms[7]} ms, max ${ms.last()} ms")
         assertTrue("p50 ${ms[7]} ms", ms[7] < 1_000)
+    }
+
+    /** The language is only how things are shown: the ledger, its categories and what a name brings back stay the same. */
+    @Test
+    fun changingTheLanguageChangesNoData() = runBlocking {
+        account()
+        assertEquals("cat-allowance", c.defaultsFor(EntryKind.Income, "Sangu").categoryId)
+        assertNull(act { c.save(EntryDraft(EntryKind.Income, "2150000", "Sangu", "cat-allowance", cash()), it) })
+        val stored = db.categories().all() to db.transactions().recent(10)
+        assertEquals("Allowance", ui.home.activity.first().badge.label)
+        assertEquals("Rp 2.2m", ui.stats.breakdowns.getValue(StatsMode.Income).volume)
+
+        app.dompetin.designsystem.AppLanguage.current = app.dompetin.designsystem.Language.Indonesian
+        c.refreshAsync().join()
+        assertEquals("Uang saku", ui.home.activity.first().badge.label)
+        val income = ui.stats.breakdowns.getValue(StatsMode.Income)
+        assertEquals("Rp 2,2 jt" to listOf("Uang saku"), income.volume to income.segments.map { it.label }) // "2.2m" would read as miliar
+        assertEquals("20 Jan 2024, 10:00", ui.details.values.first().lines[1].second)
+        assertEquals("cat-allowance", c.defaultsFor(EntryKind.Income, "sangu").categoryId)
+        assertEquals("Isi jumlahnya, misalnya 25.000.", act { c.save(EntryDraft(accountId = cash()), it) })
+        assertEquals(1, c.history(HistoryQuery(text = "uang saku")).total)
+        assertEquals(stored, db.categories().all() to db.transactions().recent(10))
+    }
+
+    /** A backup made before Allowance existed must not take the category away. */
+    @Test
+    fun anOlderBackupStillGetsTheNewCategory() {
+        account()
+        assertNull(act { c.chooseBackupFolder("content://t", it) })
+        android.database.sqlite.SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)
+            .use { it.execSQL("DELETE FROM categories WHERE id = 'cat-allowance'") }
+        assertTrue(runBlocking { db.categories().all() }.none { it.id == "cat-allowance" })
+        assertNull(act { c.backupNow(it) })
+        assertNull(act { c.restoreBackup(BackupSource.InFolder(place.list().first().id), null, it) })
+        assertTrue(ui.form!!.incomeCategories.any { it.id == "cat-allowance" })
     }
 }

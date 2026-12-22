@@ -155,7 +155,7 @@ class ReceiptFlowTest {
     fun badInputIsRejectedWithASentence() {
         val id = import(goodReceipt)
         val r = review(id)!!
-        assertEquals("Enter an amount, like 25000 or 25k.", act { c.acceptReceipt(id, ReceiptDraft("x", "", "", null, r.accountId), it) })
+        assertEquals("Enter an amount, like 25.000.", act { c.acceptReceipt(id, ReceiptDraft("x", "", "", null, r.accountId), it) })
         assertEquals("Enter the date as day/month/year, like 21/12/2026.", act { c.acceptReceipt(id, ReceiptDraft("x", "25000", "31/02/2024", null, r.accountId), it) })
         assertEquals("That date is in the future.", act { c.acceptReceipt(id, ReceiptDraft("x", "25000", "21/01/2024", null, r.accountId), it) })
         assertEquals("Rp 1.000.000", ui.home.safeToSpend)

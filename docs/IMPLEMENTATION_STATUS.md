@@ -320,3 +320,14 @@ receipt lost its quick accept button because the shop model was unsure. Balances
   the wrong kind offered, Undo losing the entry, a transfer target guessed. Not tested: Save waiting for a name's defaults.
 - Renders inspected: home, Got (empty, filled), Spent (dark, opened), Lend, Transfer, nothing logged.
 - Unverified: on a real phone, above all that the number keyboard opens by itself and doesn't hide Save.
+
+### 0.8.0 – Indonesian, dots while typing, clearer words, animations (2026-12-22)
+- Ran: `scripts/check.sh` → ALL CHECKS PASSED; app 131, database 48, bridge 10, designsystem 13 tests, 0 failures.
+  APK 0.8.0/26, not debuggable, local key 362aaa44…, no permissions beyond Android's own receiver one.
+- `nothingStaysEnglishInIndonesian` reads every screen and sheet in both languages; `everyLabelFits…` measures every label at
+  360dp in both languages at 1.0× and 1.3× text. The latter failed on the old layouts (e.g. the time cut off in activity rows).
+- 15 deliberate breaks, 14 caught. One (no refresh after a language change) got past the first version of its test, which was
+  then fixed and shown to fail. Not caught: Android's old code "in" for Indonesian, because the JVM here already reports "id".
+- Not covered by a test: the tab slide, rolling totals, ring sweep, scan line and press effect (code only).
+- Renders inspected: Home, add sheets, Loans, Stats, Settings, edit, receipt review; Indonesian also with large text.
+- Unverified: smoothness on a real phone, and whether the Indonesian wording sounds natural.

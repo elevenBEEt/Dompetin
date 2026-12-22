@@ -174,6 +174,13 @@ const CATEGORY_WORDS: &[(&str, &[&str])] = &[
     ("Gift", &["gift", "kado", "hadiah"]),
 ];
 
+/// Income only: these words never turn a purchase into income by themselves.
+const INCOME_CATEGORY_WORDS: &[(&str, &[&str])] = &[
+    ("Allowance", &["allowance", "sangu", "saku"]),
+    ("Salary", &["salary", "wage", "wages", "gaji", "gajian"]),
+    ("Freelance", &["freelance"]),
+];
+
 fn is(word: Option<&String>, list: &[&str]) -> bool {
     word.is_some_and(|w| list.contains(&w.as_str()))
 }
@@ -411,14 +418,15 @@ fn parse_entry(text: String, accounts: &[String], currency: Currency) -> QuickEn
             .take_account(PAID_WITH, accounts)
             .or_else(|| w.take_last_account(accounts));
     }
-    let category_hint = if kind == TxKind::Expense {
-        CATEGORY_WORDS
-            .iter()
-            .find(|(_, words)| w.lower.iter().any(|t| words.contains(&t.as_str())))
-            .map(|(name, _)| *name)
-    } else {
-        None
+    let category_words = match kind {
+        TxKind::Expense => CATEGORY_WORDS,
+        TxKind::Income => INCOME_CATEGORY_WORDS,
+        _ => &[],
     };
+    let category_hint = category_words
+        .iter()
+        .find(|(_, words)| w.lower.iter().any(|t| words.contains(&t.as_str())))
+        .map(|(name, _)| *name);
     QuickEntry {
         note: w.join(),
         text,
@@ -456,6 +464,20 @@ mod tests {
     }
 
     /// Every example in PRD §9.2, exactly as written there.
+    #[test]
+    fn income_gets_its_own_categories() {
+        for (text, hint) in [
+            ("Sangu 500k", Some("Allowance")),
+            ("allowance 500k", Some("Allowance")),
+            ("gaji 2jt", Some("Salary")),
+            ("+100k freelance", Some("Freelance")),
+            ("bonus 50k", None),
+        ] {
+            let e = one(text);
+            assert_eq!((e.kind, e.category_hint), (TxKind::Income, hint), "{text}");
+        }
+    }
+
     #[test]
     fn prd_examples() {
         let e = one("Coffee 25000");

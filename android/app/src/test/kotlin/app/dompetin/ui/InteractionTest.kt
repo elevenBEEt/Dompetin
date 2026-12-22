@@ -50,7 +50,7 @@ class InteractionTest {
 
     @Test fun homeFilterShowsOnlyOwedRows() {
         launch(tab = 0)
-        compose.onAllNodesWithText("Owed")[0].performClick()
+        compose.onAllNodesWithText("Loans")[0].performClick()
         compose.onNodeWithText("Father").assertIsDisplayed()
         assertEquals(0, compose.onAllNodesWithText("Kopi Kenangan").fetchSemanticsNodes().size)
     }
@@ -60,19 +60,19 @@ class InteractionTest {
         compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNodeWithText("Appearance").assertIsDisplayed()
         compose.onNodeWithText("Dark").performClick()
-        compose.onNodeWithText("Stored on this device only").assertIsDisplayed()
+        compose.onNodeWithText("Stored only on this phone").assertIsDisplayed()
     }
 
     @Test fun statsTabsSwitchTheBreakdown() {
         launch(tab = 3)
         compose.onNodeWithText("Spending & Income").assertIsDisplayed()
-        compose.onAllNodesWithText("Spending")[0].performClick()
+        compose.onAllNodesWithText("Expenses")[0].performClick()
         compose.onNodeWithText("Spending Breakdown").assertIsDisplayed()
         compose.onAllNodesWithText("Bills")[0].assertIsDisplayed()
         compose.onAllNodesWithText("Income")[0].performClick()
         compose.onNodeWithText("Income Breakdown").assertIsDisplayed()
         compose.onAllNodesWithText("Freelance Client")[0].assertIsDisplayed()
-        compose.onAllNodesWithText("Owed")[0].performClick()
+        compose.onAllNodesWithText("Loans")[0].performClick()
         compose.onNodeWithText("Owed Breakdown").assertIsDisplayed()
     }
 
@@ -81,7 +81,7 @@ class InteractionTest {
         // Mockup: swipe right = next, swipe left = previous.
         compose.onAllNodesWithText("All")[0].performTouchInput { swipe(center, center + Offset(150f, 0f)) }
         compose.onNodeWithText("Spending Breakdown").assertIsDisplayed()
-        compose.onAllNodesWithText("Spending")[0].performTouchInput { swipe(center, center - Offset(150f, 0f)) }
+        compose.onAllNodesWithText("Expenses")[0].performTouchInput { swipe(center, center - Offset(150f, 0f)) }
         compose.onNodeWithText("Spending & Income").assertIsDisplayed()
     }
 
@@ -97,11 +97,11 @@ class InteractionTest {
 
     @Test fun swipingTheNavStepsTheTab() {
         launch(tab = 0)
-        navLabel("Inbox").performTouchInput { swipe(center, center + Offset(150f, 0f)) }
+        navLabel("Receipts").performTouchInput { swipe(center, center + Offset(150f, 0f)) }
         compose.onNodeWithText("Accept Food").assertIsDisplayed() // Home -> Inbox
-        navLabel("Inbox").performTouchInput { swipe(center, center + Offset(150f, 0f)) }
-        compose.onNodeWithText("Total Owed to Me").assertIsDisplayed() // Inbox -> Owed
-        navLabel("Owed").performTouchInput { swipe(center, center - Offset(150f, 0f)) }
+        navLabel("Receipts").performTouchInput { swipe(center, center + Offset(150f, 0f)) }
+        compose.onNodeWithText("Total owed to me").assertIsDisplayed() // Inbox -> Owed
+        navLabel("Loans").performTouchInput { swipe(center, center - Offset(150f, 0f)) }
         compose.onNodeWithText("Accept Food").assertIsDisplayed() // Owed -> Inbox
     }
 

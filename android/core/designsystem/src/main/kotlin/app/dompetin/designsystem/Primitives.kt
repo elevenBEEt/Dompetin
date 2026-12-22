@@ -1,5 +1,7 @@
 package app.dompetin.designsystem
 
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -140,9 +142,9 @@ fun PillButton(text: String, kind: ButtonKind, onClick: () -> Unit, modifier: Mo
             .heightIn(min = 44.dp)
             .clip(DompetinShapes.pill)
             .background(bg)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
-    ) { Txt(text, DompetinType.button, fg, align = TextAlign.Center) }
+    ) { FitTxt(text, DompetinType.button, fg, align = TextAlign.Center, min = 10.sp) }
 }
 
 @Composable
@@ -156,16 +158,21 @@ fun CircleIconButton(kind: IconKind, description: String, onClick: () -> Unit, m
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, tone: Tone = Tone.Safe) {
     val c = DompetinTheme.colors
-    val bg = if (selected) tone.tint() else c.secondary
+    val on = androidx.compose.animation.core.animateFloatAsState(if (selected) 1f else 0f, motionSpec(200), label = "chip")
+    val (off, tint, edge) = Triple(c.secondary, tone.tint(), tone.fg())
     val fg = if (selected) (if (tone == Tone.Transfer) c.label else tone.text()) else c.labelSecondary
     Box(
         modifier
             .clickable(role = Role.Checkbox, onClick = onClick)
-            .semantics { stateDescription = if (selected) "Selected" else "Not selected" }
+            .semantics { stateDescription = if (selected) tr("Selected", "Dipilih") else tr("Not selected", "Tidak dipilih") }
             .heightIn(min = 40.dp)
             .clip(DompetinShapes.pill)
-            .background(bg)
-            .then(if (selected) Modifier.border(1.dp, tone.fg().copy(alpha = .25f), DompetinShapes.pill) else Modifier)
+            .drawBehind {
+                drawRect(off, alpha = 1f - on.value)
+                drawRect(tint, alpha = on.value)
+                val w = 1.dp.toPx()
+                drawRoundRect(edge, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(size.height / 2), Stroke(w), alpha = .25f * on.value)
+            }
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) { Txt(text, if (selected) DompetinType.chip.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else DompetinType.chip, fg) }

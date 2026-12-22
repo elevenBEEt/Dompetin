@@ -733,8 +733,8 @@ pub fn format_money(amount: MoneyRecord) -> Result<String, EngineError> {
 }
 
 #[uniffi::export]
-pub fn format_compact(amount: MoneyRecord) -> Result<String, EngineError> {
-    Ok(finance::format_compact(to_money(&amount)?))
+pub fn format_compact(amount: MoneyRecord, indonesian: bool) -> Result<String, EngineError> {
+    Ok(finance::format_compact(to_money(&amount)?, indonesian))
 }
 
 /// Percent (sums to 100) and relative bar width of each non-negative amount.
@@ -1121,7 +1121,10 @@ mod tests {
             Err(EngineError::InvalidAmountText)
         );
         assert_eq!(format_money(idr(2_262_000)), Ok("Rp 2.262.000".to_owned()));
-        assert_eq!(format_compact(idr(238_000)), Ok("Rp 238k".to_owned()));
+        assert_eq!(
+            format_compact(idr(238_000), false),
+            Ok("Rp 238k".to_owned())
+        );
         assert_eq!(
             compute_shares(vec![idr(3), idr(1)]).map(|v| v.iter().map(|s| s.percent).sum::<i64>()),
             Ok(100)

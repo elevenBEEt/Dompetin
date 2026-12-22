@@ -1,5 +1,6 @@
 package app.dompetin.data
 
+import app.dompetin.designsystem.tr
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -51,15 +52,15 @@ class AndroidReceiptFiles(context: Context) : ReceiptFiles {
     private val dir = File(context.filesDir, "receipts")
 
     override suspend fun store(id: String, bytes: ByteArray): StoredImage = withContext(Dispatchers.IO) {
-        if (bytes.isEmpty()) throw ImageRejected("That file is empty.")
-        if (bytes.size > MAX_BYTES) throw ImageRejected("That image is larger than 20 MB. Try a smaller photo or a screenshot.")
-        val ext = extension(bytes) ?: throw ImageRejected("That file isn't a photo Dompetin can read. Use JPEG, PNG or WebP.")
+        if (bytes.isEmpty()) throw ImageRejected(tr("That file is empty.", "File itu kosong."))
+        if (bytes.size > MAX_BYTES) throw ImageRejected(tr("That image is larger than 20 MB. Try a smaller photo or a screenshot.", "Gambar itu lebih dari 20 MB. Coba foto yang lebih kecil atau tangkapan layar."))
+        val ext = extension(bytes) ?: throw ImageRejected(tr("That file isn't a photo Dompetin can read. Use JPEG, PNG or WebP.", "File itu bukan foto yang bisa dibaca Dompetin. Pakai JPEG, PNG, atau WebP."))
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw ImageRejected("That image couldn't be opened.")
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw ImageRejected(tr("That image couldn't be opened.", "Gambar itu tidak bisa dibuka."))
         dir.mkdirs()
         // Warn before receipt storage becomes unavailable (PRD §27.13).
-        if (dir.usableSpace < bytes.size + MIN_FREE) throw ImageRejected("Your phone is almost out of space. Free some up, then try again.")
+        if (dir.usableSpace < bytes.size + MIN_FREE) throw ImageRejected(tr("Your phone is almost out of space. Free some up, then try again.", "Ruang HP kamu hampir habis. Kosongkan sedikit, lalu coba lagi."))
         val name = "$id.$ext"
         write(name, bytes)
         StoredImage(name, MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })

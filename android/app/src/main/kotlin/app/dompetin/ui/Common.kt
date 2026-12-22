@@ -1,5 +1,6 @@
 package app.dompetin.ui
 
+import app.dompetin.designsystem.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +57,6 @@ fun StoredLocallyPill(modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         DompetinIcon(IconKind.Lock, c.safe, size = 16.dp)
-        Txt("Stored locally", DompetinType.chip, c.labelSecondary)
+        Txt(tr("Only on this phone", "Tersimpan di HP"), DompetinType.chip, c.labelSecondary)
     }
 }

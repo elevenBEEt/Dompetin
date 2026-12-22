@@ -41,17 +41,23 @@ pub fn format_money(m: Money) -> String {
     if m.minor() < 0 { format!("-{s}") } else { s }
 }
 
-/// Short form for tight spots: "Rp 238k", "Rp 2.1m". Rounds half up on the displayed digit. Whole units only.
-pub fn format_compact(m: Money) -> String {
+/// Short form for tight spots: "Rp 238k", "Rp 2.1m"; in Indonesian "Rp 238 rb", "Rp 2,1 jt" ("m" would read as miliar,
+/// a thousand times more). Rounds half up on the displayed digit. Whole units only.
+pub fn format_compact(m: Money, indonesian: bool) -> String {
+    let (point, million, thousand) = if indonesian {
+        (',', " jt", " rb")
+    } else {
+        ('.', "m", "k")
+    };
     let scale = u32::from(m.currency().scale());
     let abs = u128::from(m.minor().unsigned_abs()) / 10u128.pow(scale);
     let sign = if m.minor() < 0 { "-" } else { "" };
     let sym = symbol(m.currency().code());
     if abs >= 1_000_000 {
         let tenths = (abs + 50_000) / 100_000; // million with one decimal
-        format!("{sign}{sym} {}.{}m", tenths / 10, tenths % 10)
+        format!("{sign}{sym} {}{point}{}{million}", tenths / 10, tenths % 10)
     } else if abs >= 1_000 {
-        format!("{sign}{sym} {}k", (abs + 500) / 1_000)
+        format!("{sign}{sym} {}{thousand}", (abs + 500) / 1_000)
     } else {
         format!("{sign}{sym} {abs}")
     }
@@ -93,11 +99,14 @@ mod tests {
 
     #[test]
     fn compact_forms_match_the_mockup() {
-        assert_eq!(format_compact(idr(238_000)), "Rp 238k");
-        assert_eq!(format_compact(idr(11_000)), "Rp 11k");
-        assert_eq!(format_compact(idr(2_100_000)), "Rp 2.1m");
-        assert_eq!(format_compact(idr(1_500_000)), "Rp 1.5m");
-        assert_eq!(format_compact(idr(950)), "Rp 950");
-        assert_eq!(format_compact(idr(-2_100_000)), "-Rp 2.1m");
+        assert_eq!(format_compact(idr(238_000), false), "Rp 238k");
+        assert_eq!(format_compact(idr(11_000), false), "Rp 11k");
+        assert_eq!(format_compact(idr(2_100_000), false), "Rp 2.1m");
+        assert_eq!(format_compact(idr(1_500_000), false), "Rp 1.5m");
+        assert_eq!(format_compact(idr(950), false), "Rp 950");
+        assert_eq!(format_compact(idr(-2_100_000), false), "-Rp 2.1m");
+        assert_eq!(format_compact(idr(238_000), true), "Rp 238 rb");
+        assert_eq!(format_compact(idr(-2_150_000), true), "-Rp 2,2 jt");
+        assert_eq!(format_compact(idr(950), true), "Rp 950");
     }
 }

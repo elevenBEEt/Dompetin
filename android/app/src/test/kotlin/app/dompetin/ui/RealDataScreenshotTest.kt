@@ -11,7 +11,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -32,7 +41,9 @@ import app.dompetin.bridge.NativeDompetinEngine
 import app.dompetin.data.AppController
 import app.dompetin.database.DompetinDatabase
 import app.dompetin.database.LedgerRepository
+import app.dompetin.designsystem.AppLanguage
 import app.dompetin.designsystem.DompetinTheme
+import app.dompetin.designsystem.Language
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +52,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -77,7 +89,7 @@ class RealDataScreenshotTest {
     }
 
     @After
-    fun tearDown() { scope.cancel(); db.close(); context.deleteDatabase(name) }
+    fun tearDown() { AppLanguage.current = Language.English; scope.cancel(); db.close(); context.deleteDatabase(name) }
 
     private fun act(block: ((String?) -> Unit) -> Unit) = runBlocking {
         val d = CompletableDeferred<String?>(); block { d.complete(it) }; check(d.await() == null)
@@ -140,7 +152,7 @@ class RealDataScreenshotTest {
     @Test fun entrySheet() {
         seed()
         val ui = c.state.value!!
-        shot("entry") { EntrySheet(ui.form!!, EntryDraft(EntryKind.Expense, "35000", "Lunch", "cat-food", editingId = "x"), {}, c::amountText) { _, _ -> } }
+        shot("entry") { EntrySheet(ui.form!!, EntryDraft(EntryKind.Expense, "35000", "Lunch", "cat-food", editingId = "x"), {}) { _, _ -> } }
     }
     @Test fun lentSheet() {
         seed()
@@ -254,13 +266,13 @@ class RealDataScreenshotTest {
         act { c.save(EntryDraft(EntryKind.Expense, "5000", "Bus", "cat-transport", c.state.value!!.form!!.accounts.first { it.label == "Cash" }.id), it) }
         val before = c.state.value!!.home.activity.size
         live(tab = 0)
-        compose.onNodeWithText("Got").performClick()
+        compose.onAllNodesWithText("Income")[0].performClick()
         waitFocus("How much")
         waitText("No category, into Cash, today")
         compose.onAllNodesWithText("Bus").assertCountEquals(1) // only in the list behind: spending isn't offered here
         save("add-got-light")
         field("How much").performTextInput("300000")
-        waitText("Rp 300.000")
+        waitText("300.000") // the dots come while typing, in the field itself
         compose.onAllNodesWithText("Sangu").onLast().performClick()
         waitText("Freelance, into GoPay, today")
         save("add-got-filled-light")
@@ -275,14 +287,14 @@ class RealDataScreenshotTest {
     /** Keyboard only: amount, Next, name, Done. A missing zero is pointed out on the way. */
     @Test fun spentWithTheKeyboardAlone() {
         seed(); live(tab = 0, theme = ThemeChoice.Dark)
-        compose.onAllNodesWithText("Spent")[0].performClick()
+        compose.onNodeWithText("Expense").performClick()
         waitFocus("How much")
         field("How much").performTextInput("25")
-        waitText("That's only Rp 25. Type the zeros too, like 25000.")
+        waitText("That's only Rp 25. Type the zeros too, like 25.000.")
         save("add-spent-dark")
         field("How much").performTextInput("000")
-        waitText("Rp 25.000")
-        waitGone("That's only Rp 25. Type the zeros too, like 25000.")
+        waitText("25.000")
+        waitGone("That's only Rp 25. Type the zeros too, like 25.000.")
         field("How much").performImeAction()
         waitFocus("What for")
         field("What for").performTextInput("bakso")
@@ -295,7 +307,7 @@ class RealDataScreenshotTest {
     /** What is changed by hand stays, whatever name comes after it. */
     @Test fun aCategoryChosenByHandIsKept() {
         seed(); live(tab = 0)
-        compose.onAllNodesWithText("Spent")[0].performClick()
+        compose.onNodeWithText("Expense").performClick()
         waitText("No category, from Cash, today")
         compose.onNodeWithText("Change").performClick()
         waitText("Transport")
@@ -309,7 +321,7 @@ class RealDataScreenshotTest {
 
     @Test fun lendAndTransfer() {
         seed(); live(tab = 0)
-        compose.onNodeWithText("Lend").performClick()
+        compose.onNodeWithText("Loan").performClick()
         waitText("I borrowed")
         field("How much").performTextInput("20000")
         compose.onAllNodesWithText("Budi").onLast().performClick()
@@ -358,10 +370,10 @@ class RealDataScreenshotTest {
         seed()
         act { c.bookmark(c.state.value!!.home.activity.first { r -> r.title == "Kopi Kenangan" }.id, it) }
         live(tab = 0)
-        compose.onAllNodesWithText("Spent")[0].performClick()
+        compose.onNodeWithText("Expense").performClick()
         waitText("Bookmarks")
         compose.onNodeWithText("Kopi Kenangan · Rp 28.000").performClick()
-        waitText("28000")
+        waitText("28.000")
         save("entry-bookmarks-light")
     }
 
@@ -371,4 +383,170 @@ class RealDataScreenshotTest {
         val s = c.state.value!!.settings!!.copy(photosMissing = "12 receipt photos aren't on this phone. Choose the backup folder to bring them back.")
         shot("settings-bookmarks") { SettingsScreen(ThemeChoice.System, {}, "0.5.0", {}, s, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) }
     }
+
+    // ---------- languages ----------
+
+    private fun setLanguage(l: Language) { AppLanguage.current = l; runBlocking { c.refreshAsync().join() } }
+
+    /** Everything a person can read or have read out on the screen now. */
+    private fun texts(): Set<String> {
+        val out = mutableSetOf<String>()
+        fun walk(n: SemanticsNode) {
+            n.config.getOrNull(SemanticsProperties.Text)?.forEach { out += it.text }
+            n.config.getOrNull(SemanticsProperties.EditableText)?.let { out += it.text }
+            n.config.getOrNull(SemanticsProperties.ContentDescription)?.let { out += it }
+            n.config.getOrNull(SemanticsProperties.StateDescription)?.let { out += it }
+            n.children.forEach(::walk)
+        }
+        walk(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode())
+        return out
+    }
+
+    /** Every screen and sheet of the real app, each in the states that bring up different words. */
+    private fun everyScreen(): List<@Composable (AppUi) -> Unit> {
+        val none: (Any?) -> Unit = {}
+        val all = SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})
+        val receipt = ReceiptReviewUi(
+            "r", null, ReceiptState.Review, ReceiptFieldUi("", true), ReceiptFieldUi("", true), "", "12/08/2023", null, emptyList(),
+            emptyList(), null, emptyList(), null, listOf("NASI"), null,
+        )
+        return buildList {
+            StatsMode.entries.forEach { m -> add { StatsScreen(it.stats, m, {}) } }
+            add { HomeScreen(it.home, ActivityFilter.All, {}, {}, {}, {}, {}, receipts = 2, initialShowHow = true) }
+            add { HomeScreen(it.home.copy(needsSetup = true), ActivityFilter.All, {}, {}, {}, {}) }
+            add { HomeScreen(it.home.copy(activity = emptyList(), monthUp = false), ActivityFilter.All, {}, {}, {}, {}, {}, receipts = 1) }
+            listOf(ActivityFilter.Spending, ActivityFilter.Income, ActivityFilter.Owed).forEach { f -> add { HomeScreen(it.home.copy(activity = it.home.activity.filter { r -> r.filter == ActivityFilter.Transfer }), f, {}, {}) } }
+            add { OwedScreen(it.owed, {}, {}, {}) }
+            add { OwedScreen(it.owed.copy(people = emptyList(), iOweTotal = null, settled = it.owed.people), {}, {}, {}) }
+            add { SettingsScreen(ThemeChoice.System, {}, "", {}, it.settings, all, LanguageChoice.Phone, {}) }
+            add { SettingsScreen(ThemeChoice.System, {}, "", {}, it.settings!!.copy(accounts = emptyList(), bills = emptyList(), backupPassword = true, backupFolder = "x"), all) }
+            EntryKind.entries.forEach { k ->
+                add { AddSheet(it.form!!, EntryDraft(k), {}, c) { _, _, _ -> } }
+                add { EntrySheet(it.form!!, EntryDraft(k, "1", editingId = "x", dateText = "01/01/2024"), {}) { _, _ -> } }
+            }
+            add { EntrySheet(it.form!!, EntryDraft(duplicate = true), {}) { _, _ -> } }
+            add { it.details.values.forEach { d -> DetailSheet(d, {}, {}, {}) } }
+            add { DetailSheet(it.details.values.first().copy(bookmarkId = "b", editable = false, repeatable = true), {}, {}, {}) }
+            listOf(true, false).forEach { yes ->
+                add { RepaySheet(it.owed.people.first(), yes, it.form!!.accounts, null, {}, { _, _, _ -> }) }
+                add { RepaySheet(it.owed.iOwe.first(), yes, it.form!!.accounts, null, {}, { _, _, _ -> }) }
+                add { AccountSheet(yes, {}, { _, _, _, _, _ -> }) }
+                add { BackupPasswordSheet(yes, {}, { _, _ -> }) }
+                add { RestorePasswordSheet(yes, {}, {}) }
+            }
+            add { BillSheet({}, { _, _, _, _, _ -> }) }
+            add { PayBillSheet(it.settings!!.bills.first(), it.form!!.accounts, null, {}, { _, _ -> }) }
+            add { ReserveSheet("", {}, { _, _ -> }) }
+            add { RestoreListSheet(null, {}, {}, {}) }
+            add { RestoreListSheet(emptyList(), {}, {}, {}) }
+            add { RestoreConfirmSheet("", {}, {}) }
+            add { AddReceiptSheet({}, {}) }
+            add { ReceiptInboxScreen(emptyList(), {}, {}, {}, {}) }
+            add { ReceiptInboxScreen(cards.map { r -> r.copy(title = "", meta = "", badge = BadgeUi("", app.dompetin.designsystem.Tone.Safe)) }, {}, {}, {}, {}) }
+            ReceiptState.entries.forEach { st -> add { ReceiptReviewSheet(receipt.copy(state = st, imagePath = if (st == ReceiptState.Review) "/none" else null), {}, { _, _ -> }, {}, {}) } }
+            add { DompetinShell(it, AppActions({}, {}, null, null, {}, {}, ledger = c), "", initialTab = 3) }
+        }
+    }
+
+    /**
+     * Every screen and sheet in both languages. A text that reads the same in both was never translated, unless it is a name
+     * someone typed or one of the few words both languages share.
+     */
+    @Test fun nothingStaysEnglishInIndonesian() {
+        seed()
+        act { c.bookmark(c.state.value!!.home.activity.first { r -> r.title == "Kopi Kenangan" }.id, it) }
+        val screens = everyScreen()
+        var i by mutableIntStateOf(0)
+        compose.setContent {
+            val ui by c.state.collectAsState()
+            DompetinTheme(false) { Column(if (i == screens.lastIndex) Modifier else Modifier.verticalScroll(rememberScrollState())) { key(i) { screens[i](ui!!) } } }
+        }
+        fun read(l: Language): List<Set<String>> {
+            setLanguage(l)
+            return screens.indices.map { n -> i = n; compose.waitForIdle(); texts() }
+        }
+        val english = read(Language.English)
+        val indonesian = read(Language.Indonesian)
+        assertTrue("the screens were really read", english.all { it.isNotEmpty() } && english.flatten().toSet().size > 200)
+        val names = listOf("Cash", "GoPay", "Savings", "Freelance Client", "Kopi Kenangan", "Father", "Budi", "Sari", "PLN Electricity", "NASI")
+        val shared = setOf("Total", "Transfer", "Bank", "E-wallet", "English", "Indonesia", "Language / Bahasa")
+        val left = english.indices.flatMap { n -> (english[n] intersect indonesian[n]).filter { t ->
+            t !in shared && names.fold(t) { a, name -> a.replace(name, "") }.replace("Rp", "").replace("20 Jan 2024", "").any(Char::isLetter)
+        }.map { t -> "$n: $t" } }.filterNot { it.endsWith(": x") || it.endsWith(": F") || it.endsWith(": B") || it.endsWith(": S") || it.substringAfter(": ").matches(Regex("[A-Z]{1,2}")) }
+        assertEquals(emptyList<String>(), left)
+    }
+
+    /** The add buttons, built-in categories and dates follow the language; what the user typed does not. */
+    @Test fun homeInIndonesian() {
+        seed(); setLanguage(Language.Indonesian); live(tab = 0)
+        listOf("Pengeluaran", "Pemasukan", "Utang", "Makanan").forEach { waitText(it) }
+        save("id-home-light")
+        compose.onAllNodesWithText("Masuk")[0].performClick()
+        waitText("Tanpa kategori, ke Cash, hari ini")
+        field("Berapa").performTextInput("300000")
+        field("Dari mana").performTextInput("sangu")
+        waitText("Uang saku, ke Cash, hari ini")
+        save("id-add-light")
+        compose.onNodeWithText("Simpan").performClick()
+        waitText("Sangu tersimpan")
+        compose.waitForIdle()
+        assertEquals("Uang saku", c.state.value!!.home.activity.first().badge.label)
+        setLanguage(Language.English)
+        assertEquals("Allowance", c.state.value!!.home.activity.first().badge.label)
+    }
+
+    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi", fontScale = 1.3f) fun homeInIndonesianLargeText() { seed(); setLanguage(Language.Indonesian); live(tab = 0); save("id-home-large-light") }
+    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun statsInIndonesian() { seed(); setLanguage(Language.Indonesian); live(tab = 3); save("id-stats-light") }
+    @Test fun owedInIndonesian() { seed(); setLanguage(Language.Indonesian); live(tab = 2); save("id-owed-light") }
+    @Test @Config(qualifiers = "w360dp-h1000dp-xhdpi") fun editInIndonesian() { seed(); setLanguage(Language.Indonesian); val ui = c.state.value!!; shot("id-edit") { EntrySheet(ui.form!!, EntryDraft(EntryKind.Lent, "200000", editingId = "x"), {}) { _, _ -> } } }
+    @Test @Config(qualifiers = "w360dp-h2600dp-hdpi") fun settingsInIndonesian() {
+        seed(); setLanguage(Language.Indonesian); val s = c.state.value!!.settings!!
+        shot("id-settings") { SettingsScreen(ThemeChoice.System, {}, "0.8.0", {}, s, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {}), LanguageChoice.Indonesian, {}) }
+    }
+
+    // ---------- does every label fit ----------
+
+    /** Labels that are cut off, broken inside a word, wrapped inside a button or tab, or shrunk until they are hard to read. */
+    private fun misfits(): Set<String> {
+        val out = mutableSetOf<String>()
+        fun walk(n: SemanticsNode, control: Boolean) {
+            val inControl = control || n.config.getOrNull(SemanticsProperties.Role) in listOf(Role.Button, Role.Tab, Role.RadioButton)
+            val layouts = mutableListOf<TextLayoutResult>()
+            n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+            for (l in layouts) {
+                val text = l.layoutInput.text.text
+                if (text.isBlank()) continue
+                val cut = (0 until l.lineCount).any { l.isLineEllipsized(it) || l.getLineRight(it) - l.getLineLeft(it) > n.size.width + 1 } || l.multiParagraph.height > n.size.height + 1
+                val broken = (0 until l.lineCount - 1).any { i -> l.getLineEnd(i).let { e -> text[e - 1].isLetterOrDigit() && text.getOrNull(e)?.isLetterOrDigit() == true } }
+                if (cut) out += "cut: $text"
+                if (broken) out += "broken: $text"
+                if (inControl && l.lineCount > 1 && text.length < 24 && "menunggu dicek" !in text && text !in listOf("Freelance Client", "Kopi Kenangan")) out += "wrapped: $text"
+                if (l.layoutInput.style.fontSize.value * RuntimeEnvironment.getApplication().resources.configuration.fontScale < 9.5f) out += "tiny ${l.layoutInput.style.fontSize}: $text"
+            }
+            n.children.forEach { walk(it, inControl) }
+        }
+        walk(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode(), false)
+        return out
+    }
+
+    private fun everythingFits() {
+        seed()
+        val screens = everyScreen()
+        var i by mutableIntStateOf(0)
+        compose.setContent {
+            val ui by c.state.collectAsState()
+            DompetinTheme(false) { Column(if (i >= screens.size - 1) Modifier else Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) { key(i) {
+                if (i < screens.size) screens[i](ui!!)
+                else DompetinShell(ui!!, AppActions({}, {}, null, null, {}, {}, ledger = c), "", initialTab = i - screens.size)
+            } } }
+        }
+        val left = Language.entries.flatMap { l ->
+            setLanguage(l)
+            (0 until screens.size + 4).flatMap { n -> i = n; compose.waitForIdle(); misfits().map { "$l $it" } }
+        }.toSortedSet()
+        assertEquals("", left.joinToString("\n"))
+    }
+
+    @Test @Config(qualifiers = "w360dp-h800dp-xhdpi") fun everyLabelFitsOnASmallPhone() = everythingFits()
+    @Test @Config(qualifiers = "w360dp-h800dp-xhdpi", fontScale = 1.3f) fun everyLabelFitsWithLargeText() = everythingFits()
 }

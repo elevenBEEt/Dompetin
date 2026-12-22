@@ -9,7 +9,7 @@ question: *how much can I safely spend?* No accounts, no cloud, no WebView.
 > UI strings, app id and all new docs. Application id: `io.github.elevenbeet.dompetin` (debug build adds `.debug`); Kotlin namespace stays `app.dompetin`.
 
 ## Status
-Plan approved; **M1, M2, M3a approved; M3b + real-data UI (0.2.x) and backup/restore (0.3.x) and M4 receipt scanning (0.4.x) and history/bookmarks/photo backup (0.5.x) and polish + full quick add (0.6.0) shipped as local builds (awaiting user test); user: features are enough for students; next: Indonesian, fixes from phone tests, release** – see `docs/IMPLEMENTATION_STATUS.md` (the progress
+Plan approved; **M1, M2, M3a approved; M3b + real-data UI (0.2.x) and backup/restore (0.3.x) and M4 receipt scanning (0.4.x) and history/bookmarks/photo backup (0.5.x) and polish + quick add buttons (0.6–0.7) and Indonesian + animations (0.8.0) shipped as local builds (awaiting user test); user: features are enough for students; next: fixes from phone tests, release** – see `docs/IMPLEMENTATION_STATUS.md` (the progress
 record). Report at the end of each milestone, then wait for approval. Decisions: `docs/decisions/`.
 
 ## Authority (in order)
@@ -36,6 +36,8 @@ Scoped rules: `.claude/rules/{android,rust,ui,testing}.md`.
 - No placeholder logic, fake OCR, non-functional buttons, or hardcoded totals in production paths.
   Mock data only in clearly named fixtures/demo source sets. Mockup's "Simulate…"/"Reset Demo" never ship.
 - Don't add dependencies without an ADR (trade-offs: size, license, offline, privacy).
+
+- Every text in the app is `tr("English", "Indonesia")` (ADR 0013); presets are stored in English and translated only for display.
 
 ## Commands (details: `docs/TESTING.md`)
 - Everything runnable: `scripts/check.sh` (Rust fmt/clippy/tests → native libs + bindings → Gradle tests/APKs → privacy gate)

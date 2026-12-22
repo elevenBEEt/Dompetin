@@ -1,6 +1,7 @@
 package app.dompetin.ui
 
 import app.dompetin.designsystem.Tone
+import app.dompetin.designsystem.tr
 
 /**
  * Presentation models. Every amount is a pre-formatted string produced by the data layer
@@ -81,7 +82,11 @@ data class OwedUi(
 /** [fraction] = share of the whole (donut, percent); [barFraction] = amount relative to the largest row (bar width, as in the mockup). */
 data class StatsSegmentUi(val label: String, val percent: String, val amount: String, val fraction: Float, val barFraction: Float, val tone: Tone)
 
-enum class StatsMode(val label: String) { All("All"), Spending("Spending"), Income("Income"), Owed("Owed") }
+enum class StatsMode(private val en: String, private val id: String) {
+    All("All", "Semua"), Spending("Expenses", "Keluar"), Income("Income", "Masuk"), Owed("Loans", "Utang");
+
+    val label get() = tr(en, id)
+}
 
 /** One tab of the Stats breakdown. All numbers arrive preformatted from the data layer (never computed in Kotlin). */
 data class BreakdownUi(
@@ -127,7 +132,11 @@ enum class ThemeChoice { System, Light, Dark }
 
 data class ChoiceUi(val id: String, val label: String)
 
-enum class EntryKind(val label: String) { Expense("Expense"), Income("Income"), Transfer("Transfer"), Lent("Lent"), Borrowed("Borrowed") }
+enum class EntryKind(private val en: String, private val id: String) {
+    Expense("Expense", "Keluar"), Income("Income", "Masuk"), Transfer("Transfer", "Transfer"), Lent("Lent", "Pinjamkan"), Borrowed("Borrowed", "Pinjam");
+
+    val label get() = tr(en, id)
+}
 
 /** What the entry form holds. Amounts stay text until Rust parses them. */
 data class EntryDraft(
@@ -193,7 +202,12 @@ data class TxDetailUi(
 
 // ---------- History (PRD §7.5; mockup Stats drawer) ----------
 
-enum class HistoryType(val label: String) { Expense("Expense"), Income("Income"), Transfer("Transfer"), Lent("Lent"), Borrowed("Borrowed"), Repayment("Repayment") }
+enum class HistoryType(private val en: String, private val id: String) {
+    Expense("Expense", "Pengeluaran"), Income("Income", "Pemasukan"), Transfer("Transfer", "Transfer"),
+    Lent("Lent", "Dipinjamkan"), Borrowed("Borrowed", "Aku pinjam"), Repayment("Repayment", "Pelunasan");
+
+    val label get() = tr(en, id)
+}
 
 /** [Period] follows the period chosen at the top of Stats. */
 enum class HistoryRange { AllTime, Period, Custom }
@@ -285,7 +299,12 @@ sealed class BackupCheck {
     data class Failed(val message: String) : BackupCheck()
 }
 
-enum class AccountKindUi(val label: String) { Cash("Cash"), Bank("Bank"), EWallet("E-wallet"), Savings("Savings"), CreditCard("Credit card"), Other("Other") }
+enum class AccountKindUi(private val en: String, private val id: String) {
+    Cash("Cash", "Tunai"), Bank("Bank", "Bank"), EWallet("E-wallet", "E-wallet"), Savings("Savings", "Tabungan"),
+    CreditCard("Credit card", "Kartu kredit"), Other("Other", "Lainnya");
+
+    val label get() = tr(en, id)
+}
 
 /**
  * Everything the real-data screens can ask for. Each call that can fail reports back through `done(error)`:
@@ -296,11 +315,9 @@ interface LedgerActions {
     suspend fun defaultsFor(kind: EntryKind, name: String): NameDefaults
     /** Saves a new entry; saving the same draft twice posts it once. [accountPicked]: the account becomes the usual one. */
     fun add(draft: EntryDraft, accountPicked: Boolean, done: (String?) -> Unit)
-    /** Like [amountText], with a warning when it looks like the zeros were left out. */
+    /** The amount as it will be saved, with a warning when it looks like the zeros were left out; null if it can't be read yet. */
     suspend fun readAmount(text: String): AmountUi?
     fun undoSave(ids: List<String>)
-    /** The amount as it will be saved ("35k" → "Rp 35.000"), or null if it can't be read yet. */
-    suspend fun amountText(text: String): String?
     fun save(draft: EntryDraft, done: (String?) -> Unit)
     fun delete(id: String, done: (String?) -> Unit)
     fun undoDelete(id: String)

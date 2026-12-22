@@ -1,5 +1,6 @@
 package app.dompetin
 
+import app.dompetin.designsystem.tr
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -30,6 +31,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as DompetinApp
+        val phone = resources.configuration.locales[0]
+        app.look.applyLanguage(phone)
         val controller = app.controller
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
         // Scan / Upload come from the receipt queue (actions.receipts); the demo-only callbacks stay null.
@@ -38,13 +41,24 @@ class MainActivity : ComponentActivity() {
             onPartialPay = {}, onMarkRepaid = {}, ledger = controller, receipts = controller,
         )
         if (savedInstanceState == null) handleShare(intent)
+        var language by mutableStateOf(app.look.language)
         setContent {
             val ui by controller.state.collectAsState()
             val current = ui
             if (current == null) {
                 DompetinTheme(isSystemInDarkTheme()) { Box(Modifier.fillMaxSize().background(DompetinTheme.colors.canvas)) }
             } else {
-                DompetinShell(current, actions, versionName = version, shared = shared)
+                DompetinShell(
+                    current, actions, versionName = version, shared = shared,
+                    initialTheme = app.look.theme, onTheme = { app.look.theme = it },
+                    language = language,
+                    onLanguage = {
+                        language = it
+                        app.look.language = it
+                        app.look.applyLanguage(phone)
+                        controller.refreshAsync() // names, dates and sentences the controller prepared
+                    },
+                )
             }
         }
     }
@@ -63,7 +77,7 @@ class MainActivity : ComponentActivity() {
         if (intent == null || (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE)) return
         intent.action = null // handled once, also after rotation
         val uris = sharedUris(intent).take(MAX_SHARED)
-        if (uris.isEmpty()) { shared = SharedNotice((shared?.seq ?: 0) + 1, "Only images can be added as receipts.", false); return }
+        if (uris.isEmpty()) { shared = SharedNotice((shared?.seq ?: 0) + 1, tr("Only images can be added as receipts.", "Hanya gambar yang bisa ditambahkan sebagai struk."), false); return }
         val controller = (application as DompetinApp).controller
         var left = uris.size
         var failed: String? = null
@@ -72,7 +86,7 @@ class MainActivity : ComponentActivity() {
                 if (err != null) failed = err
                 if (--left == 0) {
                     val ok = failed == null
-                    val text = failed ?: if (uris.size == 1) "Added to Inbox. Reading it now…" else "Added ${uris.size} receipts to Inbox. Reading them now…"
+                    val text = failed ?: if (uris.size == 1) tr("Receipt added. Reading it now…", "Struk ditambahkan. Sedang dibaca…") else tr("${uris.size} receipts added. Reading them now…", "${uris.size} struk ditambahkan. Sedang dibaca…")
                     shared = SharedNotice((shared?.seq ?: 0) + 1, text, ok || uris.size > 1)
                 }
             }

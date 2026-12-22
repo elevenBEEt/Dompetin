@@ -90,3 +90,15 @@ Tokens, card style, typeface and navigation stay the mockup's. Deliberate deviat
 
 Motion: sheet in 340 / out 250, thumb 280, expanding 260/220, screen fade-in 180 (the old screen goes at once), toast 280/200.
 Animated values are read in the layout or draw phase only (`MotionTest`). All follow "remove animations".
+
+## Languages, fit and motion (0.8.0)
+| Item | Now | Differs from the mockup because |
+|---|---|---|
+| Activity, history and person rows | Name and amount on the first line; label and time have the full width below (amount was centred on the row) | The label pushed the time off the row at 360dp |
+| Buttons, tabs, add tiles | One line that shrinks slightly instead of wrapping | Indonesian words are longer; large text |
+| Third add tile | "Loan" / "Utang" | User: "Lend" didn't make sense for borrowing |
+| Words | Expense / Income / Loans / Receipts instead of Spent / Got / Owed / Inbox; "Lent" and "Borrowed" on rows; "Total" instead of "Volume"; sentence case | User: the English labels should make more sense. Replaces the earlier choice of "Owed" |
+| Inbox tab in Indonesian | "Struk" | "Kotak masuk" is cut off with large text |
+| Tabs / sheet / rows / totals / ring / chips / press | 28dp slide 300ms; spring from the finger's speed; open 300ms, close 240ms; roll 320ms; sweep 520ms; fade 200ms; sink max 5dp | User asked for better animation. All off with reduced motion |
+
+Checked by `everyLabelFits…` (all screens, both languages, 360dp, 1.0× and 1.3× text) and by looking at renders. Not seen on a phone.
