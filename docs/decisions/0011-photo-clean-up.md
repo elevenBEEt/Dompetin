@@ -51,3 +51,17 @@ The app's native code gives the same pixels as the measured Python version (12 p
 - ML Kit itself can't run here, so gain, time and memory on a phone are **unmeasured**. Reading takes about twice as long.
 - On flat scans (SROIE) the double reading doesn't help: 100 against 102 of 114 with RapidOCR.
 - Half of the 198 photos were training data for the amount model; on the 98 it never saw the gain is 93 → 96 with the final code.
+
+## Update 0.4.9: which copy's amount to show
+When the copies differ, the amount the total model scores higher is shown (before: the surer copy's), always as "Check
+this". `chooser.py`, five-fold over 1,502 train and dev photos (2,902 readings), each judged by models that never saw it:
+| | Right | Against the 0.4.8 rule |
+|---|---|---|
+| Rule of 0.4.8 | 2,418 | |
+| **Highest score over both copies (chosen)** | **2,439** | +38 −17 |
+| Trained chooser, small | 2,429 | +35 −24 |
+| Trained chooser, full | 2,436 | +43 −25 |
+| Scores added up | 2,279 | +23 −162 |
+
+A trained chooser gained nothing over reusing the model we have, so none ships. Test photos, 0.4.8 → 0.4.9: CORD 88 → 90
+of 95, SROIE 335 → 334 of 361; wrong and not flagged 2 → 2.

@@ -52,3 +52,23 @@ same test receipts).
   the shop's above all, flatter us: on dev the shop ranker got 74% for shops not in training and 89% for shops that
   were. SROIE dates are scored as if the receipt were Indonesian ("date-id"). The total test split had been scored once
   before, for 0.4.6; nothing was tuned on it.
+
+## Update 0.4.9 (parser v7): shop names on Indonesian receipts
+0.4.7 and 0.4.8 doubted clear Indonesian names, because every training receipt with a known shop was Malaysian (SROIE);
+CORD's publisher removed the shop names. No public Indonesian set with shop names was found (2026-12-21).
+- `headers.py` puts invented Indonesian headers on the real CORD photos' text: three per train and dev photo, with other
+  names, wording and line orders in dev. 42 exam headers for the test photos were written by hand before training.
+- Five new clues: company words (PT, CV, Tbk) on, below and above the line, city names, till words.
+- An address or till line is never a sure shop. "Sure" must hold for Malaysian and Indonesian dev receipts separately.
+
+Test, scored once after freezing (16aefe1); 0.4.8 → 0.4.9:
+| | Right | Right, not flagged | Wrong, not flagged |
+|---|---|---|---|
+| Exam headers (172) | 66.9 → 82.6% | 33 → 88 | 8 → 5 |
+| SROIE, RapidOCR (361) | 84.5 → 84.2% | 277 → 272 | 22 → 34 |
+
+Honest limits:
+- The exam's text is ours, not real receipts. The plain first-line rule gets 89.0% right there (14 wrong and not flagged),
+  so the model is still too eager to look further down; the exam mostly has the brand on top.
+- On Malaysian scans hidden mistakes went over the 5% aim (34 of 361). The dev set of 114 was too small to show it.
+- Names printed over two lines are not joined yet: about half of the remaining dev misses.

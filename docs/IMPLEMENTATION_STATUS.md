@@ -237,3 +237,9 @@ receipt lost its quick accept button because the shop model was unsure. Balances
   database 39, designsystem 2, no failures. APK 0.4.8 / 17: manifest gate OK, photo library present for all three ABIs.
 - Unverified: ML Kit's gain, reading time and memory on a real phone.
 - Next: shop model is too unsure about Indonesian shop headers (no quick accept on some clear receipts); learned chooser.
+
+### 0.4.9 – Indonesian shop names, better pick between the two copies, parser v7 (ADR 0010, 0011 updates)
+- `scripts/check.sh` passed on 16aefe1: Rust ffi 7, finance 37 + 28 (1 ignored), receipt 6 + 35 + 10; Gradle {'app': 69, 'bad': 0, 'database': 39, 'designsystem': 2, 'bridge': 10}.
+- Six deliberate breaks of the new code were all caught by tests. APK 0.4.9 / 18: manifest gate OK.
+- Unverified: everything on a real phone (ML Kit's text, time, memory).
+- Next for shops: names over two lines; fewer sure mistakes on names never seen; real Indonesian receipts to test on.

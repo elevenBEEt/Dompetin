@@ -1,6 +1,16 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.4.9 – 2026-12-22
+- Shop names: the reader now learned from Indonesian headers (made-up ones on real receipts). On headers it had never
+  seen: 67 → 83% right, and it is sure of 88 right names instead of 33 (of 172), so more receipts get quick accept.
+- "PT …" above the brand no longer hides the brand; an address is never taken for a sure shop name; "Warung Bu Sri"
+  instead of "Warung BU Sri".
+- When the two readings differ on the amount, the one that fits the receipt best is shown. It still says "Check this".
+- Known: names printed over two lines are only half read; more unnoticed wrong shop names on Malaysian receipts.
+- Receipt reader version 7. Tap "Try reading again" on receipts already in the Inbox.
+- Local debug build: installs over 0.4.8.
+
 ## 0.4.8 – 2026-12-21
 - Receipt photos are read twice: as they are, and with shadows removed and faded print lifted (OpenCV, on the phone).
   If the two disagree on the amount or date, it says "Check this". The original photo is kept unchanged.
