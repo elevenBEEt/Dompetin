@@ -46,7 +46,7 @@ class ReceiptFlowTest {
     private lateinit var db: DompetinDatabase
     private lateinit var scope: CoroutineScope
     private lateinit var c: AppController
-    private val now = 19_742L * 86_400_000L + 10 * 3_600_000L
+    private var now = 19_742L * 86_400_000L + 10 * 3_600_000L
     private var tick = now
     private val files = FakeFiles()
     private val ocr = FakeOcr()
@@ -107,7 +107,8 @@ class ReceiptFlowTest {
         assertTrue(card.quickAccept)
         val r = review(id)!!
         assertEquals("25000", r.amount.text)
-        assertEquals("20/01/2024", r.date.text)
+        assertEquals("20/01/2024", r.date)
+        assertNull("the printed date is the same day", r.printedDate)
         assertFalse(r.amount.check)
         assertNull(r.duplicate)
     }
@@ -136,7 +137,7 @@ class ReceiptFlowTest {
     fun acceptPostsOnceUndoReturnsItAndAcceptAgainWorks() {
         val id = import(goodReceipt)
         val r = review(id)!!
-        val draft = ReceiptDraft(r.merchant.text, r.amount.text, r.date.text, "cat-groceries", r.accountId)
+        val draft = ReceiptDraft(r.merchant.text, r.amount.text, r.date, "cat-groceries", r.accountId)
         assertNull(act { c.acceptReceipt(id, draft, it) })
         assertEquals("Rp 975.000", ui.home.safeToSpend)
         assertTrue(ui.receipts!!.isEmpty())
@@ -188,13 +189,68 @@ class ReceiptFlowTest {
 
     @Test
     fun anUnsureReceiptIsNotOfferedForOneTapAccept() {
-        val id = import(listOf("WARUNG", "12/08/2023", "Nasi 20.000", "20.000"))
+        val id = import(listOf("WARUNG", "20/01/2024", "Nasi 20.000", "Teh 5.000", "Sate 31.000")) // no total anywhere
         val card = ui.receipts!!.single()
         assertFalse(card.quickAccept)
         val r = review(id)!!
-        assertTrue(r.date.check)
+        assertTrue(r.amount.check)
         assertTrue(r.warnings.isNotEmpty())
         assertEquals("Open the receipt to check it first.", act { c.quickAcceptReceipt(id, it) })
+    }
+
+    private fun dated(printed: String) = goodReceipt.map { if (it.startsWith("20/01/2024")) printed else it }
+
+    /** The user's Walmart case: a receipt printed months ago is dated by the phone; its own date is only offered. */
+    @Test
+    fun theDateComesFromThePhoneAndThePrintedOneIsOffered() {
+        val id = import(dated("28/07/2023 09:12"))
+        val card = ui.receipts!!.single()
+        assertEquals("Today", card.meta.substringBefore(" ·"))
+        assertTrue("an old printed date doesn't need checking", card.quickAccept)
+        val r = review(id)!!
+        assertEquals("20/01/2024", r.date); assertEquals("28/07/2023", r.printedDate)
+        assertTrue(r.warnings.isEmpty())
+        assertNull(act { c.quickAcceptReceipt(id, it) })
+        assertEquals("Today, 10:00", ui.home.activity.single().whenText)
+        assertEquals("1", ui.stats.entries)
+
+        val other = import(dated("28/07/2023 09:12").map { it.replace("25.000", "24.000") }, byteArrayOf(9))
+        val r2 = review(other)!!
+        assertNull(act { c.acceptReceipt(other, ReceiptDraft("Lama", "24000", r2.printedDate!!, null, r2.accountId), it) })
+        assertEquals("Jul 28, 2023", ui.home.activity.first { it.title == "Lama" }.whenText)
+    }
+
+    @Test
+    fun missingUnclearOrFuturePrintedDatesAreNeitherOfferedNorABother() {
+        val unclear = listOf("ACME STORE", "05/06/2023", "TOTAL 25.000") // nothing says day first or month first
+        for ((i, text) in listOf(dated("Kasir 2"), unclear, dated("21/01/2024 09:12")).withIndex()) {
+            val line = "case $i"
+            val id = import(text, byteArrayOf(i.toByte()))
+            val r = review(id)!!
+            assertEquals(line, "20/01/2024", r.date); assertNull(line, r.printedDate); assertTrue(line, r.warnings.isEmpty())
+            assertNull(act { c.discardReceipt(id, it) })
+        }
+    }
+
+    /** Scanned in the evening, accepted days later: the day it was scanned counts. */
+    @Test
+    fun acceptingLaterKeepsTheDayItWasScanned() {
+        val id = import(goodReceipt)
+        now += 3 * 86_400_000L; tick = now
+        assertEquals("20/01/2024", review(id)!!.date)
+        assertNull(act { c.quickAcceptReceipt(id, it) })
+        assertEquals("Jan 20", ui.home.activity.single().whenText)
+    }
+
+    /** The same purchase photographed again days later: its first entry carries the printed day. */
+    @Test
+    fun aSecondPhotoDaysLaterIsStillFlaggedByItsPrintedDate() {
+        val first = import(goodReceipt, byteArrayOf(1))
+        assertNull(act { c.quickAcceptReceipt(first, it) })
+        now += 5 * 86_400_000L; tick = now
+        val second = import(goodReceipt, byteArrayOf(2))
+        assertNotNull(review(second)!!.duplicate)
+        assertFalse(ui.receipts!!.single().quickAccept)
     }
 
     private class FakeFiles : ReceiptFiles {

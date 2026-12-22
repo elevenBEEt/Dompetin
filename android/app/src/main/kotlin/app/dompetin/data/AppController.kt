@@ -56,6 +56,7 @@ import app.dompetin.ui.StatsUi
 import app.dompetin.ui.TxDetailUi
 import app.dompetin.bridge.Confidence
 import app.dompetin.bridge.ReceiptWarning
+import app.dompetin.database.ReceiptDuplicates
 import app.dompetin.database.ReceiptEntity
 import app.dompetin.database.ReceiptRepository
 import app.dompetin.database.ReceiptStatus
@@ -970,6 +971,19 @@ class AppController(
     private val dayFormat = DateTimeFormatter.ofPattern("dd/MM/uuuu", Locale.ENGLISH)
     private val dayParse = DateTimeFormatter.ofPattern("d/M/uuuu", Locale.ENGLISH).withResolverStyle(java.time.format.ResolverStyle.STRICT)
 
+    /** A receipt's date is the day it was scanned, by the phone's clock (user's decision); the printed date is only offered. */
+    private fun scanDay(row: ReceiptEntity): Long = minOf(localDate(row.createdAt).toEpochDay(), repo.today())
+
+    /** The date printed on the receipt, if it was read clearly. */
+    private fun printedDay(row: ReceiptEntity): Long? =
+        row.extractedDate?.takeIf { ReceiptRepository.decodeConfidence(row.confidence)["date"] != Confidence.Low }
+
+    /** An earlier entry for the same purchase may carry the day it was scanned or the printed date: look at both. */
+    private suspend fun duplicatesOf(r: ReceiptRepository, row: ReceiptEntity): ReceiptDuplicates {
+        val byDay = listOfNotNull(scanDay(row), row.extractedDate).distinct().map { r.duplicates(row.id, row.extractedAmountMinor, row.currencyCode, it) }
+        return ReceiptDuplicates(byDay.first().sameImage, byDay.flatMap { it.similarEntries }.distinctBy { it.id })
+    }
+
     private suspend fun receiptCards(r: ReceiptRepository, catNames: Map<String, String>, defaultAccount: String?): List<ReceiptCardUi> =
         r.open().map { row ->
             val state = stateOf(row)
@@ -977,9 +991,9 @@ class AppController(
             val warnings = ReceiptRepository.decodeWarnings(row.warnings)
             val name = row.merchant?.let { m -> runCatching { r.alias(m)?.name }.getOrNull() ?: m }
             val category = if (state == ReceiptState.Review) r.suggestCategory(name, row.merchant, row.categoryHint)?.let { catNames[it] } else null
-            val dup = state == ReceiptState.Review && r.duplicates(row.id, row.extractedAmountMinor, row.currencyCode, row.extractedDate).any
-            val needsCheck = row.extractedAmountMinor == null || conf["total"] == Confidence.Low || row.extractedDate == null ||
-                conf["date"] == Confidence.Low || warnings.any { it !is ReceiptWarning.NoMerchant } || dup
+            val dup = state == ReceiptState.Review && duplicatesOf(r, row).any
+            val needsCheck = row.extractedAmountMinor == null || conf["total"] == Confidence.Low ||
+                warnings.any { warningText(it) != null } || dup
             ReceiptCardUi(
                 id = row.id,
                 title = name ?: if (state == ReceiptState.Waiting || state == ReceiptState.Reading) "New receipt" else "Receipt",
@@ -987,7 +1001,7 @@ class AppController(
                 meta = when (state) {
                     ReceiptState.Waiting, ReceiptState.Reading -> "Reading the text on this phone…"
                     ReceiptState.Failed -> "Couldn't read it. Retry or type it in."
-                    ReceiptState.Review -> listOfNotNull(row.extractedDate?.let { dayText(it) } ?: "No date", category).joinToString(" · ")
+                    ReceiptState.Review -> listOfNotNull(dayText(scanDay(row)), category).joinToString(" · ")
                 },
                 state = state,
                 badge = when {
@@ -1014,8 +1028,7 @@ class AppController(
         ReceiptWarning.NoTotalLabel -> "There's no “Total” line, so the amount is a best guess. Check it."
         ReceiptWarning.TotalsDisagree -> "The receipt shows more than one total. Check the amount."
         ReceiptWarning.CashChangeMismatch -> "Cash minus change doesn't match the total. Check the amount."
-        is ReceiptWarning.AmbiguousDate -> "The date “${w.text}” can be read two ways. Enter the right one."
-        ReceiptWarning.NoDate -> "No date found. It's saved as today unless you change it."
+        is ReceiptWarning.AmbiguousDate, ReceiptWarning.NoDate -> null // the date comes from the phone, not the receipt
         ReceiptWarning.NoMerchant -> null // the empty field already says so
     }
 
@@ -1031,7 +1044,7 @@ class AppController(
         val cats = repo.categories().filter { it.transactionType == "Expense" }
         val suggested = r.suggestCategory(name, row.merchant, row.categoryHint)
         val ordered = cats.sortedBy { if (it.id == suggested) 0 else 1 }.map { ChoiceUi(it.id, it.name) }
-        val dups = r.duplicates(id, row.extractedAmountMinor, row.currencyCode, row.extractedDate)
+        val dups = duplicatesOf(r, row)
         val duplicate = when {
             dups.sameImage.isNotEmpty() -> "You've added this photo before. Saving it again would record the spending twice."
             dups.similarEntries.isNotEmpty() -> dups.similarEntries.first().let { t ->
@@ -1046,7 +1059,8 @@ class AppController(
             state = state,
             merchant = ReceiptFieldUi(name.orEmpty(), name == null || conf["merchant"] == Confidence.Low),
             amount = ReceiptFieldUi(row.extractedAmountMinor?.toString().orEmpty(), row.extractedAmountMinor == null || conf["total"] == Confidence.Low),
-            date = ReceiptFieldUi(row.extractedDate?.let { LocalDate.ofEpochDay(it).format(dayFormat) }.orEmpty(), row.extractedDate == null || conf["date"] == Confidence.Low),
+            date = LocalDate.ofEpochDay(scanDay(row)).format(dayFormat),
+            printedDate = printedDay(row)?.takeIf { it != scanDay(row) && it <= repo.today() }?.let { LocalDate.ofEpochDay(it).format(dayFormat) },
             categoryId = suggested,
             categories = ordered,
             accounts = accounts.map { ChoiceUi(it.id, it.name) },
@@ -1138,7 +1152,7 @@ class AppController(
         val txId = UUID.randomUUID().toString()
         val input = TransactionInput(
             LedgerTransaction(txId, ReceiptRepository.keyFor(id, txId), TxKind.Expense, money, account, null, TxStatus.Posted),
-            occurredAt = r.occurredAt(day(draft.dateText)),
+            occurredAt = day(draft.dateText).let { d -> if (d == scanDay(row)) minOf(row.createdAt, clock()) else r.occurredAt(d) },
             categoryId = draft.categoryId?.takeIf { c -> repo.categories().any { it.id == c && it.transactionType == "Expense" } },
             merchant = draft.merchant.trim().ifEmpty { null },
         )
@@ -1150,8 +1164,8 @@ class AppController(
 
     override fun quickAcceptReceipt(id: String, done: (String?) -> Unit) = run(done) {
         val v = review(id) ?: throw UserError("That receipt is no longer in the Inbox.")
-        if (v.amount.check || v.date.check || v.duplicate != null) throw UserError("Open the receipt to check it first.")
-        postReceipt(id, ReceiptDraft(v.merchant.text, v.amount.text, v.date.text, v.categoryId, v.accountId))
+        if (v.amount.check || v.duplicate != null) throw UserError("Open the receipt to check it first.")
+        postReceipt(id, ReceiptDraft(v.merchant.text, v.amount.text, v.date, v.categoryId, v.accountId))
     }
 
     override fun undoAcceptReceipt(id: String) = run({}) { receiptRepo().unaccept(id) }

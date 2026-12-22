@@ -1,6 +1,11 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.5.2 – 2026-12-22
+- Receipts are dated by **your phone's clock** when you scan them, so a date is never misread or left to check. If the
+  receipt clearly shows another date, one tap in the review uses that instead.
+- Local debug build: installs over 0.5.1.
+
 ## 0.5.1 – 2026-12-22
 - Fix: history opens with **all** your entries, not only this month's. The period is still there under Filters.
 - Fix: dates from another year show the year, so an old receipt no longer looks recent.

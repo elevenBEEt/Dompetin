@@ -315,7 +315,7 @@ data class ReceiptCardUi(
     val state: ReceiptState,
     val badge: BadgeUi,
     val imagePath: String?,
-    /** True when the card may offer a one-tap Accept: amount, date and merchant read with confidence, no warnings. */
+    /** True when the card may offer a one-tap Accept: amount and merchant read with confidence, no warnings. */
     val quickAccept: Boolean,
 )
 
@@ -330,7 +330,10 @@ data class ReceiptReviewUi(
     /** Whole rupiah as digits ("25000"), empty when OCR found none. */
     val amount: ReceiptFieldUi,
     /** "dd/mm/yyyy"; empty when no date could be read for sure. */
-    val date: ReceiptFieldUi,
+    /** The day it was scanned (phone's clock), dd/mm/yyyy. */
+    val date: String,
+    /** The date printed on the receipt when it was read clearly and is another day; offered, never applied by itself. */
+    val printedDate: String? = null,
     val categoryId: String?,
     /** The suggested category first, then the rest. */
     val categories: List<ChoiceUi>,

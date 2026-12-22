@@ -260,3 +260,11 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - Dates outside this year show the year. "1 items" fixed.
 - Bold text was thin on the phone: fixed font files (ADR 0004 update). **To be confirmed on the phone.**
 - New tests `anOldEntryIsInHistoryAndShowsItsYear` and `FontFilesTest` failed before the fix.
+
+### 0.5.2 – receipt date from the phone (user's decision, changes PRD §20.2 for the date)
+- User on 0.5.1: bold text confirmed on the phone. "I think the date should just take on from your phone clock and date."
+- Date = day of the scan (not of accepting). A clearly read printed date on another day is offered as a button, never applied
+  by itself. Date no longer blocks quick accept or shows warnings. Duplicate check looks around both days.
+- `scripts/check.sh` passed: Rust ffi 7, finance 37 + 30 (1 ignored), receipt 6 + 35 + 10; app 96, database 48, bridge 10,
+  designsystem 3. New tests failed when the scan day, printed-date filter, duplicate days and date warnings were broken.
+  Review sheet render inspected (light). Phone: unverified.

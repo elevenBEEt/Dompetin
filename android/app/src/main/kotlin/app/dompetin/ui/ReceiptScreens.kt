@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
+import app.dompetin.designsystem.Chip
 import app.dompetin.designsystem.Badge
 import app.dompetin.designsystem.ButtonKind
 import app.dompetin.designsystem.DompetinIcon
@@ -187,7 +188,7 @@ fun ReceiptReviewSheet(
     val c = DompetinTheme.colors
     var merchant by rememberSaveable(ui.id, ui.state) { mutableStateOf(ui.merchant.text) }
     var amount by rememberSaveable(ui.id, ui.state) { mutableStateOf(ui.amount.text) }
-    var date by rememberSaveable(ui.id, ui.state) { mutableStateOf(ui.date.text) }
+    var date by rememberSaveable(ui.id, ui.state) { mutableStateOf(ui.date) }
     var category by rememberSaveable(ui.id, ui.state) { mutableStateOf(ui.categoryId) }
     var account by rememberSaveable(ui.id, ui.state) { mutableStateOf(ui.accountId) }
     var error by remember(ui.id) { mutableStateOf<String?>(null) }
@@ -227,7 +228,8 @@ fun ReceiptReviewSheet(
 
         CheckedField("Merchant", merchant, { merchant = it }, ui.merchant.check && merchant == ui.merchant.text, placeholder = "Shop name")
         CheckedField("Amount (Rp)", amount, { amount = it }, ui.amount.check && amount == ui.amount.text, placeholder = "25000", numeric = true)
-        CheckedField("Date", date, { date = it }, ui.date.check && date == ui.date.text, placeholder = "Today (dd/mm/yyyy)")
+        Field("Date", date, { date = it }, placeholder = "Today (dd/mm/yyyy)")
+        ui.printedDate?.takeIf { it != date }?.let { printed -> Chip("Use the date on the receipt: $printed", false, { date = printed }) }
         if (ui.categories.isNotEmpty()) ChoiceRow("Category", ui.categories, category, { category = if (category == it) null else it })
         if (ui.accounts.isNotEmpty()) ChoiceRow("Paid from", ui.accounts, account, { account = it }, tone = Tone.Transfer)
 
