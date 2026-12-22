@@ -130,6 +130,79 @@ class AppControllerTest {
         assertTrue(read("  ").isEmpty())
     }
 
+    /** The user's example: sangu was income once, so next time only the amount is missing. */
+    @Test
+    fun aNameUsedBeforeComesBackAsItWasLastTime() {
+        account()
+        account("Bank", "0", AccountKindUi.Bank)
+        val (cash, bank) = listOf("Cash", "Bank").map { n -> ui.form!!.accounts.first { it.label == n }.id }
+        val freelance = ui.form!!.incomeCategories.first { it.label == "Freelance" }.id
+        fun read(text: String, vararg a: Pair<String, String>) = runBlocking { withTimeout(20_000) { c.readQuick(text, a.toMap()) } }
+        fun log(kind: EntryKind, note: String, category: String?, account: String) = assertNull(act { c.save(EntryDraft(kind, "10000", note, category, account), it) })
+        assertEquals("Expense, from Cash", read("sangu").single().meta)
+
+        log(EntryKind.Income, "Sangu", freelance, bank)
+        log(EntryKind.Expense, "Toko 88", "cat-food", cash)
+        log(EntryKind.Expense, "Budi pinjam", null, cash)
+        // Names the box would read as an amount, or question, are not offered.
+        assertEquals(listOf(app.dompetin.ui.QuickLabelUi("Sangu", income = true, recent = true)), ui.form!!.labels)
+        val e = read("sangu", "0:sangu" to "500000").single()
+        assertEquals(listOf("Income, Freelance, into Bank", "+Rp 500.000", null), listOf(e.meta, e.amount, e.problem))
+        assertNull(act { c.saveQuick(listOf(e.draft), it) })
+        assertEquals("+Rp 500.000", ui.home.activity.first().amount)
+
+        // What this text says wins over last time.
+        assertEquals("Income, Freelance, into Cash", read("sangu 5k cash").single().meta)
+        // Corrected once: that is what comes back. "+" still means income.
+        log(EntryKind.Expense, "sangu", "cat-food", cash)
+        assertEquals("Expense, Food, from Cash", read("Sangu 5k").single().meta)
+        assertEquals(EntryKind.Income, read("sangu +5k").single().draft.kind)
+        assertEquals(1, ui.form!!.labels.count { it.label.equals("sangu", ignoreCase = true) })
+        // Deleted entries are forgotten.
+        ui.home.activity.filter { it.title.equals("sangu", ignoreCase = true) }.forEach { t -> assertNull(act { c.delete(t.id, it) }) }
+        assertTrue(ui.form!!.labels.none { it.label.equals("sangu", ignoreCase = true) })
+    }
+
+    /** Most used first; what wasn't logged for 90 days is no longer offered, only found by typing. */
+    @Test
+    fun namesNotUsedForAWhileDropOff() {
+        account()
+        val cash = ui.form!!.accounts.single().id
+        fun log(note: String) = assertNull(act { c.save(EntryDraft(EntryKind.Expense, "10000", note, null, cash), it) })
+        val start = now
+        log("Kos")
+        now = start + 60 * 86_400_000L; tick = now
+        log("Kopi"); log("kopi"); log("Bus")
+        assertEquals(listOf("kopi", "Bus", "Kos"), ui.form!!.labels.map { it.label })
+        now = start + 91 * 86_400_000L; tick = now
+        log("Bus")
+        assertEquals(mapOf("Bus" to true, "kopi" to true, "Kos" to false), ui.form!!.labels.associate { it.label to it.recent })
+    }
+
+    @Test
+    fun offersFollowWhatIsBeingTyped() {
+        val l = listOf("Kopi", "Sangu", "Es kopi susu").map { app.dompetin.ui.QuickLabelUi(it, false, true) } + app.dompetin.ui.QuickLabelUi("Sandal", false, recent = false)
+        fun names(t: String) = app.dompetin.ui.offersFor(t, l).map { it.label }
+        assertEquals(listOf("Kopi", "Sangu", "Es kopi susu"), names("")) // Sandal wasn't used lately …
+        assertEquals(listOf("Sangu", "Sandal"), names("sa")) // … but typing finds it
+        assertEquals(listOf("Kopi", "Es kopi susu"), names("bus 5k, kop"))
+        assertEquals(emptyList<String>(), names("kopi"))
+        assertEquals(emptyList<String>(), names("kopi 25k"))
+        assertEquals("Sangu", app.dompetin.ui.withOffer("sa", "Sangu"))
+        assertEquals("bus 5k, Kopi", app.dompetin.ui.withOffer("bus 5k, kop", "Kopi"))
+    }
+
+    /** A hint must never suggest something the box can't save, also with only one account. */
+    @Test
+    fun everyQuickAddHintCanBeSavedAsItIs() {
+        account()
+        app.dompetin.ui.HINTS.flatMap { h ->
+            val read = runBlocking { withTimeout(20_000) { c.readQuick(h.substringAfter("“").substringBefore("”")) } }
+            read.forEach { assertNull(h, it.problem) }
+            read.map { it.draft.kind }
+        }.let { assertEquals(listOf(EntryKind.Expense, EntryKind.Expense, EntryKind.Expense, EntryKind.Lent, EntryKind.Income), it) }
+    }
+
     @Test
     fun quickAddAsksHowMuchWhenOnlyTheLabelIsTyped() {
         account()

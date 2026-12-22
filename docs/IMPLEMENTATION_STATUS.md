@@ -292,3 +292,16 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - New tests `quickAddAsksHowMuchWhenOnlyTheLabelIsTyped` and `quickAddAsksHowMuch`; three deliberate breaks each failed a test (answer
   matched by place only, small-amount warning dropped, focus not moved). Light renders inspected.
 - Unverified: the number keyboard and focus on a real phone.
+
+### 0.6.2 – slimmer quick add with names used before (asked for by the user)
+- The list of examples is gone; one short hint at a time sits inside the empty box, and a thin green edge shows it is active.
+- One row of names logged before. Tap one: kind, category and account come back as they were last time (an edit counts as
+  the last time) and only the amount is asked. Typing filters. Order: most used in the last 90 days; older ones are only
+  found by typing. Nothing extra is stored: names are read from the entries, so deleting an entry forgets its name.
+- Order of trust: what the text says ("+", an account) > the user's category rule > last time > a guess from the words.
+- Names that read as an amount ("Toko 88") or as an unclear loan ("Budi pinjam") are not offered.
+- `scripts/check.sh` passed: Gradle app 116 (0 failed), database 48 (0 failed), bridge 10 (0 failed), designsystem 8 (0 failed); Rust unchanged since 0.6.0 and passing. Manifest gate OK.
+- Deliberate breaks, each caught by a test: "+" ignored, a typed account ignored, category not remembered, first instead of
+  last use, order by use, deleted entries kept, amount not focused after a tap, a hint that saves the wrong thing, the two
+  checks on offered names. Renders inspected (light: open, names, amount asked; dark: preview).
+- Unverified: on a real phone.

@@ -63,6 +63,7 @@ fun HomeScreen(
     receipts: Int = 0,
     onReceipts: () -> Unit = {},
     quickKey: Any? = null,
+    quickLabels: List<QuickLabelUi> = emptyList(),
     initialShowHow: Boolean = false,
 ) {
     val c = DompetinTheme.colors
@@ -84,7 +85,7 @@ fun HomeScreen(
     }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Hero(ui, initialShowHow)
-        QuickAdd(quick, quickKey)
+        QuickAdd(quick, quickKey, quickLabels)
         if (receipts > 0) ReceiptsWaiting(receipts, onReceipts)
 
         Column(Modifier.padding(top = 6.dp)) {

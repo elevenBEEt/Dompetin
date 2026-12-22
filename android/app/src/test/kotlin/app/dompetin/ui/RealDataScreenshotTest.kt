@@ -40,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -249,9 +250,15 @@ class RealDataScreenshotTest {
     @Test fun quickAddTwoEntriesInOneLine() {
         seed(); live(tab = 0)
         val before = c.state.value!!.home.safeToSpend
+        // Opening the box shows one short hint in it and adds one row of names, no more.
+        fun monthTop() = compose.onNodeWithText("Recent activity").fetchSemanticsNode().positionInRoot.y
+        val closed = monthTop()
         box.performClick()
-        waitText("Two at once")
-        save("quick-examples-light")
+        waitText(HINTS[0])
+        compose.onNodeWithText("What did you spend?").assertDoesNotExist()
+        save("quick-open-light")
+        val row = with(compose.density) { 56.dp.toPx() }
+        assertEquals(closed + row, monthTop(), 1f)
         box.performTextInput("kopi 25k, bus 5k")
         waitText("Save 2 entries")
         compose.onNodeWithText("Expense, Transport, from Cash").assertExists()
@@ -263,6 +270,29 @@ class RealDataScreenshotTest {
         save("quick-saved-light")
         compose.onNodeWithText("Undo").performClick()
         compose.waitUntil(15_000) { c.state.value!!.home.safeToSpend == before }
+    }
+
+    /** Something logged before: tap it, type the amount, Done. */
+    @Test fun tappingANameUsedBeforeOnlyAsksHowMuch() {
+        seed()
+        act { c.save(EntryDraft(EntryKind.Income, "500000", "Sangu", "cat-freelance", c.state.value!!.form!!.accounts.first { it.label == "GoPay" }.id), it) }
+        act { c.save(EntryDraft(EntryKind.Expense, "5000", "Bus", "cat-transport", c.state.value!!.form!!.accounts.first { it.label == "Cash" }.id), it) }
+        live(tab = 0)
+        box.performClick()
+        waitText("+ Sangu")
+        save("quick-names-light")
+        box.performTextInput("sa")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Kopi Kenangan").fetchSemanticsNodes().size == 1 } // only the one in the activity list
+        compose.onNodeWithText("+ Sangu").performClick()
+        waitText("Income, Freelance, into GoPay")
+        box.assertTextEquals("Sangu")
+        val amount = compose.onNodeWithContentDescription("Amount for Sangu")
+        compose.waitUntil(10_000) { runCatching { amount.assertIsFocused() }.isSuccess }
+        amount.performTextInput("300000")
+        waitText("+Rp 300.000")
+        save("quick-names-asked-light")
+        amount.performImeAction()
+        waitText("Saved Sangu, +Rp 300.000")
     }
 
     /** Only the label: Done asks for the amount in place, Done again saves. */

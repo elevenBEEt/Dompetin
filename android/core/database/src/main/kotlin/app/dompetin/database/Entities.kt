@@ -81,6 +81,15 @@ data class TransactionEntity(
     val counterparty: String? = null,
 )
 
+/** A name used for income or spending, with what it was the last time (not stored; read from the entries). */
+data class LoggedLabel(
+    val label: String,
+    val type: String,
+    @ColumnInfo(name = "category_id") val categoryId: String?,
+    @ColumnInfo(name = "account_id") val accountId: String,
+    @ColumnInfo(name = "last_logged") val lastLogged: Long,
+)
+
 /**
  * v3, PRD §19.7. One row per bill *instance*. A monthly bill's next instance is created when this one is paid,
  * keeping [dayOfMonth] so dates don't drift. Paid = a Posted expense exists ([paidTransactionId]).

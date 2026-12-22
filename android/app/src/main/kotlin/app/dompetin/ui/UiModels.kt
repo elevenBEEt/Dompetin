@@ -170,6 +170,14 @@ data class QuickEntryUi(
 /** A saved entry to use again (PRD §14). */
 data class BookmarkUi(val id: String, val label: String, val draft: EntryDraft)
 
+/** Something logged before, offered as a button in quick add. Its category and account come back when it's used again. */
+data class QuickLabelUi(
+    val label: String,
+    val income: Boolean,
+    /** Logged lately. Others are only found by typing. */
+    val recent: Boolean,
+)
+
 data class EntryFormUi(
     val accounts: List<ChoiceUi>,
     val expenseCategories: List<ChoiceUi>,
@@ -177,6 +185,7 @@ data class EntryFormUi(
     val people: List<String>,
     val defaultAccountId: String?,
     val bookmarks: List<BookmarkUi> = emptyList(),
+    val labels: List<QuickLabelUi> = emptyList(),
     /** Yesterday as the form's date text. */
     val yesterday: String = "",
 )

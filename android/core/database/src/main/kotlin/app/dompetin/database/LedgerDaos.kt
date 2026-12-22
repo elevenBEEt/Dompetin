@@ -77,6 +77,18 @@ interface TransactionDao {
     ): List<TransactionEntity>
 
     /** Distinct people the user has had IOUs with, most recent first (for suggestions). */
+    /**
+     * What income and spending was called, each name once however it was capitalised, as it was logged last (SQLite takes the
+     * other columns from the row that has the MAX). An edited entry is logged again, so a correction counts as the last one.
+     */
+    @Query(
+        """SELECT merchant AS label, type, category_id, account_id, MAX(created_at) AS last_logged
+        FROM transactions WHERE status = 'Posted' AND type IN ('Expense', 'Income') AND TRIM(COALESCE(merchant, '')) != ''
+        GROUP BY LOWER(TRIM(merchant))
+        ORDER BY SUM(created_at >= :since) DESC, last_logged DESC LIMIT :limit""",
+    )
+    suspend fun labels(since: Long, limit: Int): List<LoggedLabel>
+
     @Query("SELECT counterparty FROM transactions WHERE counterparty IS NOT NULL AND status = 'Posted' GROUP BY counterparty ORDER BY MAX(transaction_date) DESC")
     suspend fun counterparties(): List<String>
 

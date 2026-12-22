@@ -1,6 +1,13 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.6.2 – 2026-12-22
+- Quick add is one slim bar: the list of examples is gone. One short example shows inside the empty box, a different one each time.
+- A thin green edge shows when the box is active.
+- Names you logged before are buttons: tap "Sangu" and only the amount is missing; income, category and account are as last
+  time. Typing narrows them down. Names not used for 90 days drop off the row but are still found by typing.
+- Local test build: installs over 0.6.1.
+
 ## 0.6.1 – 2026-12-22
 - Quick add: type only the label ("kopi") and it asks "How much?" right there, with the number keyboard.
 - Local test build: installs over 0.6.0.

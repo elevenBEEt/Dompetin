@@ -62,6 +62,7 @@ import app.dompetin.database.ReceiptEntity
 import app.dompetin.database.ReceiptRepository
 import app.dompetin.database.ReceiptStatus
 import app.dompetin.ui.QuickEntryUi
+import app.dompetin.ui.QuickLabelUi
 import app.dompetin.ui.ReceiptActions
 import app.dompetin.ui.ReceiptCardUi
 import app.dompetin.ui.ReceiptDraft
@@ -90,6 +91,9 @@ import java.util.UUID
 
 /** A sentence the user sees as-is (input problems found before the engine is asked). */
 class UserError(message: String) : Exception(message)
+
+/** Names not logged for this long are no longer offered by themselves; typing still finds them. */
+private const val RECENT_LABEL_DAYS = 90
 
 /**
  * Turns the ledger into screen models and screen events into repository calls. Every amount shown is formatted
@@ -314,6 +318,7 @@ class AppController(
             people = repo.people(),
             defaultAccountId = defaultAccount,
             bookmarks = bookmarks,
+            labels = labels(accounts.map { it.name }),
             yesterday = localDate(clock()).minusDays(1).format(dayFormat),
         )
 
@@ -592,6 +597,21 @@ class AppController(
 
     override suspend fun amountText(text: String): String? = runCatching { fmt(amount(text)) }.getOrNull()
 
+    /**
+     * Names to offer in quick add. Only those the engine reads back as just that name: "Toko 88" would
+     * become Rp 88 instead of asking for the amount, and "Budi pinjam" would be questioned after the amount is typed.
+     */
+    private suspend fun labels(accounts: List<String>): List<QuickLabelUi> {
+        val since = clock() - RECENT_LABEL_DAYS * 86_400_000L
+        return repo.labels(since).mapNotNull { l ->
+            val label = l.label.trim()
+            val alone = engine.parseQuickEntries(label, accounts, zero).singleOrNull()
+            val complete = engine.parseQuickEntries("$label Rp10000", accounts, zero).singleOrNull()
+            if (alone?.note?.equals(label, ignoreCase = true) != true || complete == null || complete.problem != null) null
+            else QuickLabelUi(label, l.type == TxKind.Income.name, l.lastLogged >= since)
+        }
+    }
+
     /** The engine reads the text; this adds what the ledger knows: accounts, people, the category rules. Saves nothing. */
     override suspend fun readQuick(text: String, amounts: Map<String, String>): List<QuickEntryUi> {
         if (text.isBlank()) return emptyList()
@@ -600,6 +620,7 @@ class AppController(
         val categories = repo.categories()
         val people = repo.people()
         val names = accounts.map { it.name }
+        val before = repo.labels(0).associateBy { it.label.trim().lowercase() }
         val asked = mutableSetOf<Int>()
         val unreadable = mutableSetOf<Int>()
         val typed = engine.parseQuickEntries(text, names, zero)
@@ -615,8 +636,12 @@ class AppController(
             full.copy(problem = full.problem ?: a.problem)
         }
         return read.mapIndexed { i, e ->
-            val kind = entryKind(e.kind) ?: EntryKind.Expense
-            val from = e.account?.let { accounts[it].id }
+            // The same name as before means the same as last time, unless this text says otherwise: "+" is always income.
+            val known = before[e.note.trim().lowercase()]?.takeIf { e.kind == TxKind.Expense || e.kind == TxKind.Income }
+            val txKind = if (known != null && '+' !in e.text) TxKind.valueOf(known.type) else e.kind
+            val last = known?.takeIf { it.type == txKind.name }
+            val kind = entryKind(txKind) ?: EntryKind.Expense
+            val from = e.account?.let { accounts[it].id } ?: last?.accountId?.takeIf { id -> accounts.any { it.id == id } }
             val to = e.toAccount?.let { accounts[it].id }
             // Money is never moved out of the account it goes to: then the source has to be said.
             val account = from ?: fallback?.takeIf { it != to }
@@ -624,8 +649,9 @@ class AppController(
             val person = e.person?.let { p -> people.firstOrNull { it.equals(p, ignoreCase = true) } ?: tidy(p, everyWord = true) }.orEmpty()
             val category = when (kind) {
                 EntryKind.Expense, EntryKind.Income -> {
-                    val name = repo.suggestCategory(note) ?: e.categoryHint
-                    categories.firstOrNull { it.name == name && it.transactionType == kind.name }
+                    // The user's own rule first, then last time, then a guess from the words.
+                    fun named(name: String?) = categories.firstOrNull { it.name == name && it.transactionType == kind.name }
+                    named(repo.suggestCategory(note)) ?: categories.firstOrNull { it.id == last?.categoryId } ?: named(e.categoryHint)
                 }
                 else -> null
             }
@@ -642,8 +668,8 @@ class AppController(
                 draft = EntryDraft(kind, e.amount?.minor?.toString().orEmpty(), note, category?.id, account, to, person, newId = UUID.randomUUID().toString()),
                 title = note.ifEmpty { null } ?: person.ifEmpty { null } ?: if (kind == EntryKind.Transfer && to != null) "To ${accountNames[to]}" else kind.label,
                 meta = meta,
-                amount = e.amount?.let { signed(it, e.kind) },
-                tone = tones(e.kind).first,
+                amount = e.amount?.let { signed(it, txKind) },
+                tone = tones(txKind).first,
                 problem = when (e.problem) {
                     QuickProblem.NoAmount -> if (i in unreadable) "Type a number, like 25000." else "How much?"
                     QuickProblem.SmallAmount -> if (i in asked) "That's only ${e.amount?.let(::fmt)}. Type it in full, like 25000." else "That's only ${e.amount?.let(::fmt)}. For thousands, write k or rb after the number."

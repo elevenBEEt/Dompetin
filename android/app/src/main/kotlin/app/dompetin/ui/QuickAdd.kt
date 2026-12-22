@@ -3,6 +3,7 @@ package app.dompetin.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +13,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -30,11 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -42,8 +48,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import app.dompetin.designsystem.ButtonKind
 import app.dompetin.designsystem.DompetinIcon
@@ -78,7 +86,7 @@ class QuickAddActions(
  * [refreshKey] changes when accounts, people or rules do, so the preview never shows an old account.
  */
 @Composable
-fun QuickAdd(actions: QuickAddActions, refreshKey: Any?) {
+fun QuickAdd(actions: QuickAddActions, refreshKey: Any?, labels: List<QuickLabelUi> = emptyList()) {
     val c = DompetinTheme.colors
     val focus = LocalFocusManager.current
     var text by actions.text
@@ -88,11 +96,18 @@ fun QuickAdd(actions: QuickAddActions, refreshKey: Any?) {
     /** What [entries] was read from: only an up-to-date preview can be saved. */
     var readFrom by remember { mutableStateOf<Pair<String, Map<String, String>>?>(null) }
     val amountBox = remember { FocusRequester() }
+    /** A button was tapped: go straight to its amount once it has been read. */
+    var askNext by remember { mutableStateOf(false) }
+    // Keeps the cursor at the end when a button, not the keyboard, changed the text.
+    var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    if (field.text != text) field = TextFieldValue(text, TextRange(text.length))
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var saves by remember { mutableIntStateOf(0) }
     LaunchedEffect(saves) { if (saves > 0) focus.clearFocus() } // the keyboard makes room for the result
     var focused by remember { mutableStateOf(false) }
+    var hint by rememberSaveable { mutableIntStateOf(-1) }
+    val ring = animateFloatAsState(if (focused) 1f else 0f, motionSpec(180), label = "ring")
     val view = remember { BringIntoViewRequester() }
 
     LaunchedEffect(text, amounts, refreshKey) {
@@ -107,6 +122,10 @@ fun QuickAdd(actions: QuickAddActions, refreshKey: Any?) {
     val asking = entries.firstOrNull { it.askAmount && it.problem != null }
     val ready = current && entries.isNotEmpty() && entries.all { it.problem == null }
 
+    LaunchedEffect(askNext, current, asking?.key) {
+        if (askNext && current) { if (asking != null) amountBox.requestFocus(); askNext = false }
+    }
+    val offers = if (actions.read == null) emptyList() else remember(text, labels) { offersFor(text, labels) }
     fun save() {
         if (!ready || saving) return
         saving = true
@@ -121,15 +140,20 @@ fun QuickAdd(actions: QuickAddActions, refreshKey: Any?) {
         else -> Unit // still reading: the preview answers in a moment
     }
 
-    Column(Modifier.fillMaxWidth().bringIntoViewRequester(view).onFocusChanged { focused = it.hasFocus }.cardSurface(DompetinShapes.nav)) {
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(view).onFocusChanged { if (it.hasFocus && !focused) hint++; focused = it.hasFocus }.cardSurface(DompetinShapes.nav)
+            .drawWithContent {
+                drawContent()
+                val w = 1.5.dp.toPx() // a thin green edge while typing
+                if (ring.value > 0f) drawOutline(DompetinShapes.nav.createOutline(size, layoutDirection, this), c.safe, alpha = ring.value, style = Stroke(w * 2)) // the outer half is clipped away
+            }) {
         Row(
             Modifier.fillMaxWidth().padding(start = 18.dp, top = 5.dp, bottom = 5.dp, end = 5.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                if (text.isEmpty()) Txt("What did you spend? Try “lunch 35k”", DompetinType.body, c.labelTertiary, maxLines = 1)
+                if (text.isEmpty()) Txt(if (focused && actions.read != null) HINTS[hint % HINTS.size] else "What did you spend?", DompetinType.body, c.labelTertiary, maxLines = 1)
                 BasicTextField(
-                    value = text, onValueChange = { text = it }, singleLine = true,
+                    value = field, onValueChange = { field = it; text = it.text }, singleLine = true,
                     textStyle = DompetinType.body.copy(color = c.label),
                     cursorBrush = SolidColor(c.safe),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -145,10 +169,15 @@ fun QuickAdd(actions: QuickAddActions, refreshKey: Any?) {
                 contentAlignment = Alignment.Center,
             ) { DompetinIcon(IconKind.Plus, if (typing) c.labelSecondary else Color.White, Modifier.graphicsLayer { rotationZ = turn.value }, size = 20.dp, description = if (typing) "Clear" else "Add entry") }
         }
-        Expandable(focused && text.isBlank() && actions.read != null) { Examples() }
+        Expandable(focused && offers.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) { offers.forEach { l -> Offer(l) { text = withOffer(text, l.label); askNext = true } } }
+        }
         Expandable(text.isNotBlank() && entries.isNotEmpty() && actions.read != null) {
             Column(Modifier.fillMaxWidth().padding(bottom = 14.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-                entries.forEach { e -> Hairline(18.dp, 18.dp); 
+                entries.forEach { e -> Hairline(18.dp, 18.dp)
                     QuickRow(
                         e, amounts[e.key].orEmpty(), { a -> amounts = HashMap(amounts).apply { put(e.key, a) } }, ::submit,
                         if (e === asking) Modifier.focusRequester(amountBox) else Modifier,
@@ -189,6 +218,34 @@ private fun QuickRow(e: QuickEntryUi, answer: String, onAnswer: (String) -> Unit
     }
 }
 
+/** What is being typed now: the text after the last entry's comma. */
+private fun lastPart(text: String) = text.substring(text.indexOfLast { it == ',' || it == ';' } + 1)
+
+/** Names logged before that fit what is being typed; with nothing typed yet, the ones used lately. */
+internal fun offersFor(text: String, labels: List<QuickLabelUi>): List<QuickLabelUi> {
+    val part = lastPart(text).trim()
+    if (part.isEmpty()) return labels.filter { it.recent }.take(8)
+    if (labels.any { it.label.equals(part, ignoreCase = true) }) return emptyList() // it's there already
+    return labels.filter { l -> l.label.startsWith(part, ignoreCase = true) || l.label.contains(" $part", ignoreCase = true) }.take(8)
+}
+
+/** Puts [label] in place of what is being typed; entries before it stay. */
+internal fun withOffer(text: String, label: String): String {
+    val before = text.dropLast(lastPart(text).length)
+    return if (before.isEmpty()) label else "$before $label"
+}
+
+/** One name to use again. Income carries a plus, as everywhere else. */
+@Composable
+private fun Offer(l: QuickLabelUi, onClick: () -> Unit) {
+    val c = DompetinTheme.colors
+    Box(Modifier.clickable(role = Role.Button, onClickLabel = "Add again", onClick = onClick).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.clip(CircleShape).background(c.secondary).padding(horizontal = 14.dp, vertical = 9.dp)) {
+            Txt(if (l.income) "+ ${l.label}" else l.label, DompetinType.chip, if (l.income) Tone.Safe.text() else c.label, modifier = Modifier.widthIn(max = 180.dp), maxLines = 1)
+        }
+    }
+}
+
 /** "How much?" with the number keyboard, in the row of the entry it belongs to. */
 @Composable
 private fun AmountBox(entry: String, value: String, onValue: (String) -> Unit, onDone: () -> Unit, modifier: Modifier) {
@@ -207,25 +264,8 @@ private fun AmountBox(entry: String, value: String, onValue: (String) -> Unit, o
     }
 }
 
-/** Shown while the box is empty and focused: the kinds of entry it understands. */
-@Composable
-private fun Examples() {
-    val c = DompetinTheme.colors
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        listOf(
-            "kopi" to "Asks how much",
-            "kopi 25k, bus 5k" to "Two at once",
-            "salary +1,5 juta" to "Money in",
-            "lent Budi 50k" to "Budi owes you",
-            "transfer cash to gopay 100k" to "Between accounts",
-        ).forEach { (typed, means) ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Txt(typed, DompetinType.caption13, c.label)
-                Txt(means, DompetinType.caption13, c.labelSecondary)
-            }
-        }
-    }
-}
+/** Shown one at a time inside the empty box, a new one each time it is opened: teaches without taking any room. */
+internal val HINTS = listOf("Try “kopi 25k”", "Try “kopi 25k, bus 5k”", "Try “lent Budi 50k”", "Try “salary +1,5 juta”")
 
 /** Money colours in lists: moving money between your own accounts is quieter than money in or out. */
 @Composable

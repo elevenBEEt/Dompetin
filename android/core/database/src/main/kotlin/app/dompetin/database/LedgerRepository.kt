@@ -258,6 +258,9 @@ class LedgerRepository(
 
     suspend fun transaction(id: String): TransactionEntity? = db.transactions().byId(id)
 
+    /** Names used before, the ones logged most since [since] first. */
+    suspend fun labels(since: Long, limit: Int = 300): List<LoggedLabel> = db.transactions().labels(since, limit)
+
     suspend fun people(): List<String> = db.transactions().counterparties()
 
     suspend fun bills(): List<ObligationEntity> = db.obligations().active()
