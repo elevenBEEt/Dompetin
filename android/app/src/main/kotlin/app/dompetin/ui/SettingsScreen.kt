@@ -80,9 +80,9 @@ fun SettingsScreen(
                             Txt(a.balance, DompetinType.rowAmount, c.label, maxLines = 1)
                         }
                         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            DompetinSwitch(a.included, { actions.onIncluded(a, it) }, tr("Count in Safe to Spend", "Hitung ke Aman Dibelanjakan"))
+                            DompetinSwitch(a.included, { actions.onIncluded(a, it) }, tr("Count as money I can spend", "Hitung sebagai uang yang bisa dipakai"))
                             Txt(
-                                if (a.included) tr("Counted in Safe to Spend", "Dihitung di Aman Dibelanjakan") else tr("Not counted", "Tidak dihitung"),
+                                if (a.included) tr("Money I can spend", "Bisa dipakai") else tr("Not counted", "Tidak dihitung"),
                                 DompetinType.caption13, c.labelSecondary,
                                 modifier = Modifier.weight(1f).padding(start = 10.dp),
                             )
@@ -93,7 +93,7 @@ fun SettingsScreen(
                 PillButton(tr("Add account", "Tambah rekening"), ButtonKind.Secondary, actions.onAddAccount, Modifier.fillMaxWidth().padding(top = 8.dp))
             }
 
-            SectionTitle(tr("Safe to Spend", "Aman Dibelanjakan"))
+            SectionTitle(tr("What you can spend", "Uang yang bisa dipakai"))
             Card {
                 Txt(tr("Period", "Periode"), DompetinType.button, c.label)
                 Txt(tr("Bills due inside this period are set aside; the daily amount spreads the rest over its remaining days.", "Tagihan yang jatuh tempo di periode ini disisihkan; sisanya dibagi rata ke hari yang tersisa."), DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
@@ -110,7 +110,7 @@ fun SettingsScreen(
 
             SectionTitle(tr("Bills", "Tagihan"))
             Card {
-                if (ui.bills.isEmpty()) Txt(tr("No bills yet. Add rent, electricity or subscriptions so Safe to Spend sets them aside.", "Belum ada tagihan. Tambahkan kos, listrik, atau langganan supaya disisihkan dari Aman Dibelanjakan."), DompetinType.body, c.labelSecondary)
+                if (ui.bills.isEmpty()) Txt(tr("No bills yet. Add rent, electricity or subscriptions so you see what's really left to spend.", "Belum ada tagihan. Tambahkan kos, listrik, atau langganan supaya kelihatan sisa uang yang bisa dipakai."), DompetinType.body, c.labelSecondary)
                 ui.bills.forEachIndexed { i, b ->
                     if (i > 0) Hairline()
                     Column(Modifier.padding(vertical = 10.dp)) {

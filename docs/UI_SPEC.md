@@ -102,3 +102,7 @@ Animated values are read in the layout or draw phase only (`MotionTest`). All fo
 | Tabs / sheet / rows / totals / ring / chips / press | 28dp slide 300ms; spring from the finger's speed; open 300ms, close 240ms; roll 320ms; sweep 520ms; fade 200ms; sink max 5dp | User asked for better animation. All off with reduced motion |
 
 Checked by `everyLabelFits…` (all screens, both languages, 360dp, 1.0× and 1.3× text) and by looking at renders. Not seen on a phone.
+
+## The big number (0.8.1, approved by the user: "Safe to Spend" was confusing)
+Label "You can spend" / "Bisa dipakai"; under the daily line, what was set aside and for what, or a link to add bills when none
+exist. Below zero: "Short by" and the missing amount, no daily line. PRD, engine and code keep the name Safe to Spend.

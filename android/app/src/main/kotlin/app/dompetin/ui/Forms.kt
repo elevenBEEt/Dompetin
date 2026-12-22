@@ -297,7 +297,7 @@ fun AccountSheet(firstRun: Boolean, onCancel: () -> Unit, onSave: (String, Accou
             include = kind != AccountKindUi.Savings
         })
         Field(if (kind == AccountKindUi.CreditCard) tr("Amount owed on the card", "Tagihan kartu saat ini") else tr("Current balance", "Saldo sekarang"), balance, { balance = it; error = null }, placeholder = "0", numeric = true)
-        LabeledSwitch(include, { include = it }, tr("Count in Safe to Spend", "Hitung ke Aman Dibelanjakan"))
+        LabeledSwitch(include, { include = it }, tr("Count as money I can spend", "Hitung sebagai uang yang bisa dipakai"))
         ErrorLine(error)
         SaveRow(tr("Add account", "Tambah rekening"), onCancel, { onSave(name, kind, balance, include) { error = it } })
     }
@@ -311,7 +311,7 @@ fun BillSheet(onCancel: () -> Unit, onSave: (String, String, String, Boolean, (S
     var monthly by rememberSaveable { mutableStateOf(true) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SheetHeader(tr("Add bill", "Tambah tagihan"), tr("Unpaid bills due this period are set aside from Safe to Spend.", "Tagihan yang jatuh tempo di periode ini disisihkan dari Aman Dibelanjakan."))
+        SheetHeader(tr("Add bill", "Tambah tagihan"), tr("Until it's paid, a bill due this period is taken off what you can spend.", "Selama belum dibayar, tagihan yang jatuh tempo di periode ini dikurangi dari uang yang bisa dipakai."))
         Field(tr("Name", "Nama"), name, { name = it; error = null }, placeholder = tr("Rent, electricity…", "Kos, listrik…"))
         Field(tr("Amount", "Jumlah"), amount, { amount = it; error = null }, placeholder = "500.000", numeric = true)
         Field(tr("Due on day of month", "Jatuh tempo tanggal"), day, { day = it; error = null }, placeholder = "25", numeric = true)
@@ -338,7 +338,7 @@ fun ReserveSheet(current: String, onCancel: () -> Unit, onSave: (String, (String
     var amount by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SheetHeader(tr("Savings set aside", "Tabungan yang disisihkan"), tr("Left out of Safe to Spend. Now: $current", "Tidak ikut dihitung di Aman Dibelanjakan. Sekarang: $current"))
+        SheetHeader(tr("Savings set aside", "Tabungan yang disisihkan"), tr("Taken off what you can spend. Now: $current", "Ini tidak dihitung. Sekarang: $current"))
         Field(tr("Amount to set aside", "Jumlah disisihkan"), amount, { amount = it; error = null }, placeholder = "0", numeric = true)
         ErrorLine(error)
         SaveRow(tr("Save", "Simpan"), onCancel, { onSave(amount) { error = it } })

@@ -335,6 +335,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                                 onSetup = if (ledger != null) { { route = "account" } } else null,
                                 onSeeAll = if (ledger != null) { { historyQuery = HistoryQuery(open = true); tab = TAB_STATS } } else null,
                                 receipts = ui.receipts?.size ?: 0, onReceipts = { tab = TAB_INBOX },
+                                onAddBill = if (ledger != null) { { route = "bill" } } else null,
                             )
                             TAB_INBOX -> if (receiptActions != null && ui.receipts != null) ReceiptInboxScreen(
                                 ui.receipts,

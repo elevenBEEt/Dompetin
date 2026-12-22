@@ -9,6 +9,7 @@ import app.dompetin.bridge.Dashboard
 import app.dompetin.bridge.DompetinEngine
 import app.dompetin.bridge.LedgerTransaction
 import app.dompetin.bridge.Money
+import app.dompetin.bridge.SafeToSpend
 import app.dompetin.bridge.Period
 import app.dompetin.bridge.PeriodKind
 import app.dompetin.bridge.QuickProblem
@@ -242,8 +243,13 @@ class AppController(
         val net = d.monthReport.net
         val netUp = net.minor >= 0
         val s = d.safe
+        val short = s.safe.minor < 0
+        val safeText = fmt(if (short) engine.subtract(zero, s.safe) else s.safe)
         val home = HomeUi(
-            safeToSpend = fmt(s.safe),
+            safeToSpend = safeText,
+            short = short,
+            setAside = setAside(s),
+            noBills = repo.bills().isEmpty(),
             monthDelta = fmt(if (netUp) net else engine.subtract(zero, net)),
             income = fmt(d.monthReport.income),
             spent = fmt(d.monthReport.spent),
@@ -255,12 +261,13 @@ class AppController(
             monthUp = netUp,
             safeBreakdown = if (accounts.isEmpty()) emptyList() else listOf(
                 tr("Money in counted accounts", "Di rekening yang dihitung") to s.available, tr("Bills due this period", "Tagihan periode ini") to s.reservedBills,
-                tr("Money you owe", "Utang kamu") to s.reservedDebts, tr("Savings set aside", "Tabungan yang disisihkan") to s.savingsReserve, tr("Safe to Spend", "Aman Dibelanjakan") to s.safe,
+                tr("Money you owe", "Utang kamu") to s.reservedDebts, tr("Savings set aside", "Tabungan yang disisihkan") to s.savingsReserve, (if (short) tr("Short by", "Kurang") else tr("You can spend", "Bisa dipakai")) to s.safe,
             ).mapIndexedNotNull { i, (label, m) ->
+                if (i == 4) return@mapIndexedNotNull label to safeText
                 // Nothing to subtract, nothing to read.
                 if (i in 1..3) (if (m.minor == 0L) null else label to "−${fmt(m)}") else label to fmt(m)
             },
-            dailyLine = if (accounts.isEmpty()) null else when (s.remainingDays) {
+            dailyLine = if (accounts.isEmpty() || short) null else when (s.remainingDays) {
                 1L -> tr("${fmt(s.daily)} for today", "${fmt(s.daily)} untuk hari ini")
                 else -> tr("${fmt(s.daily)} a day for ${s.remainingDays} days", "${fmt(s.daily)} per hari selama ${s.remainingDays} hari")
             },
@@ -542,6 +549,17 @@ class AppController(
         1 -> engine.period(PeriodKind.Month, today)
         2 -> engine.period(PeriodKind.Month, engine.period(PeriodKind.Month, today).startDay - 1)
         else -> LocalDate.ofEpochDay(today).year.let { y -> Period(engine.dayFromDate(y, 1, 1), engine.dayFromDate(y, 12, 31)) }
+    }
+
+    /** "Rp 260.000 set aside for bills and debts": only what is really there is named. */
+    private suspend fun setAside(s: SafeToSpend): String? {
+        val parts = listOf(s.reservedBills to tr("bills", "tagihan"), s.reservedDebts to tr("debts", "utang"), s.savingsReserve to tr("savings", "tabungan")).filter { it.first.minor > 0 }
+        if (parts.isEmpty()) return null
+        val names = parts.map { it.second }
+        val and = tr(" and ", " dan ")
+        val what = if (names.size == 1) names[0] else names.dropLast(1).joinToString(", ") + and + names.last()
+        val total = fmt(sum(parts.map { it.first }))
+        return tr("$total set aside for $what", "$total disisihkan untuk $what")
     }
 
     private suspend fun sum(xs: List<Money>): Money = xs.fold(zero) { a, b -> engine.add(a, b) }

@@ -1,6 +1,13 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.8.1 – 2026-12-22
+- "Safe to Spend" is now called **You can spend** ("Bisa dipakai"). The calculation is the same.
+- Right under it: how much is set aside and for what ("Rp 800.000 set aside for bills").
+- No bills yet? Home offers to add them.
+- When more is due than you have, it says "Short by Rp 300.000" instead of a negative amount.
+- Local test build: installs over 0.8.0.
+
 ## 0.8.0 – 2026-12-22
 - **Bahasa Indonesia**: the whole app, including the built-in categories (Allowance is "Uang saku"). It follows the phone, or
   choose English or Indonesia in Settings. Your own names stay as you typed them.

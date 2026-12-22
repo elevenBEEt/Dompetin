@@ -331,3 +331,10 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - Not covered by a test: the tab slide, rolling totals, ring sweep, scan line and press effect (code only).
 - Renders inspected: Home, add sheets, Loans, Stats, Settings, edit, receipt review; Indonesian also with large text.
 - Unverified: smoothness on a real phone, and whether the Indonesian wording sounds natural.
+
+### 0.8.1 – "You can spend" explains itself (2026-12-22)
+- Ran: `scripts/check.sh` → ALL CHECKS PASSED. Three deliberate breaks (debts counted as bills, shortage ignored, the hint opening
+  the wrong form), each caught. Renders inspected: no bills, one bill, short, Indonesian.
+- Voice through Gemini/Google Assistant looked into, not built: calling an app's functions (AppFunctions, Android 16+) needs
+  Google's Connected Apps developer preview; Assistant custom phrases support only en-US (developer.android.com, 2026-12-22).
+- Unverified: on a real phone.

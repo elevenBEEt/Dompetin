@@ -213,7 +213,7 @@ class AppControllerTest {
         assertFalse(ui.home.monthActive)
         assertFalse(ui.home.hasOwed)
         assertTrue(ui.stats.surplusFlat)
-        assertEquals(listOf("Money in counted accounts", "Safe to Spend"), ui.home.safeBreakdown.map { it.first })
+        assertEquals(listOf("Money in counted accounts", "You can spend"), ui.home.safeBreakdown.map { it.first })
         spend()
         assertTrue(ui.home.monthActive)
         assertFalse(ui.stats.surplusFlat)
@@ -637,5 +637,39 @@ class AppControllerTest {
         assertNull(act { c.backupNow(it) })
         assertNull(act { c.restoreBackup(BackupSource.InFolder(place.list().first().id), null, it) })
         assertTrue(ui.form!!.incomeCategories.any { it.id == "cat-allowance" })
+    }
+
+    /** Under the big number: exactly what was taken off, and why. */
+    @Test
+    fun theBigNumberSaysWhatWasSetAside() {
+        account() // Rp 1.000.000
+        assertNull(ui.home.setAside)
+        assertTrue(ui.home.noBills)
+        assertNull(act { c.addBill("Phone", "50000", "25", true, it) })
+        assertEquals("Rp 50.000 set aside for bills", ui.home.setAside)
+        assertFalse(ui.home.noBills)
+        assertNull(act { c.setReserve("100000", it) })
+        assertEquals("Rp 150.000 set aside for bills and savings", ui.home.setAside)
+        assertNull(act { c.save(EntryDraft(EntryKind.Borrowed, "30000", "", null, cash(), person = "Sari"), it) })
+        assertEquals("Rp 180.000 set aside for bills, debts and savings", ui.home.setAside)
+        assertEquals("Rp 850.000", ui.home.safeToSpend) // 1.030.000 - 180.000
+        // Paid: no longer set aside, and still no hint to add bills.
+        assertNull(act { c.payBill(ui.settings!!.bills.single().id, cash(), it) })
+        assertEquals("Rp 130.000 set aside for debts and savings", ui.home.setAside)
+        assertFalse(ui.home.noBills)
+    }
+
+    /** "You can spend -Rp 200.000" makes no sense. */
+    @Test
+    fun moreBillsThanMoneyIsShownAsShort() {
+        account()
+        assertNull(act { c.addBill("Rent", "1000000", "25", true, it) })
+        assertFalse(ui.home.short)
+        assertEquals("Rp 0", ui.home.safeToSpend)
+        assertNull(act { c.addBill("Phone", "200000", "26", true, it) })
+        assertTrue(ui.home.short)
+        assertEquals("Rp 200.000", ui.home.safeToSpend)
+        assertNull(ui.home.dailyLine)
+        assertEquals("Short by" to "Rp 200.000", ui.home.safeBreakdown.last())
     }
 }

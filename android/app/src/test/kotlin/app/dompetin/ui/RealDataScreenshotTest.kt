@@ -384,6 +384,31 @@ class RealDataScreenshotTest {
         shot("settings-bookmarks") { SettingsScreen(ThemeChoice.System, {}, "0.5.0", {}, s, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) }
     }
 
+    /** The hint on Home opens the bill form, and once a bill is there the reason takes its place. */
+    @Test fun homeAsksForBillsUntilThereIsOne() {
+        act { c.addAccount("Cash", AccountKindUi.Cash, "2000000", true, it) }
+        live(tab = 0)
+        waitText("You can spend")
+        save("home-no-bills-light")
+        compose.onNodeWithText("Add your bills to see what's really left").performClick()
+        waitText("Due on day of month")
+        field("Name").performTextInput("Kos")
+        field("Amount").performTextInput("800000")
+        field("Due on day of month").performTextInput("28")
+        compose.onAllNodesWithText("Add bill").onLast().performClick()
+        waitText("Rp 800.000 set aside for bills")
+        waitText("Rp 1.200.000")
+        waitGone("Add your bills to see what's really left")
+        compose.waitForIdle()
+        save("home-bill-light")
+    }
+
+    @Test fun homeWhenShort() {
+        act { c.addAccount("Cash", AccountKindUi.Cash, "500000", true, it) }
+        act { c.addBill("Kos", "800000", "28", true, it) }
+        live(tab = 0); waitText("Short by"); waitText("Rp 300.000"); save("home-short-light")
+    }
+
     // ---------- languages ----------
 
     private fun setLanguage(l: Language) { AppLanguage.current = l; runBlocking { c.refreshAsync().join() } }
@@ -413,6 +438,7 @@ class RealDataScreenshotTest {
         return buildList {
             StatsMode.entries.forEach { m -> add { StatsScreen(it.stats, m, {}) } }
             add { HomeScreen(it.home, ActivityFilter.All, {}, {}, {}, {}, {}, receipts = 2, initialShowHow = true) }
+            add { HomeScreen(it.home.copy(setAside = null, noBills = true, short = true), ActivityFilter.All, {}, {}, {}, {}, {}, onAddBill = {}) }
             add { HomeScreen(it.home.copy(needsSetup = true), ActivityFilter.All, {}, {}, {}, {}) }
             add { HomeScreen(it.home.copy(activity = emptyList(), monthUp = false), ActivityFilter.All, {}, {}, {}, {}, {}, receipts = 1) }
             listOf(ActivityFilter.Spending, ActivityFilter.Income, ActivityFilter.Owed).forEach { f -> add { HomeScreen(it.home.copy(activity = it.home.activity.filter { r -> r.filter == ActivityFilter.Transfer }), f, {}, {}) } }

@@ -52,7 +52,7 @@ import app.dompetin.designsystem.touchTarget
 
 /**
  * Home, top to bottom: how much can I spend, add an entry, what waits for me, how this month goes, what happened lately.
- * C2 (decided): Safe to Spend is the hero; Total Balance is the secondary line. The progress bar is the safe share of the
+ * C2 (decided): Safe to Spend is the hero, shown as "You can spend" since 0.8.1; Total Balance is the secondary line. The progress bar is the safe share of the
  * total balance (value supplied by Rust), so it sits right between the two numbers it compares.
  */
 @Composable
@@ -69,12 +69,13 @@ fun HomeScreen(
     receipts: Int = 0,
     onReceipts: () -> Unit = {},
     initialShowHow: Boolean = false,
+    onAddBill: (() -> Unit)? = null,
 ) {
     val c = DompetinTheme.colors
     if (ui.needsSetup && onSetup != null) {
         // Nothing to show yet, so nothing but the first step.
         Column(Modifier.padding(top = 8.dp)) {
-            Txt(tr("How much can you safely spend?", "Berapa yang aman kamu belanjakan?"), DompetinType.h1, c.label, modifier = Modifier.padding(end = 40.dp))
+            Txt(tr("How much can you spend?", "Berapa yang bisa kamu pakai?"), DompetinType.h1, c.label, modifier = Modifier.padding(end = 40.dp))
             Txt(
                 tr("Dompetin works it out from what you have, minus bills, debts and what you want to keep. Everything stays on this phone.", "Dompetin menghitungnya dari uang yang kamu punya, dikurangi tagihan, utang, dan yang mau kamu simpan. Semuanya tetap di HP ini."),
                 DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 10.dp, bottom = 20.dp),
@@ -88,7 +89,7 @@ fun HomeScreen(
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Hero(ui, initialShowHow)
+        Hero(ui, initialShowHow, onAddBill)
         if (onAdd != null) AddButtons(onAdd)
         if (receipts > 0) ReceiptsWaiting(receipts, onReceipts)
 
@@ -148,14 +149,18 @@ private fun filters() = listOf(ActivityFilter.All to tr("All", "Semua"), Activit
 private const val RECENT = 15
 
 @Composable
-private fun Hero(ui: HomeUi, initialShowHow: Boolean) {
+private fun Hero(ui: HomeUi, initialShowHow: Boolean, onAddBill: (() -> Unit)?) {
     val c = DompetinTheme.colors
     var showHow by rememberSaveable { mutableStateOf(initialShowHow) }
     val turn = animateFloatAsState(if (showHow) 180f else 0f, motionSpec(240), label = "chevron")
     Column(Modifier.fillMaxWidth().cardSurface().padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = if (ui.safeBreakdown.isEmpty()) 18.dp else 6.dp)) {
-        Txt(tr("Safe to Spend", "Aman Dibelanjakan"), DompetinType.heroLabel, c.labelSecondary)
+        Txt(if (ui.short) tr("Short by", "Kurang") else tr("You can spend", "Bisa dipakai"), DompetinType.heroLabel, c.labelSecondary)
         Rolling(ui.safeToSpend, Modifier.padding(top = 4.dp)) { FitTxt(it, DompetinType.hero.copy(fontSize = 42.sp, lineHeight = 48.sp), c.label, Modifier.fillMaxWidth()) }
         if (ui.dailyLine != null) Txt(ui.dailyLine, DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 2.dp))
+        if (ui.setAside != null) Txt(ui.setAside, DompetinType.body, c.labelSecondary, Modifier.padding(top = 2.dp))
+        else if (ui.noBills && onAddBill != null) Box(Modifier.clickable(role = Role.Button, onClick = onAddBill).touchTarget(), contentAlignment = Alignment.CenterStart) {
+            Txt(tr("Add your bills to see what's really left", "Tambahkan tagihan biar kelihatan sisa sebenarnya"), DompetinType.chip, c.safeText)
+        }
         ProgressTrack(ui.safeShare, Modifier.padding(top = 16.dp, bottom = 12.dp), height = 8.dp)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             HeroLine(tr("Total balance", "Total Saldo"), ui.totalBalance, c.label)
@@ -168,7 +173,7 @@ private fun Hero(ui: HomeUi, initialShowHow: Boolean) {
                     .semantics { stateDescription = if (showHow) tr("Expanded", "Terbuka") else tr("Collapsed", "Tertutup") }.touchTarget(),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
             ) {
-                Txt(tr("How Safe to Spend is worked out", "Cara menghitung Aman Dibelanjakan"), DompetinType.chip, c.safeText, Modifier.weight(1f).padding(vertical = 4.dp))
+                Txt(tr("How this is worked out", "Cara menghitungnya"), DompetinType.chip, c.safeText, Modifier.weight(1f).padding(vertical = 4.dp))
                 DompetinIcon(IconKind.ChevronDown, c.safeText, Modifier.graphicsLayer { rotationZ = turn.value }, size = 18.dp)
             }
             Expandable(showHow) {

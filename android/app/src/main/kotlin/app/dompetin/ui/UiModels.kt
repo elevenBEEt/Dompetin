@@ -45,6 +45,12 @@ data class HomeUi(
     val monthActive: Boolean = true,
     /** Someone owes the user something; hides the "Owed to me" lines otherwise. */
     val hasOwed: Boolean = true,
+    /** Why the big number is lower than the balance, e.g. "Rp 210.000 set aside for bills"; null when nothing is. */
+    val setAside: String? = null,
+    /** No bill was ever added, so the big number may promise too much. */
+    val noBills: Boolean = false,
+    /** More is due than there is: [safeToSpend] is then the amount missing. */
+    val short: Boolean = false,
 )
 
 data class InboxItemUi(
