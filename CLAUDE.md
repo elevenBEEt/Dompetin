@@ -9,8 +9,8 @@ question: *how much can I safely spend?* No accounts, no cloud, no WebView.
 > UI strings, app id and all new docs. Application id: `io.github.elevenbeet.dompetin` (debug build adds `.debug`); Kotlin namespace stays `app.dompetin`.
 
 ## Status
-Plan approved; **M1, M2, M3a approved; M3b + real-data UI (0.2.x) and backup/restore (0.3.x) and M4 receipt scanning (0.4.x) and history/bookmarks/photo backup (0.5.x) and polish + quick add buttons (0.6–0.7) and Indonesian + animations (0.8.0) shipped as local builds (awaiting user test); user: features are enough for students; next: fixes from phone tests, release** – see `docs/IMPLEMENTATION_STATUS.md` (the progress
-record). Report at the end of each milestone, then wait for approval. Decisions: `docs/decisions/`.
+0.8.1 is being tested on the user's phone. Until they finish, only fix what they report. Next: 1.0, released only
+when the user says go. History: `docs/IMPLEMENTATION_STATUS.md`. Decisions: `docs/decisions/`.
 
 ## Authority (in order)
 1. Financial correctness, privacy, data safety (PRD §5, §8, §12, §20–23, §37).
@@ -46,7 +46,7 @@ Scoped rules: `.claude/rules/{android,rust,ui,testing}.md`.
 
 ## UI verification (PRD §35)
 Per screen: read mockup → extract values into `docs/UI_SPEC.md` → build in Compose → render (emulator or
-Paparazzi/Roborazzi JVM screenshots) → compare with `docs/design-reference/screenshots/` → fix → log.
+Roborazzi JVM screenshots) → compare with `docs/design-reference/screenshots/` → fix → log.
 Never claim visual QA without having inspected rendered output; otherwise mark "pending".
 
 ## Workflow
@@ -55,5 +55,5 @@ Never claim visual QA without having inspected rendered output; otherwise mark "
 usual; pushes do **not** build a release. The CI-signed release (Actions "Run workflow" or a `v*` tag) only happens when
 the user says so, typically once a batch of features is done. Local builds use this machine's debug key, so they don't
 install over CI builds (and vice versa) – say so whenever switching.
-One milestone at a time; at the end report: implemented, files, tests actually run, PRD match, UI match,
-open issues, next milestone – then **wait for approval**. Never claim a test passed unless it ran.
+Ask before adding a feature, restyling a screen or releasing on GitHub. Fix reported bugs without asking, then report
+what changed, which tests ran and what's still open. Never claim a test passed unless it ran.
