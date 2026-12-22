@@ -71,7 +71,7 @@ fun AddButtons(onAdd: (EntryKind) -> Unit) {
 }
 
 /** On the button there is room for one short word; the sheet it opens has the full one. */
-private fun label(kind: EntryKind) = when (kind) {
+internal fun label(kind: EntryKind) = when (kind) {
     EntryKind.Expense -> tr("Expense", "Keluar")
     EntryKind.Income -> tr("Income", "Masuk")
     else -> title(kind)

@@ -21,6 +21,11 @@ class LookPrefs(context: Context) {
         get() = prefs.getString("language", null)?.let { n -> LanguageChoice.entries.firstOrNull { it.name == n } } ?: LanguageChoice.Phone
         set(v) = prefs.edit().putString("language", v.name).apply()
 
+    /** The Home screen widget shows what you can spend, the balance and this month's spending. */
+    var widgetMoney: Boolean
+        get() = prefs.getBoolean("widgetMoney", true)
+        set(v) = prefs.edit().putBoolean("widgetMoney", v).apply()
+
     /** Makes the app speak the chosen language. [phone] is the phone's own. */
     fun applyLanguage(phone: Locale) { AppLanguage.current = languageFor(language, phone) }
 }

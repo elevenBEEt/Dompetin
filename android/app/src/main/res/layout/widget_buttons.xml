@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
+    <LinearLayout android:id="@+id/widget_scan" style="@style/WidgetTile">
+        <ImageView style="@style/WidgetIcon.Row" android:background="@drawable/widget_circle_scan" android:src="@drawable/widget_icon_scan" />
+        <TextView android:id="@+id/widget_scan_label" style="@style/WidgetLabel.Row" android:text="@string/widget_scan" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_expense" style="@style/WidgetTile">
+        <ImageView style="@style/WidgetIcon.Row" android:background="@drawable/widget_circle_neutral" android:src="@drawable/widget_icon_expense" />
+        <TextView android:id="@+id/widget_expense_label" style="@style/WidgetLabel.Row" android:text="@string/widget_expense" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_income" style="@style/WidgetTile">
+        <ImageView style="@style/WidgetIcon.Row" android:background="@drawable/widget_circle_safe" android:src="@drawable/widget_icon_income" />
+        <TextView android:id="@+id/widget_income_label" style="@style/WidgetLabel.Row" android:text="@string/widget_income" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_loan" style="@style/WidgetTile">
+        <ImageView style="@style/WidgetIcon.Row" android:background="@drawable/widget_circle_owed" android:src="@drawable/widget_icon_loan" />
+        <TextView android:id="@+id/widget_loan_label" style="@style/WidgetLabel.Row" android:text="@string/widget_loan" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_transfer" style="@style/WidgetTile">
+        <ImageView style="@style/WidgetIcon.Row" android:background="@drawable/widget_circle_neutral" android:src="@drawable/widget_icon_transfer" />
+        <TextView android:id="@+id/widget_transfer_label" style="@style/WidgetLabel.Row" android:text="@string/widget_transfer" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_bill" style="@style/WidgetTile">
+        <ImageView style="@style/WidgetIcon.Row" android:background="@drawable/widget_circle_review" android:src="@drawable/widget_icon_bill" />
+        <TextView android:id="@+id/widget_bill_label" style="@style/WidgetLabel.Row" android:text="@string/widget_bill" />
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_background" android:clipToOutline="true" android:orientation="vertical" android:paddingHorizontal="8dp" android:paddingTop="12dp" android:paddingBottom="8dp">
+    <include layout="@layout/widget_header" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+    <LinearLayout android:id="@+id/widget_wallets" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="8dp" android:background="@drawable/widget_wallets" android:orientation="vertical" android:paddingHorizontal="14dp" android:paddingVertical="4dp">
+        <LinearLayout android:id="@+id/widget_wallet0" style="@style/WidgetWallet">
+            <TextView android:id="@+id/widget_wallet0_name" style="@style/WidgetWalletName" />
+            <TextView android:id="@+id/widget_wallet0_amount" style="@style/WidgetWalletAmount" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/widget_wallet1" style="@style/WidgetWallet">
+            <TextView android:id="@+id/widget_wallet1_name" style="@style/WidgetWalletName" />
+            <TextView android:id="@+id/widget_wallet1_amount" style="@style/WidgetWalletAmount" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/widget_wallet2" style="@style/WidgetWallet">
+            <TextView android:id="@+id/widget_wallet2_name" style="@style/WidgetWalletName" />
+            <TextView android:id="@+id/widget_wallet2_amount" style="@style/WidgetWalletAmount" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/widget_wallet3" style="@style/WidgetWallet">
+            <TextView android:id="@+id/widget_wallet3_name" style="@style/WidgetWalletName" />
+            <TextView android:id="@+id/widget_wallet3_amount" style="@style/WidgetWalletAmount" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/widget_wallet4" style="@style/WidgetWallet">
+            <TextView android:id="@+id/widget_wallet4_name" style="@style/WidgetWalletName" />
+            <TextView android:id="@+id/widget_wallet4_amount" style="@style/WidgetWalletAmount" />
+        </LinearLayout>
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="58dp">
+        <include layout="@layout/widget_buttons" />
+    </FrameLayout>
+</LinearLayout>

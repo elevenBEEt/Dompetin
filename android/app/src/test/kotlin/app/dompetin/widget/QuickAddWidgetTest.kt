@@ -1,0 +1,355 @@
+package app.dompetin.widget
+
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Bundle
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.test.core.app.ActivityScenario
+import app.dompetin.DompetinApp
+import app.dompetin.MainActivity
+import app.dompetin.R
+import app.dompetin.demo.DemoData
+import app.dompetin.designsystem.AppLanguage
+import app.dompetin.designsystem.DarkColors
+import app.dompetin.designsystem.Language
+import app.dompetin.designsystem.LightColors
+import app.dompetin.ui.AccountKindUi
+import app.dompetin.ui.EntryDraft
+import app.dompetin.ui.EntryKind
+import app.dompetin.ui.AccountRowUi
+import app.dompetin.ui.DaySpendUi
+import app.dompetin.ui.LanguageChoice
+import app.dompetin.ui.QuickOpen
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** The placed widget, its taps, and the real activity those taps open. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+class QuickAddWidgetTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private val app = RuntimeEnvironment.getApplication() as DompetinApp
+    private val manager = AppWidgetManager.getInstance(app)
+
+    @After fun tearDown() { AppLanguage.current = Language.English }
+
+    private val tiles = mapOf(
+        QuickOpen.Scan to R.id.widget_scan, QuickOpen.Expense to R.id.widget_expense, QuickOpen.Income to R.id.widget_income,
+        QuickOpen.Loan to R.id.widget_loan, QuickOpen.Transfer to R.id.widget_transfer, QuickOpen.Bill to R.id.widget_bill,
+    )
+    private val labels = listOf(R.id.widget_scan_label, R.id.widget_expense_label, R.id.widget_income_label, R.id.widget_loan_label, R.id.widget_transfer_label, R.id.widget_bill_label)
+
+    private fun place(): Int = shadowOf(manager).createWidget(QuickAddWidget::class.java, R.layout.widget_grid).also { settle() }
+    /** Lets the ledger be read and everything that waits for it be drawn. */
+    private fun settle() {
+        shadowOf(Looper.getMainLooper()).idle()
+        QuickAddWidget.reading?.let { job -> until { job.isCompleted } }
+        val job = app.controller.refreshAsync()
+        until { job.isCompleted }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+    private fun until(done: () -> Boolean) { repeat(1000) { if (!done()) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) } }; assertTrue(done()) }
+    private fun text(root: View, id: Int) = root.findViewById<TextView>(id)?.text?.toString()
+    private fun act(block: ((String?) -> Unit) -> Unit) {
+        var done = false; var err: String? = null
+        block { err = it; done = true }
+        until { done }; assertNull(err); shadowOf(Looper.getMainLooper()).idle()
+    }
+    private fun resize(id: Int, wide: Int, high: Int) {
+        manager.updateAppWidgetOptions(id, Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, wide); putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, wide)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, high); putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, high)
+        })
+        QuickAddWidget().onAppWidgetOptionsChanged(app, manager, id, manager.getAppWidgetOptions(id)); settle()
+    }
+    private fun words(root: View) = labels.map { root.findViewById<TextView>(it).text.toString() }
+
+    /** What a tap on a button sends, taken from the widget itself. */
+    private fun tap(what: QuickOpen): Intent {
+        shadowOf(manager).getViewFor(place()).findViewById<View>(tiles.getValue(what)).performClick()
+        return Intent(shadowOf(app).nextStartedActivity).also { assertNull(shadowOf(app).nextStartedActivity) }
+    }
+
+    @Test fun everyButtonAsksForItsOwnForm() {
+        QuickOpen.entries.forEach { what ->
+            val sent = tap(what)
+            assertEquals(MainActivity::class.java.name, sent.component!!.className)
+            assertEquals(what, QuickAddWidget.opens(sent.action))
+        }
+        assertNull(QuickAddWidget.opens(Intent.ACTION_MAIN))
+        assertNull(QuickAddWidget.opens(null))
+    }
+
+    @Test fun aFlatWidgetHasOneRowWithTheSameButtons() {
+        val id = place()
+        fun rows(high: Int): Int {
+            resize(id, 340, high)
+            val root = shadowOf(manager).getViewFor(id)
+            tiles.values.forEach { assertTrue(root.findViewById<View>(it).hasOnClickListeners()) }
+            return tiles.values.map { root.findViewById<View>(it).parent }.toSet().size
+        }
+        assertEquals(1, rows(80))
+        assertEquals(2, rows(190))
+    }
+
+    @Test fun coloursAreTheAppsOwn() {
+        fun check(night: Boolean) {
+            val c = if (night) DarkColors else LightColors
+            val conf = Configuration(app.resources.configuration).apply { uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO }
+            val ctx = app.createConfigurationContext(conf)
+            mapOf(
+                R.color.widget_surface to c.surface, R.color.widget_label to c.label, R.color.widget_label_secondary to c.labelSecondary, R.color.widget_neutral_tint to c.secondary,
+                R.color.widget_safe to c.safeText, R.color.widget_safe_tint to c.safeTint, R.color.widget_owed to c.owedText,
+                R.color.widget_owed_tint to c.owedTint, R.color.widget_review to c.reviewText, R.color.widget_review_tint to c.reviewTint,
+            ).forEach { (id, token) -> assertEquals(app.resources.getResourceEntryName(id) + " night=$night", token, Color(ctx.getColor(id))) }
+            // The bars of past days have their own grey: visible on the card, and clearly quieter than today's.
+            fun lum(id: Int) = androidx.core.graphics.ColorUtils.calculateLuminance(ctx.getColor(id))
+            fun contrast(a: Int, b: Int) = (maxOf(lum(a), lum(b)) + .05) / (minOf(lum(a), lum(b)) + .05)
+            assertTrue("bars too faint, night=$night", contrast(R.color.widget_bar, R.color.widget_surface) > 1.8)
+            assertTrue("today doesn't stand out, night=$night", contrast(R.color.widget_bar, R.color.widget_label) > 3)
+        }
+        check(false); check(true)
+    }
+
+    private fun ViewGroup.everything(): List<View> = (0 until childCount).map { getChildAt(it) }.filter { it.visibility == View.VISIBLE }.flatMap { v -> listOf(v) + ((v as? ViewGroup)?.everything() ?: emptyList()) }
+
+    /** Draws the widget at a size and checks that nothing is cut, squeezed or on top of something else. */
+    private fun draw(file: String, wide: Int, high: Int, night: Boolean = false, scale: Float = 1f, shown: QuickAddWidget.Shown? = null): View {
+        val conf = Configuration(app.resources.configuration).apply { fontScale = scale; uiMode = if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO }
+        val ctx: Context = app.createConfigurationContext(conf)
+        val d = ctx.resources.displayMetrics.density
+        val parent = FrameLayout(ctx)
+        val root = QuickAddWidget.views(app, wide, high, shown).apply(ctx, parent) as ViewGroup
+        parent.addView(root, ViewGroup.LayoutParams(-1, -1))
+        repeat(2) { // shrinking to fit takes effect on the pass after the first measure
+            parent.measure(View.MeasureSpec.makeMeasureSpec((wide * d).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((high * d).toInt(), View.MeasureSpec.EXACTLY))
+            parent.layout(0, 0, parent.measuredWidth, parent.measuredHeight)
+        }
+        root.everything().forEach { v ->
+            val box = v.parent as ViewGroup
+            val name = "$file: ${(v as? TextView)?.text ?: if (v.id > 0) app.resources.getResourceEntryName(v.id) else v.javaClass.simpleName}"
+            assertTrue("$name sticks out", v.left >= box.paddingLeft && v.right <= box.width - box.paddingRight && v.top >= box.paddingTop && v.bottom <= box.height - box.paddingBottom)
+            if (v is TextView && v.text.isNotEmpty()) {
+                assertEquals(name, 1, v.layout.lineCount)
+                assertTrue("$name is wider than its place", v.layout.getLineWidth(0) <= v.width - v.paddingStart - v.paddingEnd)
+                assertTrue("$name is higher than its place", v.layout.height <= v.height)
+                // Only a name the user typed may end in dots.
+                if (!app.resources.getResourceEntryName(v.id).matches(Regex("widget_wallet._name"))) assertEquals(name, 0, v.layout.getEllipsisCount(0))
+            }
+        }
+        root.everything().filterIsInstance<LinearLayout>().plus(root as LinearLayout).forEach { l ->
+            val parts = (0 until l.childCount).map { l.getChildAt(it) }.filter { it.visibility == View.VISIBLE }
+            parts.zipWithNext().forEach { (a, b) -> assertTrue("$file: parts overlap", if (l.orientation == LinearLayout.VERTICAL) a.bottom <= b.top else a.right <= b.left) }
+        }
+        tiles.values.forEach { assertTrue("$file: button too small", root.findViewById<View>(it).let { v -> v.height >= 48 * d && v.width >= 38 * d }) }
+        val picture = Bitmap.createBitmap(parent.width, parent.height, Bitmap.Config.ARGB_8888)
+        parent.draw(Canvas(picture).apply { drawColor(0xFF8296AB.toInt()) }) // a wallpaper behind the rounded corners
+        File("build/outputs/roborazzi").apply { mkdirs() }.resolve("real-widget-$file.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return root
+    }
+
+    @Test fun buttonsFitAtEverySize() = both { l ->
+        draw("grid-$l", 340, 190)
+        draw("grid-dark-$l", 340, 190, night = true)
+        draw("row-$l", 340, 90)
+        for (wide in listOf(250, 300, 412)) for (high in listOf(60, 100, 145, 220, 400)) draw("sizes", wide, high, scale = 1.5f)
+    }
+
+    private fun both(block: (Language) -> Unit) = Language.entries.forEach { AppLanguage.current = it; block(it) }
+    private fun wallets(n: Int) = listOf("BCA" to "Rp 1.240.000", "Cash" to "Rp 85.000", "GoPay" to "Rp 62.500", "Tabungan Bersama Anak Kos" to "Rp 9.999.999.999.999", "OVO" to "Rp 0", "Dana" to "Rp 1", "Jago" to "Rp 2")
+        .take(n).map { (name, money) -> AccountRowUi(name, name, "", money, true) }
+
+    @Test fun amountsFitAtEverySize() = both { l ->
+        val t = l == Language.English
+        val week = listOf(.45f, .3f, .65f, 1f, 0f, .02f, .36f).zip(if (t) "WTFSSMT".toList() else "RKJSMSS".toList()) { share, day -> DaySpendUi("$day", share, "") }
+        val home = DemoData.home.copy(safeToSpend = "Rp 937.500", todayLine = if (t) "Spent today Rp 35.000" else "Keluar hari ini Rp 35.000", week = week, short = false)
+        val usual = QuickAddWidget.Shown(home, wallets(3))
+        draw("money-$l", 340, 190, shown = usual)
+        draw("money-dark-$l", 340, 190, night = true, shown = usual)
+        draw("tall-$l", 340, 290, shown = usual)
+        draw("tall-dark-$l", 340, 290, night = true, shown = usual)
+        val long = home.copy(safeToSpend = "Rp 9.999.999.999.999", todayLine = if (t) "Spent today Rp 9.999.999.999.999" else "Keluar hari ini Rp 9.999.999.999.999")
+        for (wide in listOf(250, 289, 290, 340, 412)) for (high in listOf(60, 120, 132, 133, 149, 150, 201, 202, 261, 262, 322, 420)) for (n in listOf(1, 2, 3, 7)) {
+            draw("sizes", wide, high, scale = 1.5f, shown = QuickAddWidget.Shown(long, wallets(n)))
+        }
+        draw("small-$l", 250, 133, scale = 1.5f, shown = QuickAddWidget.Shown(long, wallets(2)))
+        draw("many-$l", 300, 300, scale = 1.3f, shown = QuickAddWidget.Shown(long, wallets(7)))
+    }
+
+    @Test fun aLongerDayHasALongerBarAndAnEmptyDayADot() {
+        val week = listOf(0f, .02f, .5f, 1f, 0f, 0f, .75f).map { DaySpendUi("M", it, "") }
+        val root = draw("bars", 340, 190, shown = QuickAddWidget.Shown(DemoData.home.copy(week = week, todayLine = "x"), wallets(1)))
+        val d = root.resources.displayMetrics.density
+        // Counted on the picture itself: coloured pixels in the middle of each bar.
+        val tall = listOf(R.id.widget_day0, R.id.widget_day1, R.id.widget_day2, R.id.widget_day3, R.id.widget_day4, R.id.widget_day5, R.id.widget_day6).map { id ->
+            val bar = root.findViewById<View>(id)
+            val picture = Bitmap.createBitmap(bar.width, bar.height, Bitmap.Config.ARGB_8888).also { bar.draw(Canvas(it)) }
+            (0 until bar.height).count { android.graphics.Color.alpha(picture.getPixel(bar.width / 2, it)) > 128 } / d
+        }
+        listOf(8f, 12f, 25f, 50f, 8f, 8f, 37.5f).zip(tall).forEachIndexed { i, (want, got) -> assertEquals("day $i of $tall", want, got, 1f) }
+    }
+
+    @Test fun walletsAreListedUntilTheRoomIsFull() {
+        fun names(high: Int, n: Int): List<String> {
+            val root = draw("sizes", 340, high, shown = QuickAddWidget.Shown(DemoData.home, wallets(n)))
+            return listOf(R.id.widget_wallet0_name, R.id.widget_wallet1_name, R.id.widget_wallet2_name, R.id.widget_wallet3_name, R.id.widget_wallet4_name).mapNotNull { root.findViewById<View>(it) }
+                .filter { (it.parent as View).visibility == View.VISIBLE }.map { (it as TextView).text.toString() }
+        }
+        assertEquals(emptyList<String>(), names(190, 3))
+        assertEquals(listOf("BCA", "Cash", "GoPay"), names(290, 3))
+        assertEquals(listOf("BCA", "Cash", "5 more accounts"), names(290, 7))
+        assertEquals(listOf("BCA", "Cash", "GoPay", "Tabungan Bersama Anak Kos", "3 more accounts"), names(400, 7))
+    }
+
+    @Test fun showsWhatHomeShowsAndFollowsEveryChange() {
+        val id = place()
+        resize(id, 340, 290)
+        fun view() = shadowOf(manager).getViewFor(id)
+        fun shown() = listOf(R.id.widget_safe, R.id.widget_today, R.id.widget_wallet0_name, R.id.widget_wallet0_amount).map { text(view(), it) }
+        fun bars() = listOf(R.id.widget_day5, R.id.widget_day6).map { view().findViewById<ProgressBar>(it).progress }
+        assertEquals("no account: buttons only", listOf(null, null, null, null), shown())
+        addCash()
+        assertEquals(listOf("Rp 100.000", "Nothing spent today", "Cash", "Rp 100.000"), shown())
+        assertEquals(listOf(0, 0), bars())
+        act { app.controller.save(EntryDraft(EntryKind.Expense, "35000", "Lunch", "cat-food", app.controller.state.value!!.form!!.defaultAccountId), it) }
+        assertEquals(listOf("Rp 65.000", "Spent today Rp 35.000", "Cash", "Rp 65.000"), shown())
+        assertEquals(listOf(0, 1000), bars())
+        assertTrue(view().findViewById<View>(R.id.widget_week).contentDescription.endsWith("Yesterday Rp 0, Today Rp 35.000"))
+        act { app.controller.setReserve("80000", it) }
+        assertEquals(listOf("Rp 15.000", "Spent today Rp 35.000", "Cash", "Rp 65.000"), shown())
+        assertEquals("Short by", text(view(), R.id.widget_safe_title))
+        view().findViewById<View>(R.id.widget_money).performClick()
+        assertNull("the amounts open Home, not a form", QuickAddWidget.opens(shadowOf(app).nextStartedActivity.action))
+    }
+
+    @Test fun amountsCanBeHiddenInSettings() {
+        addCash()
+        val id = place()
+        assertEquals("Rp 100.000", text(shadowOf(manager).getViewFor(id), R.id.widget_safe))
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitText("You can spend")
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Settings")).performClick()
+            waitText("Home screen widget")
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Show amounts on the widget")).performSemanticsAction(SemanticsActions.OnClick) // the bar at the bottom may cover it
+            compose.waitForIdle()
+        }
+        assertNull(text(shadowOf(manager).getViewFor(id), R.id.widget_safe))
+        assertEquals("Expense", words(shadowOf(manager).getViewFor(id))[1])
+        QuickAddWidget().onUpdate(app, manager, intArrayOf(id)); settle()
+        assertNull("still hidden after the regular update", text(shadowOf(manager).getViewFor(id), R.id.widget_safe))
+    }
+
+    @Test fun followsTheLanguageOfTheAppAndOfThePhone() {
+        val id = place()
+        assertEquals(listOf("Scan", "Expense", "Income", "Loan", "Transfer", "Bill"), words(shadowOf(manager).getViewFor(id)))
+        val indonesian = listOf("Pindai", "Keluar", "Masuk", "Utang", "Transfer", "Tagihan")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitText("Add your first account")
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Settings")).performClick()
+            waitText("Language / Bahasa")
+            compose.onNodeWithText("Indonesia").performClick()
+            waitText("Pengaturan")
+        }
+        assertEquals(indonesian, words(shadowOf(manager).getViewFor(id)))
+
+        app.look.language = LanguageChoice.Phone
+        RuntimeEnvironment.setQualifiers("+en-rUS")
+        app.sendBroadcast(Intent(Intent.ACTION_LOCALE_CHANGED)); shadowOf(Looper.getMainLooper()).idle(); settle()
+        assertEquals("Expense", words(shadowOf(manager).getViewFor(id))[1])
+        RuntimeEnvironment.setQualifiers("+in-rID")
+        app.sendBroadcast(Intent(Intent.ACTION_LOCALE_CHANGED)); shadowOf(Looper.getMainLooper()).idle(); settle()
+        assertEquals(indonesian, words(shadowOf(manager).getViewFor(id)))
+    }
+
+    private fun shows(t: String) = compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty()
+    private fun waitText(t: String) = compose.waitUntil(20_000) { shows(t) }
+    private fun addCash() = act { app.controller.addAccount("Cash", AccountKindUi.Cash, "100000", true, it) }
+    private val BILL = "Until it's paid, a bill due this period is taken off what you can spend."
+    private val only = mapOf(
+        QuickOpen.Scan to "Add a receipt", QuickOpen.Expense to "What for", QuickOpen.Income to "Where from", QuickOpen.Loan to "Lent to",
+        QuickOpen.Transfer to "To move money you need a second account. Add one in Settings.", QuickOpen.Bill to BILL,
+    )
+
+    @Test fun aTapOpensTheRightFormFromAColdStart() {
+        addCash()
+        QuickOpen.entries.forEach { what ->
+            ActivityScenario.launch<MainActivity>(tap(what)).use {
+                waitText(only.getValue(what)); compose.waitForIdle()
+                (only - what).forEach { (other, text) -> assertTrue("$what also shows $other", !shows(text)) }
+            }
+        }
+    }
+
+    @Test fun aTapWhileTheAppIsOpenChangesTheFormButKeepsAHalfTypedOne() {
+        addCash()
+        // Not ActivityScenario: it finds its activity by the first intent and never closes once a second one arrives.
+        Robolectric.buildActivity(MainActivity::class.java, tap(QuickOpen.Expense)).setup().use { s ->
+            waitText("What for")
+            compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("35000")
+            waitText("35.000")
+            fun again(what: QuickOpen) { s.newIntent(tap(what)); compose.waitForIdle() }
+            again(QuickOpen.Expense)
+            assertTrue("typed amount lost", shows("35.000"))
+            again(QuickOpen.Income); waitText("Where from")
+            compose.waitUntil(5_000) { !shows("What for") }
+            assertTrue("amount carried over", !shows("35.000"))
+            again(QuickOpen.Scan); waitText("Add a receipt")
+            compose.waitUntil(5_000) { !shows("Where from") }
+        }
+    }
+
+    @Test fun reopeningFromRecentsOrRotatingOpensNothing() {
+        addCash()
+        ActivityScenario.launch<MainActivity>(tap(QuickOpen.Bill).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)).use {
+            waitText("You can spend"); compose.waitForIdle()
+            assertTrue(!shows(BILL))
+        }
+        ActivityScenario.launch<MainActivity>(tap(QuickOpen.Bill)).use { s ->
+            waitText(BILL)
+            compose.onNodeWithText("Cancel").performClick()
+            compose.waitUntil(5_000) { !shows(BILL) }
+            s.recreate(); waitText("You can spend"); compose.waitForIdle()
+            assertTrue(!shows(BILL))
+        }
+    }
+
+    @Test fun beforeTheFirstAccountAnEntryStartsWithTheAccount() {
+        ActivityScenario.launch<MainActivity>(tap(QuickOpen.Expense)).use {
+            waitText("Cancel"); compose.waitForIdle()
+            assertTrue(!shows("What for"))
+        }
+    }
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Home screen draws the widget, so it can't read the Compose theme. Same values as Color.kt; QuickAddWidgetTest compares them. -->
+<resources>
+    <color name="widget_surface">#FFFFFFFF</color>
+    <color name="widget_label">#FF1D1D1F</color>
+    <color name="widget_label_secondary">#FF5E5E63</color>
+    <color name="widget_neutral_tint">#FFEFEFF4</color>
+    <color name="widget_safe">#FF17703C</color>
+    <color name="widget_safe_tint">#1F1E8E4E</color>
+    <color name="widget_owed">#FF5856D6</color>
+    <color name="widget_owed_tint">#1F5856D6</color>
+    <color name="widget_review">#FF9A4A06</color>
+    <color name="widget_review_tint">#1FD97706</color>
+    <color name="widget_bar">#FFBDBDC3</color>
+</resources>

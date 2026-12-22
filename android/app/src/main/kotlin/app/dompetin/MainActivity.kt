@@ -20,12 +20,15 @@ import androidx.compose.ui.Modifier
 import app.dompetin.designsystem.DompetinTheme
 import app.dompetin.ui.AppActions
 import app.dompetin.ui.DompetinShell
+import app.dompetin.ui.OpenRequest
 import app.dompetin.ui.SharedNotice
+import app.dompetin.widget.QuickAddWidget
 import java.io.IOException
 
 /** The real app: every number on screen comes from the Rust engine over the Room ledger. */
 class MainActivity : ComponentActivity() {
     private var shared by mutableStateOf<SharedNotice?>(null)
+    private var open by mutableStateOf<OpenRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,8 +43,9 @@ class MainActivity : ComponentActivity() {
             onAccept = {}, onUndoAccept = {}, onScan = null, onUpload = null,
             onPartialPay = {}, onMarkRepaid = {}, ledger = controller, receipts = controller,
         )
-        if (savedInstanceState == null) handleShare(intent)
+        if (savedInstanceState == null) { handleShare(intent); handleWidget(intent) }
         var language by mutableStateOf(app.look.language)
+        var widgetMoney by mutableStateOf(app.look.widgetMoney)
         setContent {
             val ui by controller.state.collectAsState()
             val current = ui
@@ -49,13 +53,15 @@ class MainActivity : ComponentActivity() {
                 DompetinTheme(isSystemInDarkTheme()) { Box(Modifier.fillMaxSize().background(DompetinTheme.colors.canvas)) }
             } else {
                 DompetinShell(
-                    current, actions, versionName = version, shared = shared,
+                    current, actions, versionName = version, shared = shared, open = open,
                     initialTheme = app.look.theme, onTheme = { app.look.theme = it },
+                    widgetMoney = widgetMoney, onWidgetMoney = { widgetMoney = it; app.look.widgetMoney = it; QuickAddWidget.updateAll(this) },
                     language = language,
                     onLanguage = {
                         language = it
                         app.look.language = it
                         app.look.applyLanguage(phone)
+                        QuickAddWidget.updateAll(this)
                         controller.refreshAsync() // names, dates and sentences the controller prepared
                     },
                 )
@@ -67,6 +73,13 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleShare(intent)
+        handleWidget(intent)
+    }
+
+    /** A button on the Home screen widget. Reopening the app from Recents repeats its last intent: that is not a tap. */
+    private fun handleWidget(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        open = OpenRequest((open?.seq ?: 0) + 1, QuickAddWidget.opens(intent.action) ?: return)
     }
 
     /**

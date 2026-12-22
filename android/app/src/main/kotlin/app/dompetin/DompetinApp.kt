@@ -12,7 +12,11 @@ import app.dompetin.database.BackupStore
 import app.dompetin.database.DompetinDatabase
 import app.dompetin.database.LedgerRepository
 import app.dompetin.ui.LookPrefs
+import app.dompetin.widget.QuickAddWidget
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.io.File
 
 /** Process-wide singletons. Plain manual wiring until a DI framework is justified (ADR required). */
@@ -35,5 +39,9 @@ class DompetinApp : Application() {
 
     /** Lives as long as the process, so screen state survives rotation; the ledger itself is in Room. */
     val controller: AppController by lazy { AppController(repository, engine, MainScope(), backups = backups, place = AndroidBackupPlace(this),
-            receipts = receipts, receiptFiles = AndroidReceiptFiles(this), ocr = MlKitReceiptOcr()).also { it.start() } }
+            receipts = receipts, receiptFiles = AndroidReceiptFiles(this), ocr = MlKitReceiptOcr()).also {
+            it.start()
+            // The widget shows what Home shows, as soon as it changes.
+            MainScope().launch { it.state.map { s -> s?.let { u -> u.home to u.settings?.accounts } }.distinctUntilChanged().collect { shown -> if (shown != null) QuickAddWidget.updateAll(this@DompetinApp) } }
+        } }
 }

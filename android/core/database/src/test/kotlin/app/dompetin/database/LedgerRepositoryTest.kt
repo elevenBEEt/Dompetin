@@ -294,4 +294,21 @@ class LedgerRepositoryTest {
         assertEquals(500_000L, r.income.minor)
         assertEquals("Food", r.spendingByCategory.single().label)
     }
+
+    @Test
+    fun spendingOfTheLastDaysCountsWholeLocalDays() = runBlocking {
+        val day = 86_400_000L
+        now = 20 * day + 60_000 // one minute into day 20
+        suspend fun at(id: String, kind: TxKind, amount: Long, time: Long, to: String? = null) = repo.post(input(id, kind, amount, "cash", to).copy(occurredAt = time))
+        at("old", TxKind.Expense, 1_000, 18 * day - 1) // the last moment of day 17
+        at("a", TxKind.Expense, 20_000, 18 * day) // the first moment of day 18
+        at("b", TxKind.Expense, 5_000, 19 * day - 1)
+        at("refund", TxKind.Refund, 2_000, 18 * day + 5)
+        at("today", TxKind.Expense, 7_000, 20 * day)
+        at("income", TxKind.Income, 90_000, 20 * day)
+        at("move", TxKind.Transfer, 30_000, 20 * day, "wallet")
+        assertEquals(listOf(23_000L, 0L, 7_000L), repo.spentByDay(3).map { it.minor })
+        repo.void("today")
+        assertEquals(listOf(23_000L, 0L, 0L), repo.spentByDay(3).map { it.minor })
+    }
 }

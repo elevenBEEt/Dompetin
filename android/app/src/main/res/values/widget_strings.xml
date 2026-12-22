@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Read by the phone itself (the widget list and its preview). On the Home screen the words come from tr(), in the app's language. -->
+<resources>
+    <string name="widget_name">Quick add</string>
+    <string name="widget_description">See what you can spend, scan a receipt or add an entry.</string>
+    <string name="widget_scan">Scan</string>
+    <string name="widget_expense">Expense</string>
+    <string name="widget_income">Income</string>
+    <string name="widget_loan">Loan</string>
+    <string name="widget_transfer">Transfer</string>
+    <string name="widget_bill">Bill</string>
+    <string name="widget_safe">You can spend</string>
+    <string name="widget_no_amount" translatable="false">Rp •••</string>
+</resources>

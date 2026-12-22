@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="widget_radius">28dp</dimen>
+    <style name="WidgetTile">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:gravity">center</item>
+        <item name="android:background">@drawable/widget_press_tile</item>
+    </style>
+    <style name="WidgetIcon">
+        <item name="android:layout_width">40dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:padding">10dp</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <!-- Shrinks to fit: long words, narrow widgets and large text settings. -->
+    <style name="WidgetLabel">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">20dp</item>
+        <item name="android:layout_marginTop">3dp</item>
+        <item name="android:paddingStart">2dp</item>
+        <item name="android:paddingEnd">2dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">7dp</item>
+        <item name="android:autoSizeMaxTextSize">13sp</item>
+        <item name="android:autoSizeStepGranularity">0.5sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/widget_label</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <!-- One row of six: smaller, and the same size whatever the text setting, so the words stay alike. -->
+    <style name="WidgetIcon.Row">
+        <item name="android:layout_width">36dp</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:padding">8dp</item>
+    </style>
+    <style name="WidgetLabel.Row">
+        <item name="android:layout_height">16dp</item>
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:paddingStart">1dp</item>
+        <item name="android:paddingEnd">1dp</item>
+        <item name="android:autoSizeMaxTextSize">11dp</item>
+    </style>
+    <!-- The money lines. Fixed heights and shrinking text, so a long amount or large text never pushes the buttons out. -->
+    <style name="WidgetLine">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">17dp</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">7dp</item>
+        <item name="android:autoSizeMaxTextSize">13sp</item>
+        <item name="android:autoSizeStepGranularity">0.5dp</item>
+        <item name="android:textColor">@color/widget_label_secondary</item>
+    </style>
+    <style name="WidgetLine.Big">
+        <item name="android:layout_height">36dp</item>
+        <item name="android:autoSizeMaxTextSize">28sp</item>
+        <item name="android:letterSpacing">-0.02</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/widget_label</item>
+    </style>
+    <style name="WidgetDay">
+        <item name="android:layout_width">14dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:gravity">center_horizontal</item>
+    </style>
+    <style name="WidgetBar" parent="android:Widget.ProgressBar.Horizontal">
+        <item name="android:layout_width">8dp</item>
+        <item name="android:layout_height">50dp</item>
+        <item name="android:minHeight">50dp</item>
+        <item name="android:maxHeight">50dp</item>
+        <item name="android:minWidth">8dp</item>
+        <item name="android:max">1000</item>
+        <item name="android:progressDrawable">@drawable/widget_bar</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <style name="WidgetDayName">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">14dp</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textSize">10dp</item>
+        <item name="android:textColor">@color/widget_label_secondary</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <style name="WidgetWallet">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">30dp</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:visibility">gone</item>
+    </style>
+    <style name="WidgetWalletName">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">22dp</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textSize">14dp</item>
+        <item name="android:textColor">@color/widget_label</item>
+    </style>
+    <style name="WidgetWalletAmount" parent="WidgetWalletName">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_weight">0</item>
+        <item name="android:layout_marginStart">12dp</item>
+        <item name="android:gravity">end|center_vertical</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+</resources>

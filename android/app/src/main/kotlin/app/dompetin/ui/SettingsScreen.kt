@@ -50,6 +50,8 @@ fun SettingsScreen(
     actions: SettingsActions? = null,
     language: LanguageChoice = LanguageChoice.Phone,
     onLanguage: ((LanguageChoice) -> Unit)? = null,
+    widgetMoney: Boolean = true,
+    onWidgetMoney: ((Boolean) -> Unit)? = null,
 ) {
     val c = DompetinTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -181,6 +183,18 @@ fun SettingsScreen(
             Txt(tr("Theme", "Tema"), DompetinType.button, c.label)
             Txt(tr("System follows your phone's light or dark setting.", "Sistem mengikuti pengaturan terang atau gelap di HP kamu."), DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
             SegmentedControl(listOf(tr("System", "Sistem"), tr("Light", "Terang"), tr("Dark", "Gelap")), theme.ordinal, { onTheme(ThemeChoice.entries[it]) })
+        }
+        if (onWidgetMoney != null) {
+            SectionTitle(tr("Home screen widget", "Widget layar utama"))
+            Card {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                        Txt(tr("Show amounts", "Tampilkan jumlah uang"), DompetinType.button, c.label)
+                        Txt(tr("Anyone who sees your Home screen can read them. Off, the widget has only the buttons.", "Siapa pun yang melihat layar utamamu bisa membacanya. Kalau dimatikan, widget hanya berisi tombol."), DompetinType.caption13, c.labelSecondary)
+                    }
+                    DompetinSwitch(widgetMoney, onWidgetMoney, tr("Show amounts on the widget", "Tampilkan jumlah uang di widget"))
+                }
+            }
         }
         SectionTitle(tr("Privacy", "Privasi"))
         Card {

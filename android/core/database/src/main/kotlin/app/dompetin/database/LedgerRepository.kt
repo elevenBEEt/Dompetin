@@ -338,6 +338,15 @@ class LedgerRepository(
     /** Period report for any range (Stats period selector). */
     suspend fun report(period: Period): PeriodReport = engine.periodReport(postedLedger(), Money.idr(0), period)
 
+    /** What was spent on each of the last [days] days, oldest first, today last. */
+    suspend fun spentByDay(days: Int): List<Money> {
+        val today = today()
+        val names = categoryNames()
+        // A day more than asked for: the exact day depends on the time zone and is decided below.
+        val recent = db.transactions().postedSince(clock() - (days + 1) * 86_400_000L).map { it.toLedger(names, dayOf(it.transactionDate)) }
+        return (today - days + 1..today).map { engine.periodReport(recent, Money.idr(0), Period(it, it)).spent }
+    }
+
     companion object {
         const val KEY_RESERVE = "savings_reserve_minor"
         const val KEY_PERIOD = "safe_period"

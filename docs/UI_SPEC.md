@@ -106,3 +106,11 @@ Checked by `everyLabelFits…` (all screens, both languages, 360dp, 1.0× and 1.
 ## The big number (0.8.1, approved by the user: "Safe to Spend" was confusing)
 Label "You can spend" / "Bisa dipakai"; under the daily line, what was set aside and for what, or a link to add bills when none
 exist. Below zero: "Short by" and the missing amount, no daily line. PRD, engine and code keep the name Safe to Spend.
+
+## Home screen widget (0.9.0, not in the mockup; asked for by the user, ADR 0014)
+Same card, colours and round icon plates as Home. Scan is the only solid button; today's bar is the only dark one.
+- Amount 28sp bold, lines 13sp; both shrink to fit. Bars 8dp wide, up to 50dp high; an empty day is a dot, a small amount at least 12dp.
+- Buttons: plate 36dp, word 11dp, six in a row (Scan, Expense, Income, Loan, Transfer, Bill). Amounts hidden: two rows of three, plate 40dp.
+- Accounts: 30dp a line in a `secondary` box, corner 16. Card corner: the phone's own widget radius (28dp before Android 12).
+- Height (dp): under 133 buttons only; from 150 also "Spent today" and the bars; from 172 + 30 a line the accounts, once all or three fit.
+  Under 290 wide the bars go. On the narrowest size a button is about 39dp wide (under the 48dp rule); at the default size over 48dp.

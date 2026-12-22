@@ -91,6 +91,12 @@ private val draftSaver = listSaver<EntryDraft?, String?>(
 /** Result of an image shared into the app; a new instance (new [seq]) shows again even with the same text. */
 data class SharedNotice(val seq: Int, val message: String, val openInbox: Boolean)
 
+/** What a button on the Home screen widget opens. */
+enum class QuickOpen { Scan, Expense, Income, Loan, Transfer, Bill }
+
+/** One tap on the widget; a new instance (new [seq]) opens again even for the same button. */
+data class OpenRequest(val seq: Int, val what: QuickOpen)
+
 /** Everything the ledger sheet shows, kept together so the sheet leaves with the contents it had. */
 private data class LedgerTarget(val route: String, val draft: EntryDraft?, val detail: TxDetailUi?)
 
@@ -117,16 +123,20 @@ fun DompetinShell(
     /** null hides the language setting (the demo is English only). */
     onLanguage: ((LanguageChoice) -> Unit)? = null,
     shared: SharedNotice? = null,
+    open: OpenRequest? = null,
+    widgetMoney: Boolean = true,
+    /** null hides the widget setting (the demo has no widget). */
+    onWidgetMoney: ((Boolean) -> Unit)? = null,
 ) {
     var theme by rememberSaveable { mutableStateOf(initialTheme) }
     val dark = when (theme) { ThemeChoice.System -> isSystemInDarkTheme(); ThemeChoice.Light -> false; ThemeChoice.Dark -> true }
     DompetinTheme(dark) {
-        ShellContent(ui, actions, theme, { theme = it; onTheme(it) }, language, onLanguage, versionName, notice, initialTab, initialReviewId, shared)
+        ShellContent(ui, actions, theme, { theme = it; onTheme(it) }, language, onLanguage, versionName, notice, initialTab, initialReviewId, shared, open, widgetMoney, onWidgetMoney)
     }
 }
 
 @Composable
-private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit, language: LanguageChoice, onLanguage: ((LanguageChoice) -> Unit)?, versionName: String, notice: String?, initialTab: Int, initialReviewId: String?, shared: SharedNotice?) {
+private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit, language: LanguageChoice, onLanguage: ((LanguageChoice) -> Unit)?, versionName: String, notice: String?, initialTab: Int, initialReviewId: String?, shared: SharedNotice?, open: OpenRequest?, widgetMoney: Boolean, onWidgetMoney: ((Boolean) -> Unit)?) {
     val c = DompetinTheme.colors
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -251,6 +261,22 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     // The scan button asks how: camera or gallery (like a QRIS scanner's gallery button).
     var addSheet by rememberSaveable { mutableStateOf(false) }
     BackHandler(addSheet) { addSheet = false }
+    // A button on the Home screen widget: its form, on top of whatever was open.
+    LaunchedEffect(open) {
+        val what = open?.what ?: return@LaunchedEffect
+        reviewId = null; receiptId = null; addSheet = false; closeFileSheet()
+        val kind = when (what) {
+            QuickOpen.Scan -> { route = null; addSheet = true; return@LaunchedEffect }
+            QuickOpen.Bill -> { route = "bill"; return@LaunchedEffect }
+            QuickOpen.Expense -> EntryKind.Expense
+            QuickOpen.Income -> EntryKind.Income
+            QuickOpen.Loan -> EntryKind.Lent
+            QuickOpen.Transfer -> EntryKind.Transfer
+        }
+        if (ui.home.needsSetup) route = "account"
+        // The same new entry is still open, maybe half typed: it stays as it is.
+        else if (route != "entry" || draft?.kind != kind || draft?.editingId != null || draft?.duplicate == true) openEntry(EntryDraft(kind = kind))
+    }
     val onScan: (() -> Unit)? = if (receiptActions != null) { { addSheet = true } } else actions.onScan
     val onUpload: (() -> Unit)? = if (receiptActions != null) ::upload else actions.onUpload
     // The open receipt is re-read whenever the queue changes (e.g. it finished reading while the sheet was open).
@@ -328,7 +354,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                                     onRemoveBookmark = { b -> l.removeBookmark(b.id) { err -> toast = if (err != null) ToastUi(err, null) else ToastUi(tr("Bookmark removed", "Tanda dihapus")) { l.undoRemoveBookmark(b.id); toast = null } } },
                                     onExportCsv = { saveCsv.launch("dompetin-entries-${LocalDate.now()}.csv") },
                                 )
-                            }, language, onLanguage)
+                            }, language, onLanguage, widgetMoney, onWidgetMoney)
                             TAB_HOME -> HomeScreen(
                                 ui.home, filter, { filter = it }, onAdd = if (ledger != null) { k -> openEntry(EntryDraft(kind = k)) } else null,
                                 onRow = if (ledger != null) { row -> if (ui.details.containsKey(row.id)) route = "detail:${row.id}" } else null,

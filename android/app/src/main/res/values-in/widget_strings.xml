@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Read by the phone itself (the widget list and its preview). On the Home screen the words come from tr(), in the app's language. -->
+<resources>
+    <string name="widget_name">Catat cepat</string>
+    <string name="widget_description">Lihat uang yang bisa dipakai, pindai struk, atau tambah catatan.</string>
+    <string name="widget_scan">Pindai</string>
+    <string name="widget_expense">Keluar</string>
+    <string name="widget_income">Masuk</string>
+    <string name="widget_loan">Utang</string>
+    <string name="widget_transfer">Transfer</string>
+    <string name="widget_bill">Tagihan</string>
+    <string name="widget_safe">Bisa dipakai</string>
+</resources>

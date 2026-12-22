@@ -1,6 +1,13 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.9.0 – 2026-12-22
+- **Home screen widget**: what you can spend, what you spent today, the last seven days as bars, and six buttons that open Dompetin
+  on that form (Scan, Expense, Income, Loan, Transfer, Bill). Drag it taller to see your accounts; flatter, and only the buttons stay.
+  It follows the app's language and the phone's light or dark mode, and changes as soon as an entry does.
+- Settings: "Show amounts" for the widget. Off, it has only the buttons.
+- Local test build: installs over 0.8.1.
+
 ## 0.8.1 – 2026-12-22
 - "Safe to Spend" is now called **You can spend** ("Bisa dipakai"). The calculation is the same.
 - Right under it: how much is set aside and for what ("Rp 800.000 set aside for bills").

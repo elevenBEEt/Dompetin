@@ -47,6 +47,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE status = 'Posted' ORDER BY transaction_date, id")
     suspend fun posted(): List<TransactionEntity>
 
+    @Query("SELECT * FROM transactions WHERE status = 'Posted' AND transaction_date >= :from ORDER BY transaction_date, id")
+    suspend fun postedSince(from: Long): List<TransactionEntity>
+
     /** Possible duplicates of a receipt: posted entries with exactly this amount, dated within [from, to] (epoch ms). */
     @Query("SELECT * FROM transactions WHERE status = 'Posted' AND amount_minor = :minor AND currency_code = :currency AND transaction_date BETWEEN :from AND :to ORDER BY transaction_date DESC LIMIT 5")
     suspend fun postedLike(minor: Long, currency: String, from: Long, to: Long): List<TransactionEntity>

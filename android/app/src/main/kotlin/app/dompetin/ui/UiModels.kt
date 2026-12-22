@@ -51,7 +51,14 @@ data class HomeUi(
     val noBills: Boolean = false,
     /** More is due than there is: [safeToSpend] is then the amount missing. */
     val short: Boolean = false,
+    /** The last seven days, today last (Home screen widget). */
+    val week: List<DaySpendUi> = emptyList(),
+    /** "Spent today Rp 35.000". */
+    val todayLine: String = "",
 )
+
+/** One day's spending: [share] of the biggest day, 0 when nothing was spent; [spoken] is for TalkBack. */
+data class DaySpendUi(val letter: String, val share: Float, val spoken: String)
 
 data class InboxItemUi(
     val id: String,

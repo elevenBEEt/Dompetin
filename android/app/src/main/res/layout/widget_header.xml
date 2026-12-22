@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_money" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/widget_press_header" android:baselineAligned="false" android:gravity="bottom" android:orientation="horizontal" android:paddingHorizontal="10dp">
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/widget_safe_title" style="@style/WidgetLine" android:text="@string/widget_safe" />
+        <TextView android:id="@+id/widget_safe" style="@style/WidgetLine.Big" android:text="@string/widget_no_amount" />
+        <TextView android:id="@+id/widget_today" style="@style/WidgetLine" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_week" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:orientation="horizontal">
+        <LinearLayout style="@style/WidgetDay">
+            <ProgressBar android:id="@+id/widget_day0" style="@style/WidgetBar" android:progress="560" />
+            <TextView android:id="@+id/widget_day0_name" style="@style/WidgetDayName" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetDay">
+            <ProgressBar android:id="@+id/widget_day1" style="@style/WidgetBar" android:progress="380" />
+            <TextView android:id="@+id/widget_day1_name" style="@style/WidgetDayName" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetDay">
+            <ProgressBar android:id="@+id/widget_day2" style="@style/WidgetBar" android:progress="700" />
+            <TextView android:id="@+id/widget_day2_name" style="@style/WidgetDayName" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetDay">
+            <ProgressBar android:id="@+id/widget_day3" style="@style/WidgetBar" android:progress="1000" />
+            <TextView android:id="@+id/widget_day3_name" style="@style/WidgetDayName" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetDay">
+            <ProgressBar android:id="@+id/widget_day4" style="@style/WidgetBar" android:progress="440" />
+            <TextView android:id="@+id/widget_day4_name" style="@style/WidgetDayName" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetDay">
+            <ProgressBar android:id="@+id/widget_day5" style="@style/WidgetBar" android:progress="300" />
+            <TextView android:id="@+id/widget_day5_name" style="@style/WidgetDayName" />
+        </LinearLayout>
+        <LinearLayout style="@style/WidgetDay">
+            <ProgressBar android:id="@+id/widget_day6" style="@style/WidgetBar" android:progressDrawable="@drawable/widget_bar_today" android:progress="360" />
+            <TextView android:id="@+id/widget_day6_name" style="@style/WidgetDayName" android:fontFamily="sans-serif-medium" android:textColor="@color/widget_label" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

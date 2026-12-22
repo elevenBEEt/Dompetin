@@ -47,6 +47,7 @@ import app.dompetin.ui.HistoryRowUi
 import app.dompetin.ui.HistoryType
 import app.dompetin.ui.HistoryUi
 import app.dompetin.ui.ChoiceUi
+import app.dompetin.ui.DaySpendUi
 import app.dompetin.ui.EntryDraft
 import app.dompetin.ui.EntryFormUi
 import app.dompetin.ui.EntryKind
@@ -244,6 +245,7 @@ class AppController(
         val netUp = net.minor >= 0
         val s = d.safe
         val short = s.safe.minor < 0
+        val days = repo.spentByDay(7)
         val safeText = fmt(if (short) engine.subtract(zero, s.safe) else s.safe)
         val home = HomeUi(
             safeToSpend = safeText,
@@ -274,6 +276,8 @@ class AppController(
             needsSetup = accounts.isEmpty(),
             monthActive = d.monthReport.income.minor != 0L || d.monthReport.spent.minor != 0L,
             hasOwed = d.owedToMe.minor != 0L,
+            week = week(days),
+            todayLine = if (days.last().minor > 0) tr("Spent today ${fmt(days.last())}", "Keluar hari ini ${fmt(days.last())}") else tr("Nothing spent today", "Belum ada pengeluaran hari ini"),
         )
 
         val owedToMe = d.iou.filter { it.owedToMe.minor > 0 }.map { b ->
@@ -339,6 +343,16 @@ class AppController(
 
         val cards = receipts?.let { receiptCards(it, catNames, defaultAccount) }
         _state.value = AppUi(home, emptyList(), owed, stats(d), emptyList(), settings, form, details, receipts = cards)
+    }
+
+    private suspend fun week(days: List<Money>): List<DaySpendUi> {
+        val most = days.maxBy { it.minor }
+        val first = repo.today() - days.lastIndex
+        val names = tr("M,T,W,T,F,S,S", "S,S,R,K,J,S,M").split(",")
+        return days.mapIndexed { i, m ->
+            // A refund can make a day negative: nothing was spent then.
+            DaySpendUi(names[LocalDate.ofEpochDay(first + i).dayOfWeek.ordinal], if (m.minor <= 0) 0f else engine.ratioPermille(m, most) / 1000f, "${dayText(first + i)} ${fmt(m)}")
+        }
     }
 
     private fun row(t: TransactionEntity, cats: Map<String, String>, accounts: Map<String, String>): ActivityRowUi {
