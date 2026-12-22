@@ -9,6 +9,6 @@
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:description="@string/widget_description"
-    android:initialLayout="@layout/widget_grid"
+    android:initialLayout="@layout/widget_start"
     android:previewLayout="@layout/widget_money"
     android:updatePeriodMillis="10800000" />

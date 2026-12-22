@@ -3,7 +3,7 @@
     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
         <TextView android:id="@+id/widget_safe_title" style="@style/WidgetLine" android:text="@string/widget_safe" />
         <TextView android:id="@+id/widget_safe" style="@style/WidgetLine.Big" android:text="@string/widget_no_amount" />
-        <TextView android:id="@+id/widget_today" style="@style/WidgetLine" />
+        <TextView android:id="@+id/widget_today" style="@style/WidgetLine" android:text="@string/widget_today" />
     </LinearLayout>
     <LinearLayout android:id="@+id/widget_week" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:orientation="horizontal">
         <LinearLayout style="@style/WidgetDay">

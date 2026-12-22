@@ -1,5 +1,6 @@
 package app.dompetin.ui
 
+import android.widget.Toast
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.slideInHorizontally
@@ -103,6 +104,8 @@ private data class LedgerTarget(val route: String, val draft: EntryDraft?, val d
 private data class ToastUi(val message: String, val undo: (() -> Unit)?)
 
 private const val SETTINGS = -1
+/** Long enough for the sheet to slide away before the Home screen is touchable again. */
+private const val OVERLAY_LEAVES = 280L
 private const val TAB_HOME = 0
 private const val TAB_INBOX = 1
 private const val TAB_OWED = 2
@@ -127,16 +130,18 @@ fun DompetinShell(
     widgetMoney: Boolean = true,
     /** null hides the widget setting (the demo has no widget). */
     onWidgetMoney: ((Boolean) -> Unit)? = null,
+    /** Set when only the form of [open] is shown, over the phone's Home screen; called once it is closed. */
+    onOverlayDone: (() -> Unit)? = null,
 ) {
     var theme by rememberSaveable { mutableStateOf(initialTheme) }
     val dark = when (theme) { ThemeChoice.System -> isSystemInDarkTheme(); ThemeChoice.Light -> false; ThemeChoice.Dark -> true }
     DompetinTheme(dark) {
-        ShellContent(ui, actions, theme, { theme = it; onTheme(it) }, language, onLanguage, versionName, notice, initialTab, initialReviewId, shared, open, widgetMoney, onWidgetMoney)
+        ShellContent(ui, actions, theme, { theme = it; onTheme(it) }, language, onLanguage, versionName, notice, initialTab, initialReviewId, shared, open, widgetMoney, onWidgetMoney, onOverlayDone)
     }
 }
 
 @Composable
-private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit, language: LanguageChoice, onLanguage: ((LanguageChoice) -> Unit)?, versionName: String, notice: String?, initialTab: Int, initialReviewId: String?, shared: SharedNotice?, open: OpenRequest?, widgetMoney: Boolean, onWidgetMoney: ((Boolean) -> Unit)?) {
+private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit, language: LanguageChoice, onLanguage: ((LanguageChoice) -> Unit)?, versionName: String, notice: String?, initialTab: Int, initialReviewId: String?, shared: SharedNotice?, open: OpenRequest?, widgetMoney: Boolean, onWidgetMoney: ((Boolean) -> Unit)?, onOverlayDone: (() -> Unit)?) {
     val c = DompetinTheme.colors
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -230,18 +235,24 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     var cameraFile by rememberSaveable { mutableStateOf<String?>(null) }
     var receiptId by rememberSaveable { mutableStateOf<String?>(null) }
     var receiptReview by remember { mutableStateOf<ReceiptReviewUi?>(null) }
-    fun importDone(err: String?) { toast = ToastUi(err ?: tr("Receipt added. Reading it now…", "Struk ditambahkan. Sedang dibaca…"), null); if (err == null) { tab = TAB_INBOX; settingsOpen = false } }
+    // Over the Home screen nothing else shows that something is still coming, so these keep it from closing.
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    val overlay = onOverlayDone != null
+    fun importDone(err: String?) { importing = false; if (overlay && err == null) return; toast = ToastUi(err ?: tr("Receipt added. Reading it now…", "Struk ditambahkan. Sedang dibaca…"), null); if (err == null) { tab = TAB_INBOX; settingsOpen = false } }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val path = cameraFile
         cameraFile = null
         if (path != null) {
             val file = java.io.File(path)
-            if (ok && receiptActions != null) receiptActions.importReceipt({ try { file.readBytes() } finally { file.delete() } }, ::importDone) else file.delete()
+            if (ok && receiptActions != null) receiptActions.importReceipt({ try { file.readBytes() } finally { file.delete() } }, ::importDone, { if (overlay) receiptId = it }).also { importing = true } else file.delete()
         }
     }
     // "Any image" request: the phone offers its own choice (Gallery / Files…), and Gallery opens straight to your photos.
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null && receiptActions != null) receiptActions.importReceipt({ (resolver.openInputStream(uri) ?: throw IOException("no stream")).use { it.readBytes() } }, ::importDone)
+        picking = false
+        if (uri != null && receiptActions != null) importing = true
+        if (uri != null && receiptActions != null) receiptActions.importReceipt({ (resolver.openInputStream(uri) ?: throw IOException("no stream")).use { it.readBytes() } }, ::importDone, { if (overlay) receiptId = it })
     }
     fun scan() {
         val file = runCatching { ReceiptCamera.newFile(context) }.getOrNull() ?: run { toast = ToastUi(tr("Not enough space for a photo.", "Ruang tidak cukup untuk foto."), null); return }
@@ -250,7 +261,8 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
         if (!launched) { cameraFile = null; file.delete(); toast = ToastUi(tr("No camera app found. Choose a photo instead.", "Aplikasi kamera tidak ditemukan. Pilih foto saja."), null) }
     }
     fun upload() {
-        if (runCatching { pickImage.launch("image/*") }.isFailure) toast = ToastUi(tr("No gallery or file app found on this phone.", "Tidak ada aplikasi galeri atau file di HP ini."), null)
+        picking = runCatching { pickImage.launch("image/*") }.isSuccess
+        if (!picking) toast = ToastUi(tr("No gallery or file app found on this phone.", "Tidak ada aplikasi galeri atau file di HP ini."), null)
     }
     // A receipt shared into Dompetin from another app (screenshot → Share → Dompetin) lands here.
     LaunchedEffect(shared) {
@@ -262,8 +274,10 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     var addSheet by rememberSaveable { mutableStateOf(false) }
     BackHandler(addSheet) { addSheet = false }
     // A button on the Home screen widget: its form, on top of whatever was open.
+    var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(open) {
         val what = open?.what ?: return@LaunchedEffect
+        opened = true
         reviewId = null; receiptId = null; addSheet = false; closeFileSheet()
         val kind = when (what) {
             QuickOpen.Scan -> { route = null; addSheet = true; return@LaunchedEffect }
@@ -293,7 +307,14 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     BackHandler(settingsOpen && !sheetVisible && route == null) { settingsOpen = false }
     BackHandler(tab != TAB_HOME && !settingsOpen && !sheetVisible && route == null) { tab = TAB_HOME }
 
-    LaunchedEffect(toast) { if (toast != null) { delay(5000); toast = null } }
+    LaunchedEffect(toast) {
+        val t = toast ?: return@LaunchedEffect
+        if (overlay) Toast.makeText(context.applicationContext, t.message, Toast.LENGTH_LONG).show() // outlives the form
+        else delay(5000)
+        toast = null
+    }
+    val overlayDone = overlay && opened && route == null && !addSheet && receiptId == null && cameraFile == null && !picking && !importing
+    LaunchedEffect(overlayDone) { if (overlayDone) { delay(OVERLAY_LEAVES); onOverlayDone?.invoke() } }
 
     fun accept(item: InboxItemUi) {
         actions.onAccept(item)
@@ -302,8 +323,8 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     }
 
     val pages = rememberSaveableStateHolder()
-    Box(Modifier.fillMaxSize().background(c.canvas)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Box(if (overlay) Modifier.fillMaxSize() else Modifier.fillMaxSize().background(c.canvas)) {
+        if (!overlay) Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 StoredLocallyPill()
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -391,7 +412,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
             }
         }
 
-        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!overlay) Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ToastHost(toast?.let { t -> ToastContent(t.message, if (t.undo != null) tr("Undo", "Batalkan") else null) { t.undo?.invoke() } })
             FloatingNav(
                 listOf(NavItem(tr("Home", "Beranda"), IconKind.Home), NavItem(tr("Receipts", "Struk"), IconKind.Inbox, badge = ui.receipts?.size ?: ui.inbox.size), NavItem(tr("Loans", "Utang"), IconKind.Users), NavItem(tr("Stats", "Statistik"), IconKind.Chart)),

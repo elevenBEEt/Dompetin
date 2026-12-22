@@ -1164,7 +1164,7 @@ class AppController(
         )
     }
 
-    override fun importReceipt(read: suspend () -> ByteArray, done: (String?) -> Unit) {
+    override fun importReceipt(read: suspend () -> ByteArray, done: (String?) -> Unit, added: (String) -> Unit) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val err = try {
                 val r = receiptRepo()
@@ -1173,6 +1173,7 @@ class AppController(
                 val id = UUID.randomUUID().toString()
                 val stored = files.store(id, bytes)
                 mutex.withLock { r.add(id, stored.fileName, stored.fingerprint); runCatching { refresh() } }
+                added(id)
                 null
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t

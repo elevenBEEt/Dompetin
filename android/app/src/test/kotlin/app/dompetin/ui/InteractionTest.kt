@@ -106,7 +106,7 @@ class InteractionTest {
     }
 
     private class NoReceipts : ReceiptActions {
-        override fun importReceipt(read: suspend () -> ByteArray, done: (String?) -> Unit) = Unit
+        override fun importReceipt(read: suspend () -> ByteArray, done: (String?) -> Unit, added: (String) -> Unit) = Unit
         override fun openReceipt(id: String, done: (ReceiptReviewUi?) -> Unit) = done(null)
         override fun acceptReceipt(id: String, draft: ReceiptDraft, done: (String?) -> Unit) = Unit
         override fun quickAcceptReceipt(id: String, done: (String?) -> Unit) = Unit

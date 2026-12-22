@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import app.dompetin.designsystem.DompetinTheme
 import app.dompetin.ui.AppActions
 import app.dompetin.ui.DompetinShell
-import app.dompetin.ui.OpenRequest
 import app.dompetin.ui.SharedNotice
 import app.dompetin.widget.QuickAddWidget
 import java.io.IOException
@@ -28,7 +27,6 @@ import java.io.IOException
 /** The real app: every number on screen comes from the Rust engine over the Room ledger. */
 class MainActivity : ComponentActivity() {
     private var shared by mutableStateOf<SharedNotice?>(null)
-    private var open by mutableStateOf<OpenRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,7 +41,7 @@ class MainActivity : ComponentActivity() {
             onAccept = {}, onUndoAccept = {}, onScan = null, onUpload = null,
             onPartialPay = {}, onMarkRepaid = {}, ledger = controller, receipts = controller,
         )
-        if (savedInstanceState == null) { handleShare(intent); handleWidget(intent) }
+        if (savedInstanceState == null) handleShare(intent)
         var language by mutableStateOf(app.look.language)
         var widgetMoney by mutableStateOf(app.look.widgetMoney)
         setContent {
@@ -53,7 +51,7 @@ class MainActivity : ComponentActivity() {
                 DompetinTheme(isSystemInDarkTheme()) { Box(Modifier.fillMaxSize().background(DompetinTheme.colors.canvas)) }
             } else {
                 DompetinShell(
-                    current, actions, versionName = version, shared = shared, open = open,
+                    current, actions, versionName = version, shared = shared,
                     initialTheme = app.look.theme, onTheme = { app.look.theme = it },
                     widgetMoney = widgetMoney, onWidgetMoney = { widgetMoney = it; app.look.widgetMoney = it; QuickAddWidget.updateAll(this) },
                     language = language,
@@ -73,13 +71,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleShare(intent)
-        handleWidget(intent)
-    }
-
-    /** A button on the Home screen widget. Reopening the app from Recents repeats its last intent: that is not a tap. */
-    private fun handleWidget(intent: Intent?) {
-        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        open = OpenRequest((open?.seq ?: 0) + 1, QuickAddWidget.opens(intent.action) ?: return)
     }
 
     /**
@@ -95,14 +86,14 @@ class MainActivity : ComponentActivity() {
         var left = uris.size
         var failed: String? = null
         uris.forEach { uri ->
-            controller.importReceipt({ (contentResolver.openInputStream(uri) ?: throw IOException("no stream")).use { it.readBytes() } }) { err ->
+            controller.importReceipt({ (contentResolver.openInputStream(uri) ?: throw IOException("no stream")).use { it.readBytes() } }, { err ->
                 if (err != null) failed = err
                 if (--left == 0) {
                     val ok = failed == null
                     val text = failed ?: if (uris.size == 1) tr("Receipt added. Reading it now…", "Struk ditambahkan. Sedang dibaca…") else tr("${uris.size} receipts added. Reading them now…", "${uris.size} struk ditambahkan. Sedang dibaca…")
                     shared = SharedNotice((shared?.seq ?: 0) + 1, text, ok || uris.size > 1)
                 }
-            }
+            })
         }
     }
 
@@ -115,6 +106,12 @@ class MainActivity : ComponentActivity() {
             )
             else -> (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)).orEmpty()
         }.filter { it.scheme == "content" }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Some phones don't let a widget start the app: opening Dompetin always brings it up to date.
+        if ((application as DompetinApp).controller.state.value != null) QuickAddWidget.updateAll(this)
     }
 
     override fun onResume() {

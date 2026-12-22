@@ -9,7 +9,7 @@ question: *how much can I safely spend?* No accounts, no cloud, no WebView.
 > UI strings, app id and all new docs. Application id: `io.github.elevenbeet.dompetin` (debug build adds `.debug`); Kotlin namespace stays `app.dompetin`.
 
 ## Status
-0.9.0 is being tested on the user's phone. Until they finish, only fix what they report. Next: 1.0, released only
+0.9.1 is being tested on the user's phone. Until they finish, only fix what they report. Next: 1.0, released only
 when the user says go. History: `docs/IMPLEMENTATION_STATUS.md`. Decisions: `docs/decisions/`.
 
 ## Authority (in order)

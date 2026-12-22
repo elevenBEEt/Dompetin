@@ -1,6 +1,14 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.9.1 – 2026-12-22
+- **The widget's buttons work over your Home screen**: only the form comes up, and saving or closing it brings you straight back.
+  Scan too: photo or gallery, reading, checking and saving. Close it early and the receipt waits in Receipts.
+- **Three widgets to choose from**: Overview, Overview with accounts, Buttons only (never shows amounts).
+- A widget with nothing to show says what to do ("Add your first account") instead of showing six lonely buttons.
+- Opening Dompetin always brings the widget up to date.
+- Local test build: installs over 0.9.0.
+
 ## 0.9.0 – 2026-12-22
 - **Home screen widget**: what you can spend, what you spent today, the last seven days as bars, and six buttons that open Dompetin
   on that form (Scan, Expense, Income, Loan, Transfer, Bill). Drag it taller to see your accounts; flatter, and only the buttons stay.

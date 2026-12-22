@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Read by the phone itself (the widget list and its preview). On the Home screen the words come from tr(), in the app's language. -->
 <resources>
-    <string name="widget_name">Quick add</string>
-    <string name="widget_description">See what you can spend, scan a receipt or add an entry.</string>
+    <string name="widget_name">Overview</string>
+    <string name="widget_description">What you can spend, your week, and buttons to scan or add an entry.</string>
     <string name="widget_scan">Scan</string>
     <string name="widget_expense">Expense</string>
     <string name="widget_income">Income</string>
@@ -11,4 +11,14 @@
     <string name="widget_bill">Bill</string>
     <string name="widget_safe">You can spend</string>
     <string name="widget_no_amount" translatable="false">Rp •••</string>
+    <string name="widget_accounts_name">Overview with accounts</string>
+    <string name="widget_accounts_description">The same, plus the balance of each account.</string>
+    <string name="widget_buttons_name">Buttons only</string>
+    <string name="widget_buttons_description">Scan a receipt or add an entry. Shows no amounts.</string>
+    <string name="widget_open">Open Dompetin</string>
+    <string name="widget_open_why">Then your money shows up here</string>
+    <string name="widget_today">Spent today</string>
+    <string name="widget_cash">Cash</string>
+    <string name="widget_bank">Bank</string>
+    <string name="widget_ewallet">E-wallet</string>
 </resources>

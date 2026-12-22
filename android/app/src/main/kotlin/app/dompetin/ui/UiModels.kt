@@ -424,7 +424,7 @@ data class ReceiptDraft(
 /** Receipt queue actions. All money decisions and posting happen behind this interface. */
 interface ReceiptActions {
     /** Stores the image, then reads it in the background. [done] gets an error sentence, or null once it's queued. */
-    fun importReceipt(read: suspend () -> ByteArray, done: (String?) -> Unit)
+    fun importReceipt(read: suspend () -> ByteArray, done: (String?) -> Unit, /** Its id, just before [done]. */ added: (String) -> Unit = {})
     fun openReceipt(id: String, done: (ReceiptReviewUi?) -> Unit)
     fun acceptReceipt(id: String, draft: ReceiptDraft, done: (String?) -> Unit)
     /** One-tap accept from the Inbox card with the suggested values. */

@@ -332,6 +332,16 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - Renders inspected: Home, add sheets, Loans, Stats, Settings, edit, receipt review; Indonesian also with large text.
 - Unverified: smoothness on a real phone, and whether the Indonesian wording sounds natural.
 
+### 0.9.1 – Widget forms over the Home screen, three widgets (2026-12-22)
+- Reported on the phone: a tall widget with only six buttons. That is what 0.9.0 drew when it had no amounts (no account yet, amounts
+  hidden, or app not run yet). Which of these it was on that phone is not confirmed. It now says what is missing.
+- New: `QuickActivity`, `AccountsWidget`, `ButtonsWidget`, `widget_start.xml`.
+- Ran: `scripts/check.sh` → ALL CHECKS PASSED (app 155, database 49, bridge 10, designsystem 13).
+- `QuickAddWidgetTest`: widgets now drawn after a parcel round trip; new tests for the floating form (save, cancel, gallery, leaving
+  the gallery, rotation), Buttons only, the no-account text, and the app refreshing an old widget. Each new test failed on code broken on purpose.
+- Renders inspected: the widgets, and the expense, scan and reading forms (`real-over-home-*.png`).
+- Not tested: a real phone, the real camera from the floating form, the phone's own widget list. No Undo after saving from the widget.
+
 ### 0.9.0 – Home screen widget (2026-12-22)
 - Ran: `scripts/check.sh` → ALL CHECKS PASSED. Drawn at 55+ sizes in both languages, with large text and very long amounts; any cut, squeezed
   or overlapping part fails the test. 22 deliberate breaks, each caught (one only after a missing height was added to the test).

@@ -30,7 +30,16 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
-        <!-- Home screen widget (ADR 0014): buttons that open a form, and the main amounts unless hidden in Settings. -->
+        <!-- The form of a widget button, floating over the Home screen. A task of its own, never in Recents. -->
+        <activity
+            android:name=".QuickActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Dompetin.Floating"
+            android:windowSoftInputMode="adjustResize" />
+        <!-- Home screen widgets (ADR 0014): buttons that open a form, and the main amounts unless hidden in Settings. -->
         <receiver
             android:name=".widget.QuickAddWidget"
             android:exported="false"
@@ -42,6 +51,30 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/quick_add_widget" />
+        </receiver>
+        <receiver
+            android:name=".widget.AccountsWidget"
+            android:exported="false"
+            android:label="@string/widget_accounts_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/accounts_widget" />
+        </receiver>
+        <receiver
+            android:name=".widget.ButtonsWidget"
+            android:exported="false"
+            android:label="@string/widget_buttons_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/buttons_widget" />
         </receiver>
         <!-- Camera capture: a temporary file in cache/camera only, granted per capture (no CAMERA permission needed). -->
         <provider

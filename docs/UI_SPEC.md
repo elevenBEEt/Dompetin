@@ -114,3 +114,5 @@ Same card, colours and round icon plates as Home. Scan is the only solid button;
 - Accounts: 30dp a line in a `secondary` box, corner 16. Card corner: the phone's own widget radius (28dp before Android 12).
 - Height (dp): under 133 buttons only; from 150 also "Spent today" and the bars; from 172 + 30 a line the accounts, once all or three fit.
   Under 290 wide the bars go. On the narrowest size a button is about 39dp wide (under the 48dp rule); at the default size over 48dp.
+- 0.9.1: no account yet = title (20sp, bold) and one line of help above the button row. Buttons only: two rows from 160dp high, 72dp a row, centred.
+- 0.9.1: a button's form floats over the Home screen: the app's own sheet and scrim, nothing else drawn.

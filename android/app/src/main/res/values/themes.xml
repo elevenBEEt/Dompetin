@@ -2,4 +2,11 @@
 <resources>
     <!-- Platform theme only; real theme tokens arrive with the design system in milestone 2. -->
     <style name="Theme.Dompetin" parent="@android:style/Theme.Material.Light.NoActionBar" />
+    <!-- Only a form over the Home screen; the sheet brings its own movement and dimming. -->
+    <style name="Theme.Dompetin.Floating">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>
