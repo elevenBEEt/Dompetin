@@ -332,6 +332,15 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - Renders inspected: Home, add sheets, Loans, Stats, Settings, edit, receipt review; Indonesian also with large text.
 - Unverified: smoothness on a real phone, and whether the Indonesian wording sounds natural.
 
+### 0.9.2 – New icon and launch animation (2026-12-23)
+- Ran: `scripts/check.sh` → ALL CHECKS PASSED (app 155, database 49, bridge 10, designsystem 13).
+- Merged from `launch-animation` (made in another session). Uses the system launch screen, so no new dependency.
+- Frames and icon inspected as our own drawing of the XML, not a recording. No automatic test covers the animation.
+- On the user's phone (Redmi with a Nothing-style icon theme): 0.9.1 widget shows amounts and accounts. The theme redraws the icon as an
+  outline; leaving out the monochrome layer or making the D green didn't change that. Icon kept white on black.
+- The user approved the merge after trying it; scanning from the widget was not specifically confirmed.
+- `icon-widget` branch: a widget that looks like the icon, stopped by the user, unfinished, not merged.
+
 ### 0.9.1 – Widget forms over the Home screen, three widgets (2026-12-22)
 - Reported on the phone: a tall widget with only six buttons. That is what 0.9.0 drew when it had no amounts (no account yet, amounts
   hidden, or app not run yet). Which of these it was on that phone is not confirmed. It now says what is missing.

@@ -1,6 +1,12 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.9.2 – 2026-12-23
+- **New app icon**: a white D on black that is also a wallet, with a coin as its clasp.
+- **Launch animation** (Android 12 and later): the coin leaves the wallet, the name rises, the coin lands as the dot of the i, then
+  grows into the app's background. With animations turned off on the phone, the app is simply shown.
+- Local test build: installs over 0.9.1.
+
 ## 0.9.1 – 2026-12-22
 - **The widget's buttons work over your Home screen**: only the form comes up, and saving or closing it brings you straight back.
   Scan too: photo or gallery, reading, checking and saving. Close it early and the receipt waits in Receipts.
