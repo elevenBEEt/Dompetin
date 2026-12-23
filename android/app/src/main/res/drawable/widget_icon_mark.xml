@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher mark, drawn by us so that an icon theme can't redraw it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="56dp" android:height="56dp" android:viewportWidth="84" android:viewportHeight="84">
+    <group android:translateX="-12" android:translateY="-12">
+    <group android:scaleX="0.06830" android:scaleY="0.06830" android:translateX="37.607" android:translateY="34.875">
+        <path android:fillColor="#FFFFFF" android:pathData="M48 0H200A280 280 0 0 1 468.33 200H284A80 80 0 0 0 284 360H468.33A280 280 0 0 1 200 560H48A48 48 0 0 1 0 512V48A48 48 0 0 1 48 0Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M238 280a46 46 0 1 0 92 0a46 46 0 1 0 -92 0Z" />
+    </group>
+    </group>
+</vector>

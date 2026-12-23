@@ -20,4 +20,6 @@
     <string name="widget_cash">Tunai</string>
     <string name="widget_bank">Bank</string>
     <string name="widget_ewallet">E-wallet</string>
+    <string name="widget_icon_name">Ikon putih</string>
+    <string name="widget_icon_description">Membuka Dompetin. Logonya tetap putih walau tema mengubah ikon aplikasi.</string>
 </resources>

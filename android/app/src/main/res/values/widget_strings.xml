@@ -21,4 +21,6 @@
     <string name="widget_cash">Cash</string>
     <string name="widget_bank">Bank</string>
     <string name="widget_ewallet">E-wallet</string>
+    <string name="widget_icon_name">White icon</string>
+    <string name="widget_icon_description">Opens Dompetin. Keeps the white logo when your theme changes app icons.</string>
 </resources>

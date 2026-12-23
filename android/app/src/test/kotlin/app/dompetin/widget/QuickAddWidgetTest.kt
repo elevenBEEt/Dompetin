@@ -128,6 +128,26 @@ class QuickAddWidgetTest {
         assertEquals(2, rows(190))
     }
 
+    @Test fun theIconWidgetShowsTheWholeLogoAndOpensTheApp() {
+        val root = shadowOf(manager).getViewFor(shadowOf(manager).createWidget(IconWidget::class.java, R.layout.widget_icon)) as ViewGroup
+        val d = app.resources.displayMetrics.density
+        for ((wide, high) in listOf(57 to 80, 90 to 100)) {
+            root.measure(View.MeasureSpec.makeMeasureSpec((wide * d).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((high * d).toInt(), View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+            val name = root.findViewById<TextView>(R.id.widget_icon_name)
+            assertTrue(root.getChildAt(0).top >= 0 && name.bottom <= root.height)
+            assertTrue(name.layout.getLineWidth(0) <= name.width && name.layout.getEllipsisCount(0) == 0)
+        }
+        val picture = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(picture).apply { drawColor(0xFF101411.toInt()) })
+        File("build/outputs/roborazzi").apply { mkdirs() }.resolve("real-widget-icon.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val mark = root.findViewById<View>(R.id.widget_icon_mark)
+        // Inside the D, left of the clasp: filled, not only its edge.
+        assertEquals(-1, picture.getPixel(mark.left + (mark.width * 0.36f).toInt(), mark.top + mark.height / 2))
+        root.performClick()
+        assertEquals(MainActivity::class.java.name, shadowOf(app).nextStartedActivity.component!!.className)
+    }
+
     @Test fun theButtonsOnlyWidgetNeverShowsAmounts() {
         addCash()
         val id = place(ButtonsWidget::class.java)

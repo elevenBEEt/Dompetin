@@ -180,7 +180,7 @@ open class QuickAddWidget : AppWidgetProvider() {
             setOnClickPendingIntent(R.id.widget_money, openApp(context))
         }
 
-        private fun openApp(context: Context): PendingIntent {
+        internal fun openApp(context: Context): PendingIntent {
             val app = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             return PendingIntent.getActivity(context, 0, app, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
