@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dompetin launch, 1000 ms: the coin leaves the wallet, the name rises, the coin lands as the dot of the i.
+     Splash icon size without a background: 288dp canvas, all artwork inside the 192dp circle. Needs a black splash background. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="288dp" android:height="288dp" android:viewportWidth="288" android:viewportHeight="288">
+            <group android:name="wallet" android:translateX="96" android:translateY="88" android:scaleX="0.2" android:scaleY="0.2"><path android:fillColor="#FFFFFF" android:pathData="M48 0H200A280 280 0 0 1 200 560H48A48 48 0 0 1 0 512V48A48 48 0 0 1 48 0Z" /><group android:name="slot" android:translateX="0"><path android:fillColor="#000000" android:pathData="M530 200H284A80 80 0 0 0 284 360H530Z" /></group></group>
+            <group android:translateX="56" android:translateY="137.49754" android:scaleX="0.10837" android:scaleY="0.10837">
+                <group>
+                    <clip-path android:pathData="M244 -90H1644V282H244Z" />
+                    <group android:name="letter_o" android:translateY="380"><group android:translateX="264"><path android:fillColor="#FFFFFF" android:pathData="M0 100a100 100 0 1 1 200 0a100 100 0 1 1 -200 0ZM54 100a46 46 0 1 0 92 0a46 46 0 1 0 -92 0Z" /></group></group>
+                    <group android:name="letter_m" android:translateY="380"><group android:translateX="486"><path android:fillColor="#FFFFFF" android:pathData="M0 200V0H210A88 88 0 0 1 298 88V200H244V88A34 34 0 0 0 176 88V200H122V88A34 34 0 0 0 54 88V200Z" /></group></group>
+                    <group android:name="letter_p" android:translateY="380"><group android:translateX="806"><path android:fillColor="#FFFFFF" android:pathData="M0 276V0H100A100 100 0 0 1 100 200H54V276ZM54 100a46 46 0 1 0 92 0a46 46 0 1 0 -92 0Z" /></group></group>
+                    <group android:name="letter_e" android:translateY="380"><group android:translateX="1028"><path android:fillColor="#FFFFFF" android:pathData="M197.77 121H59.07A46 46 0 0 0 131.37 133.64L168.20 173.14A100 100 0 1 1 197.77 121ZM58.58 80H141.42A46 46 0 0 0 58.58 80Z" /></group></group>
+                    <group android:name="letter_t" android:translateY="380"><group android:translateX="1250"><path android:fillColor="#FFFFFF" android:pathData="M0 -62H54V0H100V48H54V124A22 22 0 0 0 76 146H100V200H76A76 76 0 0 1 0 124Z" /></group></group>
+                    <group android:name="letter_i" android:translateY="380"><group android:name="dip_i"><group android:translateX="1372"><path android:fillColor="#FFFFFF" android:pathData="M0 0H54V200H0Z" /></group></group></group>
+                    <group android:name="letter_n" android:translateY="380"><group android:translateX="1448"><path android:fillColor="#FFFFFF" android:pathData="M0 200V0H88A88 88 0 0 1 176 88V200H122V88A34 34 0 0 0 54 88V200Z" /></group></group>
+                </group>
+            </group>
+            <group android:name="coin" android:translateX="152.8" android:translateY="144"><group android:name="coin_flip" android:scaleX="1"><group android:name="coin_size" android:scaleX="0.092" android:scaleY="0.092"><path android:fillColor="#FFFFFF" android:pathData="M-100 0a100 100 0 1 0 200 0a100 100 0 1 0 -200 0Z" /></group></group></group>
+        </vector>
+    </aapt:attr>
+    <target android:name="wallet">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="translateX" android:startOffset="12" android:duration="108" android:valueFrom="96" android:valueTo="91" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.42 0 0.58 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="translateX" android:startOffset="120" android:duration="558" android:valueFrom="91" android:valueTo="56" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.22 1 0.36 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="translateY" android:startOffset="120" android:duration="558" android:valueFrom="88" android:valueTo="128.82759" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.22 1 0.36 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="scaleX" android:startOffset="120" android:duration="558" android:valueFrom="0.2" android:valueTo="0.05419" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.22 1 0.36 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="scaleY" android:startOffset="120" android:duration="558" android:valueFrom="0.2" android:valueTo="0.05419" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.22 1 0.36 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="rotation" android:startOffset="0" android:duration="1000" android:valueFrom="0" android:valueTo="0" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0 0 1 1 1 1" /></aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="slot">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="translateX" android:startOffset="282" android:duration="288" android:valueFrom="0" android:valueTo="330" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.6 0 0.4 1 1 1" /></aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="coin">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="translateX" android:startOffset="12" android:duration="90" android:valueFrom="152.8" android:valueTo="146.8" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.42 0 0.58 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="translateX" android:startOffset="102" android:duration="144" android:valueFrom="146.8" android:valueTo="192.8" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.5 0 0.7 0.7 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="translateX" android:startOffset="246" android:duration="468" android:valueFrom="192.8" android:valueTo="207.61576" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0 0 1 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="translateY" android:startOffset="210" android:duration="270" android:valueFrom="144" android:valueTo="86" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.2 0.6 0.4 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="translateY" android:startOffset="480" android:duration="234" android:valueFrom="86" android:valueTo="131.64532" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.6 0 0.8 0.5 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="translateY" android:startOffset="714" android:duration="90" android:valueFrom="131.64532" android:valueTo="125.64532" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.2 0.6 0.4 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="translateY" android:startOffset="804" android:duration="90" android:valueFrom="125.64532" android:valueTo="131.64532" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.6 0 0.8 0.5 1 1" /></aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="coin_size">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:startOffset="210" android:duration="252" android:valueFrom="0.092" android:valueTo="0.1288" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.2 0.6 0.4 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="scaleY" android:startOffset="210" android:duration="252" android:valueFrom="0.092" android:valueTo="0.1288" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.2 0.6 0.4 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="scaleX" android:startOffset="462" android:duration="252" android:valueFrom="0.1288" android:valueTo="0.03576" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.6 0 0.8 0.5 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="scaleY" android:startOffset="462" android:duration="252" android:valueFrom="0.1288" android:valueTo="0.03576" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.6 0 0.8 0.5 1 1" /></aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="coin_flip">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:startOffset="210" android:duration="135" android:valueFrom="1" android:valueTo="0.12" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.42 0 0.58 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="scaleX" android:startOffset="345" android:duration="126" android:valueFrom="0.12" android:valueTo="1" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.42 0 0.58 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="scaleX" android:startOffset="471" android:duration="126" android:valueFrom="1" android:valueTo="0.12" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.42 0 0.58 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="scaleX" android:startOffset="597" android:duration="117" android:valueFrom="0.12" android:valueTo="1" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.42 0 0.58 1 1 1" /></aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="letter_o">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="translateY" android:startOffset="290" android:duration="450" android:valueFrom="380" android:valueTo="0" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.22 1 0.36 1 1 1" /></aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="letter_m">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="translateY" android:startOffset="332" android:duration="450" android:valueFrom="380" android:valueTo="0" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.22 1 0.36 1 1 1" /></aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="letter_p">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="translateY" android:startOffset="374" android:duration="450" android:valueFrom="380" android:valueTo="0" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.22 1 0.36 1 1 1" /></aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="letter_e">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="translateY" android:startOffset="416" android:duration="450" android:valueFrom="380" android:valueTo="0" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.22 1 0.36 1 1 1" /></aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="letter_t">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="translateY" android:startOffset="458" android:duration="450" android:valueFrom="380" android:valueTo="0" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.22 1 0.36 1 1 1" /></aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="letter_i">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="translateY" android:startOffset="500" android:duration="450" android:valueFrom="380" android:valueTo="0" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.22 1 0.36 1 1 1" /></aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="letter_n">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="translateY" android:startOffset="542" android:duration="450" android:valueFrom="380" android:valueTo="0" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.22 1 0.36 1 1 1" /></aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="dip_i">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="translateY" android:startOffset="714" android:duration="54" android:valueFrom="0" android:valueTo="16" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.2 0.6 0.4 1 1 1" /></aapt:attr>
+                </objectAnimator>
+                <objectAnimator android:propertyName="translateY" android:startOffset="768" android:duration="198" android:valueFrom="16" android:valueTo="0" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M 0 0 C 0.22 1 0.36 1 1 1" /></aapt:attr>
+                </objectAnimator>
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

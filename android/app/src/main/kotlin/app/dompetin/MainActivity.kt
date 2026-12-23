@@ -2,6 +2,7 @@ package app.dompetin
 
 import app.dompetin.designsystem.tr
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,10 +18,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import app.dompetin.designsystem.DarkColors
 import app.dompetin.designsystem.DompetinTheme
+import app.dompetin.designsystem.LightColors
 import app.dompetin.ui.AppActions
 import app.dompetin.ui.DompetinShell
 import app.dompetin.ui.SharedNotice
+import app.dompetin.ui.ThemeChoice
 import app.dompetin.widget.QuickAddWidget
 import java.io.IOException
 
@@ -35,6 +40,12 @@ class MainActivity : ComponentActivity() {
         val phone = resources.configuration.locales[0]
         app.look.applyLanguage(phone)
         val controller = app.controller
+        val dark = when (app.look.theme) {
+            ThemeChoice.System -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            ThemeChoice.Light -> false
+            ThemeChoice.Dark -> true
+        }
+        openFromLaunchScreen(dark, (if (dark) DarkColors else LightColors).canvas.toArgb())
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
         // Scan / Upload come from the receipt queue (actions.receipts); the demo-only callbacks stay null.
         val actions = AppActions(
