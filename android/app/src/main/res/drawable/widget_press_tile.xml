@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- What a tap looks like: a soft rounded patch. -->
-<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="@color/widget_bar">
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="?attr/widgetBar">
     <item android:id="@android:id/mask">
         <shape><solid android:color="#FFFFFFFF" /><corners android:radius="16dp" /></shape>
     </item>

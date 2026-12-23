@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
@@ -16,8 +17,11 @@ import app.dompetin.R
 import app.dompetin.designsystem.tr
 import app.dompetin.ui.EntryKind
 import app.dompetin.ui.AccountRowUi
+import app.dompetin.ui.AppUi
 import app.dompetin.ui.HomeUi
 import app.dompetin.ui.QuickOpen
+import app.dompetin.ui.WidgetLook
+import app.dompetin.ui.WidgetText
 import app.dompetin.ui.label
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -86,6 +90,8 @@ open class QuickAddWidget : AppWidgetProvider() {
         private const val WEEK_WIDE = 290
         /** Android gives a widget update about 10 seconds. */
         private const val LOAD_MS = 8_000L
+        /** Below this the grey words get the main text colour: over a dark or light wallpaper grey would drop under 4.5:1. */
+        internal const val GREY_NEEDS = 85
 
         /** The read that is under way, for tests. */
         internal var reading: Job? = null
@@ -102,20 +108,22 @@ open class QuickAddWidget : AppWidgetProvider() {
 
         private fun update(context: Context, manager: AppWidgetManager, id: Int, amounts: Boolean) {
             val app = context.applicationContext as DompetinApp
-            val content = if (!amounts || !app.look.widgetMoney) Content.Buttons else app.controller.state.value.let { ui ->
-                when {
-                    ui == null -> Content.Start(tr("Open Dompetin", "Buka Dompetin"))
-                    ui.home.needsSetup -> Content.Start(tr("Add your first account", "Tambah rekening pertamamu"))
-                    else -> Content.Money(ui.home, ui.settings?.accounts.orEmpty())
-                }
-            }
+            val content = content(app.controller.state.value, amounts && app.look.widgetMoney)
+            val look = app.look.widgetLook
             // Held upright the phone gives the smallest width and largest height; on its side the other way round.
             val size = manager.getAppWidgetOptions(id)
-            fun views(wide: String, high: String) = views(context, size.getInt(wide, 0), size.getInt(high, 0), content)
+            fun views(wide: String, high: String) = views(context, size.getInt(wide, 0), size.getInt(high, 0), content, look)
             manager.updateAppWidget(id, RemoteViews(
                 views(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT),
                 views(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT),
             ))
+        }
+
+        internal fun content(ui: AppUi?, amounts: Boolean): Content = when {
+            !amounts -> Content.Buttons
+            ui == null -> Content.Start(tr("Open Dompetin", "Buka Dompetin"))
+            ui.home.needsSetup -> Content.Start(tr("Add your first account", "Tambah rekening pertamamu"))
+            else -> Content.Money(ui.home, ui.settings?.accounts.orEmpty())
         }
 
         /** How many wallet lines fit; 0 when only a few of many would. */
@@ -128,6 +136,25 @@ open class QuickAddWidget : AppWidgetProvider() {
             content !is Content.Money -> R.layout.widget_start
             walletLines(high, content.wallets.size) > 0 -> R.layout.widget_money_tall
             else -> R.layout.widget_money
+        }
+
+        /** The same layout in the colours of the chosen text. */
+        internal fun themed(layout: Int, text: WidgetText) = when (text) {
+            WidgetText.Auto -> layout
+            WidgetText.Dark -> when (layout) {
+                R.layout.widget_grid -> R.layout.widget_grid_dark_text
+                R.layout.widget_row -> R.layout.widget_row_dark_text
+                R.layout.widget_start -> R.layout.widget_start_dark_text
+                R.layout.widget_money -> R.layout.widget_money_dark_text
+                else -> R.layout.widget_money_tall_dark_text
+            }
+            WidgetText.Light -> when (layout) {
+                R.layout.widget_grid -> R.layout.widget_grid_light_text
+                R.layout.widget_row -> R.layout.widget_row_light_text
+                R.layout.widget_start -> R.layout.widget_start_light_text
+                R.layout.widget_money -> R.layout.widget_money_light_text
+                else -> R.layout.widget_money_tall_light_text
+            }
         }
 
         private val DAYS = listOf(
@@ -149,9 +176,10 @@ open class QuickAddWidget : AppWidgetProvider() {
             Button(QuickOpen.Bill, R.id.widget_bill, R.id.widget_bill_label, tr("Bill", "Tagihan"), tr("Add a bill", "Tambah tagihan")),
         )
 
-        internal fun views(context: Context, wide: Int, high: Int, content: Content): RemoteViews {
+        internal fun views(context: Context, wide: Int, high: Int, content: Content, look: WidgetLook = WidgetLook()): RemoteViews {
             val layout = layoutFor(high, content)
-            return RemoteViews(context.packageName, layout).apply {
+            return RemoteViews(context.packageName, themed(layout, look.text)).apply {
+                look(context, look)
                 if (content is Content.Money && layout != R.layout.widget_row) money(context, content.home, wide, high)
                 if (content is Content.Money && layout == R.layout.widget_money_tall) wallets(content.wallets, walletLines(high, content.wallets.size))
                 if (content is Content.Start && layout == R.layout.widget_start) {
@@ -164,6 +192,22 @@ open class QuickAddWidget : AppWidgetProvider() {
             }
         }
 
+        /** Everything is set every time: the Home screen keeps what an earlier update set. */
+        private fun RemoteViews.look(context: Context, look: WidgetLook) {
+            val alpha = look.opacity * 255 / 100
+            setInt(R.id.widget_fill, "setImageAlpha", alpha)
+            setInt(R.id.widget_wallets_fill, "setImageAlpha", alpha)
+            val grey = look.opacity >= GREY_NEEDS
+            (listOf(R.id.widget_safe_title, R.id.widget_today, R.id.widget_start_why) + DAYS.dropLast(1).map { it.second }).forEach { id ->
+                when (look.text) {
+                    WidgetText.Dark -> setTextColor(id, context.getColor(if (grey) R.color.widget_day_label_secondary else R.color.widget_day_label))
+                    WidgetText.Light -> setTextColor(id, context.getColor(if (grey) R.color.widget_night_label_secondary else R.color.widget_night_label))
+                    // Read by the Home screen, so it turns with the phone. Older phones can't be sent one; there the words stay grey.
+                    WidgetText.Auto -> if (Build.VERSION.SDK_INT >= 31) setColor(id, "setTextColor", if (grey) R.color.widget_label_secondary else R.color.widget_label)
+                }
+            }
+        }
+
         private fun RemoteViews.money(context: Context, home: HomeUi, wide: Int, high: Int) {
             setTextViewText(R.id.widget_safe_title, if (home.short) tr("Short by", "Kurang") else tr("You can spend", "Bisa dipakai"))
             setTextViewText(R.id.widget_safe, home.safeToSpend)
@@ -172,8 +216,8 @@ open class QuickAddWidget : AppWidgetProvider() {
             setViewVisibility(R.id.widget_today, if (roomy) View.VISIBLE else View.GONE)
             setViewVisibility(R.id.widget_week, if (roomy && home.week.size == DAYS.size && (wide == 0 || wide >= WEEK_WIDE)) View.VISIBLE else View.GONE)
             home.week.zip(DAYS).forEach { (day, ids) ->
-                // Even a small amount is a bit taller than the dot of an empty day.
-                setProgressBar(ids.first, 1000, if (day.share == 0f) 0 else (day.share * 1000).toInt().coerceAtLeast(240), false)
+                // An empty day is a dot (8 of 50dp); even a small amount is a bit taller.
+                setProgressBar(ids.first, 1000, if (day.share == 0f) 160 else (day.share * 1000).toInt().coerceAtLeast(240), false)
                 setTextViewText(ids.second, day.letter)
             }
             setContentDescription(R.id.widget_week, tr("Spent in the last 7 days: ", "Pengeluaran 7 hari terakhir: ") + home.week.joinToString { it.spoken })

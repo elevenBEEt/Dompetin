@@ -1,12 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A day: a dot when nothing was spent, else a pill that scales with the amount. The scale keeps the round ends. -->
+<!-- A day: a pill as tall as its progress, down to a dot for a day without spending. The scale keeps the round ends. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:id="@android:id/background" android:height="8dp" android:gravity="bottom|fill_horizontal">
-        <shape><solid android:color="@color/widget_bar" /><corners android:radius="4dp" /></shape>
-    </item>
     <item android:id="@android:id/progress">
         <scale android:scaleGravity="bottom" android:scaleHeight="100%">
-            <shape><solid android:color="@color/widget_bar" /><corners android:radius="4dp" /></shape>
+            <shape><solid android:color="?attr/widgetBar" /><corners android:radius="4dp" /></shape>
         </scale>
     </item>
 </layer-list>

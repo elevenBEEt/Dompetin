@@ -127,21 +127,20 @@ fun DompetinShell(
     onLanguage: ((LanguageChoice) -> Unit)? = null,
     shared: SharedNotice? = null,
     open: OpenRequest? = null,
-    widgetMoney: Boolean = true,
-    /** null hides the widget setting (the demo has no widget). */
-    onWidgetMoney: ((Boolean) -> Unit)? = null,
+    /** null hides the widget settings (the demo has no widget). */
+    widget: WidgetSettings? = null,
     /** Set when only the form of [open] is shown, over the phone's Home screen; called once it is closed. */
     onOverlayDone: (() -> Unit)? = null,
 ) {
     var theme by rememberSaveable { mutableStateOf(initialTheme) }
     val dark = when (theme) { ThemeChoice.System -> isSystemInDarkTheme(); ThemeChoice.Light -> false; ThemeChoice.Dark -> true }
     DompetinTheme(dark) {
-        ShellContent(ui, actions, theme, { theme = it; onTheme(it) }, language, onLanguage, versionName, notice, initialTab, initialReviewId, shared, open, widgetMoney, onWidgetMoney, onOverlayDone)
+        ShellContent(ui, actions, theme, { theme = it; onTheme(it) }, language, onLanguage, versionName, notice, initialTab, initialReviewId, shared, open, widget, onOverlayDone)
     }
 }
 
 @Composable
-private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit, language: LanguageChoice, onLanguage: ((LanguageChoice) -> Unit)?, versionName: String, notice: String?, initialTab: Int, initialReviewId: String?, shared: SharedNotice?, open: OpenRequest?, widgetMoney: Boolean, onWidgetMoney: ((Boolean) -> Unit)?, onOverlayDone: (() -> Unit)?) {
+private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit, language: LanguageChoice, onLanguage: ((LanguageChoice) -> Unit)?, versionName: String, notice: String?, initialTab: Int, initialReviewId: String?, shared: SharedNotice?, open: OpenRequest?, widget: WidgetSettings?, onOverlayDone: (() -> Unit)?) {
     val c = DompetinTheme.colors
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -375,7 +374,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                                     onRemoveBookmark = { b -> l.removeBookmark(b.id) { err -> toast = if (err != null) ToastUi(err, null) else ToastUi(tr("Bookmark removed", "Tanda dihapus")) { l.undoRemoveBookmark(b.id); toast = null } } },
                                     onExportCsv = { saveCsv.launch("dompetin-entries-${LocalDate.now()}.csv") },
                                 )
-                            }, language, onLanguage, widgetMoney, onWidgetMoney)
+                            }, language, onLanguage, widget)
                             TAB_HOME -> HomeScreen(
                                 ui.home, filter, { filter = it }, onAdd = if (ledger != null) { k -> openEntry(EntryDraft(kind = k)) } else null,
                                 onRow = if (ledger != null) { row -> if (ui.details.containsKey(row.id)) route = "detail:${row.id}" } else null,

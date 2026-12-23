@@ -1,6 +1,14 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.9.3 – 2026-12-23
+- **See-through widget**: Settings has a "Background" slider for the Home screen widget, from solid to fully see-through. Only the
+  background and the box behind the accounts fade; words, buttons and bars stay. A preview shows the real widget while you drag.
+- **Text colour**: Auto, Dark or Light. Light text gets a dark background, so it can be read at any setting of the slider.
+- On a see-through widget the small grey words get the main text colour, and words get a soft edge, to stay readable on a wallpaper.
+- Without touching the settings the widget looks as before.
+- Local test build: installs over 0.9.2.
+
 ## 0.9.2 – 2026-12-23
 - **New app icon**: a white D on black that is also a wallet, with a coin as its clasp.
 - **Launch animation** (Android 12 and later): the coin leaves the wallet, the name rises, the coin lands as the dot of the i, then

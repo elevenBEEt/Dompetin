@@ -116,3 +116,12 @@ Same card, colours and round icon plates as Home. Scan is the only solid button;
   Under 290 wide the bars go. On the narrowest size a button is about 39dp wide (under the 48dp rule); at the default size over 48dp.
 - 0.9.1: no account yet = title (20sp, bold) and one line of help above the button row. Buttons only: two rows from 160dp high, 72dp a row, centred.
 - 0.9.1: a button's form floats over the Home screen: the app's own sheet and scrim, nothing else drawn.
+
+### Widget background and text colour (0.9.3, asked for by the user)
+- Settings, "Home screen widget": preview, Background slider with its percentage, "See-through" and "Solid" under its ends, Text colour
+  (Auto, Dark, Light), Show amounts.
+- Preview: the real widget at 340×170dp, scaled to fit, on a made-up wallpaper (corner 18) that is dark on one side and bright on the other.
+- Slider: track 6dp (`safe` up to the knob, then `switchOff`), white 26dp knob with a shadow like the switch, 48dp high. TalkBack steps of 5.
+- Dark text = the light card, Light text = the dark card, both in the colours above. Under 85% the grey words use `label`.
+- Past days' bars are the text colour at 29%, the same grey as before on a solid card. Words have a soft edge (radius 8px) in the card's colour.
+- Button plates are the tints already mixed with the card, so they stay solid.

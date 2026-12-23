@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_background" android:clipToOutline="true" android:orientation="vertical" android:paddingHorizontal="8dp" android:paddingTop="2dp" android:paddingBottom="2dp">
-    <include layout="@layout/widget_buttons" />
-</LinearLayout>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToOutline="true" android:theme="@style/WidgetAuto">
+    <ImageView android:id="@+id/widget_fill" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitXY" android:src="@drawable/widget_background" />
+    <include layout="@layout/widget_row_body" />
+</FrameLayout>

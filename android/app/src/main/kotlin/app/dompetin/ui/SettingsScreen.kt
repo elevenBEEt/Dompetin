@@ -5,18 +5,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.dompetin.designsystem.ButtonKind
 import app.dompetin.designsystem.CircleIconButton
+import app.dompetin.designsystem.DompetinSlider
 import app.dompetin.designsystem.DompetinSwitch
 import app.dompetin.designsystem.DompetinTheme
 import app.dompetin.designsystem.DompetinType
 import app.dompetin.designsystem.IconKind
 import app.dompetin.designsystem.PillButton
+import app.dompetin.designsystem.SampleWallpaper
 import app.dompetin.designsystem.SegmentedControl
 import app.dompetin.designsystem.Txt
 
@@ -39,6 +46,15 @@ data class SettingsActions(
     val onRemoveBookmark: (BookmarkUi) -> Unit = {},
 )
 
+/** The Home screen widget's settings. [preview] draws the real widget, with a look that is still being chosen. */
+class WidgetSettings(
+    val money: Boolean,
+    val onMoney: (Boolean) -> Unit,
+    val look: WidgetLook,
+    val onLook: (WidgetLook) -> Unit,
+    val preview: @Composable (WidgetLook) -> Unit,
+)
+
 /** Settings (C8, designed in the mockup's style). */
 @Composable
 fun SettingsScreen(
@@ -50,8 +66,7 @@ fun SettingsScreen(
     actions: SettingsActions? = null,
     language: LanguageChoice = LanguageChoice.Phone,
     onLanguage: ((LanguageChoice) -> Unit)? = null,
-    widgetMoney: Boolean = true,
-    onWidgetMoney: ((Boolean) -> Unit)? = null,
+    widget: WidgetSettings? = null,
 ) {
     val c = DompetinTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -184,18 +199,7 @@ fun SettingsScreen(
             Txt(tr("System follows your phone's light or dark setting.", "Sistem mengikuti pengaturan terang atau gelap di HP kamu."), DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
             SegmentedControl(listOf(tr("System", "Sistem"), tr("Light", "Terang"), tr("Dark", "Gelap")), theme.ordinal, { onTheme(ThemeChoice.entries[it]) })
         }
-        if (onWidgetMoney != null) {
-            SectionTitle(tr("Home screen widget", "Widget layar utama"))
-            Card {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                        Txt(tr("Show amounts", "Tampilkan jumlah uang"), DompetinType.button, c.label)
-                        Txt(tr("Anyone who sees your Home screen can read them. Off, the widget has only the buttons.", "Siapa pun yang melihat layar utamamu bisa membacanya. Kalau dimatikan, widget hanya berisi tombol."), DompetinType.caption13, c.labelSecondary)
-                    }
-                    DompetinSwitch(widgetMoney, onWidgetMoney, tr("Show amounts on the widget", "Tampilkan jumlah uang di widget"))
-                }
-            }
-        }
+        if (widget != null) WidgetSection(widget)
         SectionTitle(tr("Privacy", "Privasi"))
         Card {
             Txt(tr("Stored only on this phone", "Hanya tersimpan di HP ini"), DompetinType.button, c.label)
@@ -203,6 +207,37 @@ fun SettingsScreen(
         }
         SectionTitle(tr("About", "Tentang"))
         Card { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Txt(tr("Version", "Versi"), DompetinType.body, c.label); Txt(versionName, DompetinType.body, c.labelSecondary) } }
+    }
+}
+
+@Composable
+private fun WidgetSection(widget: WidgetSettings) {
+    val c = DompetinTheme.colors
+    var opacity by remember(widget.look.opacity) { mutableIntStateOf(widget.look.opacity) }
+    SectionTitle(tr("Home screen widget", "Widget layar utama"))
+    Card {
+        SampleWallpaper(Modifier.fillMaxWidth()) { widget.preview(widget.look.copy(opacity = opacity)) }
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Txt(tr("Background", "Latar belakang"), DompetinType.button, c.label)
+            Txt("$opacity%", DompetinType.button, c.labelSecondary)
+        }
+        DompetinSlider(opacity, { opacity = it }, { widget.onLook(widget.look.copy(opacity = it)) }, tr("Widget background", "Latar belakang widget"))
+        Row(Modifier.fillMaxWidth().offset(y = (-5).dp).padding(bottom = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Txt(tr("See-through", "Tembus pandang"), DompetinType.caption13, c.labelSecondary)
+            Txt(tr("Solid", "Penuh"), DompetinType.caption13, c.labelSecondary)
+        }
+        Hairline()
+        Txt(tr("Text colour", "Warna teks"), DompetinType.button, c.label, modifier = Modifier.padding(top = 12.dp))
+        Txt(tr("Light text gets a dark background. Auto follows your phone's light or dark mode.", "Teks terang memakai latar gelap. Otomatis mengikuti mode terang atau gelap di HP kamu."), DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+        SegmentedControl(listOf(tr("Auto", "Otomatis"), tr("Dark", "Gelap"), tr("Light", "Terang")), widget.look.text.ordinal, { widget.onLook(WidgetLook(opacity, WidgetText.entries[it])) }, Modifier.padding(bottom = 8.dp))
+        Hairline()
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                Txt(tr("Show amounts", "Tampilkan jumlah uang"), DompetinType.button, c.label)
+                Txt(tr("Anyone who sees your Home screen can read them. Off, the widget has only the buttons.", "Siapa pun yang melihat layar utamamu bisa membacanya. Kalau dimatikan, widget hanya berisi tombol."), DompetinType.caption13, c.labelSecondary)
+            }
+            DompetinSwitch(widget.money, widget.onMoney, tr("Show amounts on the widget", "Tampilkan jumlah uang di widget"))
+        }
     }
 }
 

@@ -15,6 +15,7 @@ import app.dompetin.designsystem.AppLanguage
 import app.dompetin.designsystem.Language
 import app.dompetin.ui.LanguageChoice
 import app.dompetin.ui.ThemeChoice
+import app.dompetin.ui.WidgetLook
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -47,10 +48,11 @@ class LanguageSettingTest {
             waitText("Pengaturan")
             waitText("Belum ada rekening.")
             waitText("Belum pernah dicadangkan") // a sentence the controller prepares, not the screen
-            compose.onNode(hasText("Gelap") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick) // the bar at the bottom may cover it
+            compose.onAllNodes(hasText("Gelap") and hasClickAction())[0].performSemanticsAction(SemanticsActions.OnClick) // the bar at the bottom may cover it; the second one is the widget's text colour
             compose.waitForIdle()
         }
         assertEquals(LanguageChoice.Indonesian to ThemeChoice.Dark, app.look.language to app.look.theme)
+        assertEquals("only the theme changes", WidgetLook(), app.look.widgetLook)
         AppLanguage.current = Language.English // what a new process starts with
         ActivityScenario.launch(MainActivity::class.java).use { waitText("Tambah rekening pertama") }
     }

@@ -14,7 +14,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -22,6 +23,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
@@ -42,6 +46,8 @@ import app.dompetin.ui.AccountRowUi
 import app.dompetin.ui.DaySpendUi
 import app.dompetin.ui.LanguageChoice
 import app.dompetin.ui.QuickOpen
+import app.dompetin.ui.WidgetLook
+import app.dompetin.ui.WidgetText
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -161,9 +167,18 @@ class QuickAddWidgetTest {
                 R.color.widget_surface to c.surface, R.color.widget_label to c.label, R.color.widget_label_secondary to c.labelSecondary, R.color.widget_neutral_tint to c.secondary,
                 R.color.widget_safe to c.safeText, R.color.widget_safe_tint to c.safeTint, R.color.widget_owed to c.owedText,
                 R.color.widget_owed_tint to c.owedTint, R.color.widget_review to c.reviewText, R.color.widget_review_tint to c.reviewTint,
-            ).forEach { (id, token) -> assertEquals(app.resources.getResourceEntryName(id) + " night=$night", token, Color(ctx.getColor(id))) }
+            ).forEach { (id, token) ->
+                // Tints are mixed with the card beforehand, so the round buttons stay solid on a see-through widget.
+                val want = token.compositeOver(c.surface).toArgb(); val got = ctx.getColor(id)
+                val name = app.resources.getResourceEntryName(id)
+                fun near(a: Int, b: Int) = listOf(24, 16, 8, 0).all { kotlin.math.abs((a shr it and 255) - (b shr it and 255)) <= 1 }
+                assertTrue("$name night=$night: want ${Integer.toHexString(want)}, got ${Integer.toHexString(got)}", near(want, got))
+                // The fixed set used for a chosen text colour is the same one.
+                val fixed = app.resources.getIdentifier(name.replace("widget_", if (night) "widget_night_" else "widget_day_"), "color", app.packageName)
+                assertEquals(name, got, app.getColor(fixed))
+            }
             // The bars of past days have their own grey: visible on the card, and clearly quieter than today's.
-            fun lum(id: Int) = androidx.core.graphics.ColorUtils.calculateLuminance(ctx.getColor(id))
+            fun lum(id: Int) = androidx.core.graphics.ColorUtils.calculateLuminance(androidx.core.graphics.ColorUtils.compositeColors(ctx.getColor(id), ctx.getColor(R.color.widget_surface)))
             fun contrast(a: Int, b: Int) = (maxOf(lum(a), lum(b)) + .05) / (minOf(lum(a), lum(b)) + .05)
             assertTrue("bars too faint, night=$night", contrast(R.color.widget_bar, R.color.widget_surface) > 1.8)
             assertTrue("today doesn't stand out, night=$night", contrast(R.color.widget_bar, R.color.widget_label) > 3)
@@ -174,13 +189,13 @@ class QuickAddWidgetTest {
     private fun ViewGroup.everything(): List<View> = (0 until childCount).map { getChildAt(it) }.filter { it.visibility == View.VISIBLE }.flatMap { v -> listOf(v) + ((v as? ViewGroup)?.everything() ?: emptyList()) }
 
     /** Draws the widget at a size and checks that nothing is cut, squeezed or on top of something else. */
-    private fun draw(file: String, wide: Int, high: Int, night: Boolean = false, scale: Float = 1f, shown: QuickAddWidget.Content = QuickAddWidget.Content.Buttons): View {
+    private fun draw(file: String, wide: Int, high: Int, night: Boolean = false, scale: Float = 1f, shown: QuickAddWidget.Content = QuickAddWidget.Content.Buttons, look: WidgetLook = WidgetLook(), wall: Canvas.() -> Unit = { drawColor(0xFF8296AB.toInt()) }): View {
         val conf = Configuration(app.resources.configuration).apply { fontScale = scale; uiMode = if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO }
         val ctx: Context = app.createConfigurationContext(conf)
         val d = ctx.resources.displayMetrics.density
         val parent = FrameLayout(ctx)
         // Through a parcel, the way it reaches the launcher.
-        val sent = android.os.Parcel.obtain().run { QuickAddWidget.views(app, wide, high, shown).writeToParcel(this, 0); setDataPosition(0); android.widget.RemoteViews.CREATOR.createFromParcel(this).also { recycle() } }
+        val sent = android.os.Parcel.obtain().run { QuickAddWidget.views(app, wide, high, shown, look).writeToParcel(this, 0); setDataPosition(0); android.widget.RemoteViews.CREATOR.createFromParcel(this).also { recycle() } }
         val root = sent.apply(ctx, parent) as ViewGroup
         parent.addView(root, ViewGroup.LayoutParams(-1, -1))
         repeat(2) { // shrinking to fit takes effect on the pass after the first measure
@@ -199,13 +214,13 @@ class QuickAddWidgetTest {
                 if (!app.resources.getResourceEntryName(v.id).matches(Regex("widget_wallet._name"))) assertEquals(name, 0, v.layout.getEllipsisCount(0))
             }
         }
-        root.everything().filterIsInstance<LinearLayout>().plus(root as LinearLayout).forEach { l ->
+        root.everything().filterIsInstance<LinearLayout>().also { assertTrue(it.size > 1) }.forEach { l ->
             val parts = (0 until l.childCount).map { l.getChildAt(it) }.filter { it.visibility == View.VISIBLE }
             parts.zipWithNext().forEach { (a, b) -> assertTrue("$file: parts overlap", if (l.orientation == LinearLayout.VERTICAL) a.bottom <= b.top else a.right <= b.left) }
         }
         tiles.values.forEach { assertTrue("$file: button too small", root.findViewById<View>(it).let { v -> v.height >= 48 * d && v.width >= 38 * d }) }
         val picture = Bitmap.createBitmap(parent.width, parent.height, Bitmap.Config.ARGB_8888)
-        parent.draw(Canvas(picture).apply { drawColor(0xFF8296AB.toInt()) }) // a wallpaper behind the rounded corners
+        parent.draw(Canvas(picture).apply { wall() }) // a wallpaper behind the rounded corners
         File("build/outputs/roborazzi").apply { mkdirs() }.resolve("real-widget-$file.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
         return root
     }
@@ -241,6 +256,22 @@ class QuickAddWidgetTest {
         draw("many-$l", 300, 300, scale = 1.3f, shown = QuickAddWidget.Content.Money(long, wallets(7)))
     }
 
+    private val money get() = QuickAddWidget.Content.Money(DemoData.home.copy(safeToSpend = "Rp 937.500", todayLine = "Spent today Rp 35.000", short = false,
+        week = listOf(.45f, .3f, .65f, 1f, 0f, .02f, .36f).zip("WTFSSMT".toList()) { share, day -> DaySpendUi("$day", share, "") }), wallets(3))
+
+    /** For looking at: every text colour over a dark, a bright and a busy wallpaper. */
+    @Test fun looksOverWallpapers() {
+        val walls: Map<String, Canvas.() -> Unit> = mapOf(
+            "dark" to { drawColor(0xFF0B1720.toInt()) }, "bright" to { drawColor(0xFFF3E7D3.toInt()) },
+            "busy" to {
+                drawColor(0xFF3E6B4F.toInt())
+                val r = java.util.Random(7)
+                repeat(160) { drawCircle(r.nextFloat() * width, r.nextFloat() * height, 20f + r.nextFloat() * 90, android.graphics.Paint().apply { color = intArrayOf(0xFFE9C46A.toInt(), 0xFF264653.toInt(), 0xFFF4F1DE.toInt(), 0xFF2A9D8F.toInt(), 0xFF1B2A30.toInt())[r.nextInt(5)] }) }
+            },
+        )
+        for ((name, wall) in walls) for (text in listOf(WidgetText.Dark, WidgetText.Light)) for (o in listOf(0, 30, 60, 100)) draw("look-$name-$text-$o", 340, 290, shown = money, look = WidgetLook(o, text), wall = wall)
+    }
+
     @Test fun aLongerDayHasALongerBarAndAnEmptyDayADot() {
         val week = listOf(0f, .02f, .5f, 1f, 0f, 0f, .75f).map { DaySpendUi("M", it, "") }
         val root = draw("bars", 340, 190, shown = QuickAddWidget.Content.Money(DemoData.home.copy(week = week, todayLine = "x"), wallets(1)))
@@ -249,7 +280,7 @@ class QuickAddWidgetTest {
         val tall = listOf(R.id.widget_day0, R.id.widget_day1, R.id.widget_day2, R.id.widget_day3, R.id.widget_day4, R.id.widget_day5, R.id.widget_day6).map { id ->
             val bar = root.findViewById<View>(id)
             val picture = Bitmap.createBitmap(bar.width, bar.height, Bitmap.Config.ARGB_8888).also { bar.draw(Canvas(it)) }
-            (0 until bar.height).count { android.graphics.Color.alpha(picture.getPixel(bar.width / 2, it)) > 128 } / d
+            (0 until bar.height).count { android.graphics.Color.alpha(picture.getPixel(bar.width / 2, it)) > 36 } / d
         }
         listOf(8f, 12f, 25f, 50f, 8f, 8f, 37.5f).zip(tall).forEachIndexed { i, (want, got) -> assertEquals("day $i of $tall", want, got, 1f) }
     }
@@ -275,10 +306,10 @@ class QuickAddWidgetTest {
         assertEquals("no account yet", listOf(null, null, null, null), shown())
         addCash()
         assertEquals(listOf("Rp 100.000", "Nothing spent today", "Cash", "Rp 100.000"), shown())
-        assertEquals(listOf(0, 0), bars())
+        assertEquals(listOf(160, 160), bars())
         act { app.controller.save(EntryDraft(EntryKind.Expense, "35000", "Lunch", "cat-food", app.controller.state.value!!.form!!.defaultAccountId), it) }
         assertEquals(listOf("Rp 65.000", "Spent today Rp 35.000", "Cash", "Rp 65.000"), shown())
-        assertEquals(listOf(0, 1000), bars())
+        assertEquals(listOf(160, 1000), bars())
         assertTrue(view().findViewById<View>(R.id.widget_week).contentDescription.endsWith("Yesterday Rp 0, Today Rp 35.000"))
         act { app.controller.setReserve("80000", it) }
         assertEquals(listOf("Rp 15.000", "Spent today Rp 35.000", "Cash", "Rp 65.000"), shown())
@@ -302,6 +333,111 @@ class QuickAddWidgetTest {
         assertEquals("Expense", words(shadowOf(manager).getViewFor(id))[1])
         QuickAddWidget().onUpdate(app, manager, intArrayOf(id)); settle()
         assertNull("still hidden after the regular update", text(shadowOf(manager).getViewFor(id), R.id.widget_safe))
+    }
+
+    private fun fill(id: Int) = shadowOf(manager).getViewFor(id).findViewById<android.widget.ImageView>(R.id.widget_fill).imageAlpha
+    private fun colour(id: Int, word: Int) = shadowOf(manager).getViewFor(id).findViewById<TextView>(word).currentTextColor
+    private fun slider() = compose.onNode(androidx.compose.ui.test.hasContentDescription("Widget background"))
+
+    @Test fun theBackgroundAndTextColourAreChosenInSettings() {
+        addCash()
+        val all = listOf(place(), place(AccountsWidget::class.java), place(ButtonsWidget::class.java))
+        all.forEach { assertEquals(255, fill(it)) }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitText("You can spend")
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Settings")).performClick()
+            waitText("Home screen widget")
+            compose.onNodeWithText("Version").performScrollTo() // clear of the bar at the bottom
+            slider().performTouchInput { down(centerRight - androidx.compose.ui.geometry.Offset(4f, 0f)); moveTo(center); moveTo(centerLeft + androidx.compose.ui.geometry.Offset(width * .3f, 0f)) }
+            compose.waitForIdle()
+            assertTrue("the number follows the finger", !shows("100%"))
+            all.forEach { assertEquals("the Home screen waits until the finger is up", 255, fill(it)) }
+            slider().performTouchInput { up() }
+            compose.waitForIdle()
+            val chosen = app.look.widgetLook.opacity
+            assertTrue("$chosen", chosen in 24..32); assertTrue(shows("$chosen%"))
+            all.forEach { assertEquals(chosen * 255 / 100, fill(it)) }
+            compose.onAllNodesWithText("Light")[1].performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+            assertEquals(WidgetLook(chosen, WidgetText.Light), app.look.widgetLook)
+            all.forEach { assertEquals(app.getColor(R.color.widget_night_label), colour(it, R.id.widget_scan_label)) }
+            assertEquals("grey words get the main colour", app.getColor(R.color.widget_night_label), colour(all[0], R.id.widget_safe_title))
+        }
+        QuickAddWidget().onUpdate(app, manager, intArrayOf(all[0])); settle()
+        assertEquals("kept after the regular update", app.look.widgetLook.opacity * 255 / 100, fill(all[0]))
+        app.look.widgetLook = WidgetLook(100, WidgetText.Light); QuickAddWidget.updateAll(app)
+        assertEquals("grey again on a solid background", app.getColor(R.color.widget_night_label_secondary), colour(all[0], R.id.widget_safe_title))
+    }
+
+    @Test fun thePreviewIsTheWidgetAndOpensNothing() {
+        addCash()
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            waitText("You can spend")
+            compose.onNode(androidx.compose.ui.test.hasContentDescription("Settings")).performClick()
+            waitText("Home screen widget")
+            val preview = compose.onNode(androidx.compose.ui.test.hasContentDescription("Preview of the widget"))
+            compose.onNodeWithText("Version").performScrollTo()
+            fun View.find(): Still? = this as? Still ?: (this as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { g.getChildAt(it).find() } }
+            fun still(): Still { var v: Still? = null; s.onActivity { v = it.window.decorView.find() }; return v!! }
+            assertEquals("Rp 100.000", text(still(), R.id.widget_safe))
+            preview.performTouchInput { listOf(.1f, .3f, .5f, .7f, .9f).forEach { x -> listOf(.2f, .8f).forEach { y -> click(androidx.compose.ui.geometry.Offset(width * x, height * y)) } } }
+            compose.waitForIdle(); shadowOf(Looper.getMainLooper()).idle()
+            assertNull("a tap on the preview opened something", shadowOf(app).nextStartedActivity)
+            compose.onNodeWithText("Version").performScrollTo() // clear of the bar at the bottom
+            slider().performTouchInput { down(centerRight - androidx.compose.ui.geometry.Offset(4f, 0f)); moveTo(center) }
+            compose.waitForIdle()
+            assertTrue("the preview follows the finger", still().findViewById<android.widget.ImageView>(R.id.widget_fill).imageAlpha in 100..160)
+            slider().performTouchInput { up() }
+        }
+    }
+
+    /** Only what is behind the words fades: measured on the picture. */
+    @Test fun onlyTheBackgroundFades() {
+        val wall = 0xFF204060.toInt()
+        for ((text, surface) in listOf(WidgetText.Dark to R.color.widget_day_surface, WidgetText.Light to R.color.widget_night_surface)) for (o in listOf(0, 50, 100)) {
+            val root = draw("fade", 340, 290, shown = money, look = WidgetLook(o, text), wall = { drawColor(wall) })
+            val p = android.graphics.BitmapFactory.decodeFile("build/outputs/roborazzi/real-widget-fade.png")
+            val d = root.resources.displayMetrics.density
+            fun near(a: Int, b: Int) = listOf(16, 8, 0).all { kotlin.math.abs((a shr it and 255) - (b shr it and 255)) <= 3 }
+            fun mix(top: Int, under: Int) = androidx.core.graphics.ColorUtils.blendARGB(under, top, (o * 255 / 100) / 255f)
+            val card = mix(app.getColor(surface), wall)
+            assertTrue("background at $o $text", near(card, p.getPixel(p.width / 2, (100 * d).toInt())))
+            val box = root.findViewById<View>(R.id.widget_wallets).let { v -> android.graphics.Rect(0, 0, v.width, v.height).also { (root as ViewGroup).offsetDescendantRectToMyCoords(v, it) } }
+            val tint = if (text == WidgetText.Dark) R.color.widget_day_neutral_tint else R.color.widget_night_neutral_tint
+            assertTrue("box at $o $text", near(mix(app.getColor(tint), card), p.getPixel(box.centerX(), box.top + (6 * d).toInt())))
+            val button = root.findViewById<View>(R.id.widget_expense).let { v -> android.graphics.Rect(0, 0, v.width, v.height).also { (root as ViewGroup).offsetDescendantRectToMyCoords(v, it) } }
+            // Inside the round button, beside its arrow.
+            val icon = (root.findViewById<ViewGroup>(R.id.widget_expense)).getChildAt(0)
+            assertTrue("button at $o $text", near(app.getColor(tint), p.getPixel(button.left + icon.left + (7 * d).toInt(), button.top + icon.top + icon.height / 2)))
+        }
+    }
+
+    @Test fun aDamagedOrMissingLookIsSolidAndAuto() {
+        assertEquals(WidgetLook(100, WidgetText.Auto), app.look.widgetLook)
+        app.getSharedPreferences("look", Context.MODE_PRIVATE).edit().putInt("widgetOpacity", 900).putString("widgetText", "Pink").commit()
+        assertEquals(WidgetLook(100, WidgetText.Auto), app.look.widgetLook)
+    }
+
+    /** Auto is decided by the Home screen, so it turns with the phone without an update. */
+    @Test fun autoFollowsThePhoneAndAChosenColourDoesNot() {
+        fun label(text: WidgetText, night: Boolean) = draw("auto", 340, 190, night, shown = money, look = WidgetLook(50, text)).let { root -> listOf(R.id.widget_safe, R.id.widget_safe_title).map { root.findViewById<TextView>(it).currentTextColor } }
+        val dark = app.getColor(R.color.widget_day_label); val light = app.getColor(R.color.widget_night_label)
+        assertEquals(listOf(dark, dark), label(WidgetText.Auto, false)); assertEquals(listOf(light, light), label(WidgetText.Auto, true))
+        for (night in listOf(false, true)) { assertEquals(listOf(dark, dark), label(WidgetText.Dark, night)); assertEquals(listOf(light, light), label(WidgetText.Light, night)) }
+    }
+
+    @Test fun everyLayoutHasItsColours() {
+        val shown = listOf(QuickAddWidget.Content.Buttons to 190, QuickAddWidget.Content.Buttons to 80, QuickAddWidget.Content.Start("Open") to 190, money to 190, money to 290)
+        for ((content, high) in shown) for (text in listOf(WidgetText.Dark, WidgetText.Light)) {
+            val root = draw("sizes", 340, high, shown = content, look = WidgetLook(40, text))
+            assertEquals("$content $high $text", QuickAddWidget.layoutFor(high, content), listOf(R.layout.widget_grid, R.layout.widget_row, R.layout.widget_start, R.layout.widget_money, R.layout.widget_money_tall).single { QuickAddWidget.themed(it, text) == QuickAddWidget.views(app, 340, high, content, WidgetLook(40, text)).layoutId })
+            assertEquals(app.getColor(if (text == WidgetText.Dark) R.color.widget_day_label else R.color.widget_night_label), root.findViewById<TextView>(R.id.widget_scan_label).currentTextColor)
+            // The right body is inside the coloured shell.
+            assertEquals(content is QuickAddWidget.Content.Money, root.findViewById<View>(R.id.widget_money) != null)
+            assertEquals(content is QuickAddWidget.Content.Start, root.findViewById<View>(R.id.widget_start) != null)
+            assertEquals(high == 290, root.findViewById<View>(R.id.widget_wallets) != null)
+            assertEquals(if (high == 190 && content == QuickAddWidget.Content.Buttons) 2 else 1, tiles.values.map { root.findViewById<View>(it).parent }.toSet().size)
+        }
     }
 
     @Test fun followsTheLanguageOfTheAppAndOfThePhone() {

@@ -332,6 +332,18 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - Renders inspected: Home, add sheets, Loans, Stats, Settings, edit, receipt review; Indonesian also with large text.
 - Unverified: smoothness on a real phone, and whether the Indonesian wording sounds natural.
 
+### 0.9.3 – See-through widget and text colour (2026-12-23)
+- Asked for by the user: an adjustable widget background. New: `DompetinSlider`, `SampleWallpaper`, `WidgetPreview`, themed widget layouts.
+- Ran: `scripts/check.sh` → ALL CHECKS PASSED (app 165, database 49, bridge 10, designsystem 18). The run before it failed one test: it
+  looked for the only "Dark" button in Settings and there are two now; the test was changed, and also checks that the widget is left alone.
+- 9 deliberate breaks in the new code, each caught. A drag on the real slider in Settings is checked against all three placed widgets.
+- Solid widget compared with the 0.9.2 renders before the bars and soft edges were changed: at most 2 of 255 steps apart. Afterwards only
+  looked at by eye; the bars' edges differ slightly.
+- Widget tests also run once on Android 8, 11 and 12 (Robolectric, not kept in the suite). On 8 and 11 one thing differs: with Auto the
+  small grey words stay grey on a see-through widget (ADR 0014, Limits).
+- Renders inspected: 24 combinations of wallpaper, text colour and slider; Settings in light, dark and Indonesian.
+- Not tested: a real phone. Whether a Redmi Home screen with an icon theme draws something of its own behind the widget is unknown.
+
 ### 0.9.2 – New icon and launch animation (2026-12-23)
 - Ran: `scripts/check.sh` → ALL CHECKS PASSED (app 155, database 49, bridge 10, designsystem 13).
 - Merged from `launch-animation` (made in another session). Uses the system launch screen, so no new dependency.

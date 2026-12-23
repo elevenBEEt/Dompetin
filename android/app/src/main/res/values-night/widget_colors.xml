@@ -1,15 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Home screen draws the widget, so it can't read the Compose theme. Same values as Color.kt; QuickAddWidgetTest compares them. -->
 <resources>
-    <color name="widget_surface">#FF1C1C1E</color>
-    <color name="widget_label">#FFF5F5F7</color>
-    <color name="widget_label_secondary">#FFA8A8AD</color>
-    <color name="widget_neutral_tint">#FF2C2C2E</color>
-    <color name="widget_safe">#FF34C759</color>
-    <color name="widget_safe_tint">#2934C759</color>
-    <color name="widget_owed">#FFA3A1FF</color>
-    <color name="widget_owed_tint">#2E7D7AFF</color>
-    <color name="widget_review">#FFFF9F0A</color>
-    <color name="widget_review_tint">#29FF9F0A</color>
-    <color name="widget_bar">#FF5C5C61</color>
+    <color name="widget_surface">@color/widget_night_surface</color>
+    <color name="widget_label">@color/widget_night_label</color>
+    <color name="widget_label_secondary">@color/widget_night_label_secondary</color>
+    <color name="widget_neutral_tint">@color/widget_night_neutral_tint</color>
+    <color name="widget_safe">@color/widget_night_safe</color>
+    <color name="widget_safe_tint">@color/widget_night_safe_tint</color>
+    <color name="widget_owed">@color/widget_night_owed</color>
+    <color name="widget_owed_tint">@color/widget_night_owed_tint</color>
+    <color name="widget_review">@color/widget_night_review</color>
+    <color name="widget_review_tint">@color/widget_night_review_tint</color>
+    <color name="widget_bar">@color/widget_night_bar</color>
 </resources>

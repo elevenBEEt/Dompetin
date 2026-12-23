@@ -144,6 +144,15 @@ class RealDataScreenshotTest {
         shot("home-breakdown", dark = true) { HomeScreen(ui.home, ActivityFilter.All, {}, null, initialShowHow = true) }
     }
     @Test fun settings() { seed(); val ui = c.state.value!!; shot("settings") { SettingsScreen(ThemeChoice.System, {}, "0.2.0", {}, ui.settings, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) } }
+    private fun widgetSettings(look: WidgetLook, money: Boolean = true) = WidgetSettings(money, {}, look, {}) { app.dompetin.widget.WidgetPreview(c.state.value!!, money, it) }
+    private fun widgetShot(name: String, look: WidgetLook, dark: Boolean = false, money: Boolean = true) {
+        seed()
+        shot(name, dark) { SettingsScreen(if (dark) ThemeChoice.Dark else ThemeChoice.Light, {}, "0.9.3", {}, null, null, LanguageChoice.Phone, null, widgetSettings(look, money)) }
+    }
+    @Test @Config(qualifiers = "w390dp-h1100dp-xxhdpi") fun settingsWidget() = widgetShot("widget-settings", WidgetLook(55, WidgetText.Light))
+    @Test @Config(qualifiers = "w390dp-h1100dp-xxhdpi") fun settingsWidgetSolid() = widgetShot("widget-settings-solid", WidgetLook())
+    @Test @Config(qualifiers = "in-w360dp-h1100dp-night-xxhdpi") fun settingsWidgetDark() { AppLanguage.current = Language.Indonesian; widgetShot("widget-settings-id", WidgetLook(0), dark = true, money = false) }
+
     @Test @Config(qualifiers = "w411dp-h2400dp") fun settingsFull() { seed(); val ui = c.state.value!!; shot("settings-full") { SettingsScreen(ThemeChoice.System, {}, "0.3.0", {}, ui.settings, SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {})) } }
     @Test @Config(qualifiers = "w411dp-h2400dp") fun settingsBackupSet() {
         seed(); val s = c.state.value!!.settings!!.copy(lastBackup = "Last backup: 21 Dec 2026, 20:09", backupFolder = "Dompetin backups", autoBackup = true, backupPassword = true)
@@ -444,7 +453,7 @@ class RealDataScreenshotTest {
             listOf(ActivityFilter.Spending, ActivityFilter.Income, ActivityFilter.Owed).forEach { f -> add { HomeScreen(it.home.copy(activity = it.home.activity.filter { r -> r.filter == ActivityFilter.Transfer }), f, {}, {}) } }
             add { OwedScreen(it.owed, {}, {}, {}) }
             add { OwedScreen(it.owed.copy(people = emptyList(), iOweTotal = null, settled = it.owed.people), {}, {}, {}) }
-            add { SettingsScreen(ThemeChoice.System, {}, "", {}, it.settings, all, LanguageChoice.Phone, {}) }
+            add { SettingsScreen(ThemeChoice.System, {}, "", {}, it.settings, all, LanguageChoice.Phone, {}, widgetSettings(WidgetLook(40))) }
             add { SettingsScreen(ThemeChoice.System, {}, "", {}, it.settings!!.copy(accounts = emptyList(), bills = emptyList(), backupPassword = true, backupFolder = "x"), all) }
             EntryKind.entries.forEach { k ->
                 add { AddSheet(it.form!!, EntryDraft(k), {}, c) { _, _, _ -> } }

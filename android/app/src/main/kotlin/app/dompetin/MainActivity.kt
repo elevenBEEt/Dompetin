@@ -26,7 +26,9 @@ import app.dompetin.ui.AppActions
 import app.dompetin.ui.DompetinShell
 import app.dompetin.ui.SharedNotice
 import app.dompetin.ui.ThemeChoice
+import app.dompetin.ui.WidgetSettings
 import app.dompetin.widget.QuickAddWidget
+import app.dompetin.widget.WidgetPreview
 import java.io.IOException
 
 /** The real app: every number on screen comes from the Rust engine over the Room ledger. */
@@ -55,6 +57,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleShare(intent)
         var language by mutableStateOf(app.look.language)
         var widgetMoney by mutableStateOf(app.look.widgetMoney)
+        var widgetLook by mutableStateOf(app.look.widgetLook)
         setContent {
             val ui by controller.state.collectAsState()
             val current = ui
@@ -64,7 +67,10 @@ class MainActivity : ComponentActivity() {
                 DompetinShell(
                     current, actions, versionName = version, shared = shared,
                     initialTheme = app.look.theme, onTheme = { app.look.theme = it },
-                    widgetMoney = widgetMoney, onWidgetMoney = { widgetMoney = it; app.look.widgetMoney = it; QuickAddWidget.updateAll(this) },
+                    widget = WidgetSettings(
+                        widgetMoney, { widgetMoney = it; app.look.widgetMoney = it; QuickAddWidget.updateAll(this) },
+                        widgetLook, { widgetLook = it; app.look.widgetLook = it; QuickAddWidget.updateAll(this) },
+                    ) { WidgetPreview(current, widgetMoney, it) },
                     language = language,
                     onLanguage = {
                         language = it

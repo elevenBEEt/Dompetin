@@ -32,7 +32,7 @@
         </LinearLayout>
         <LinearLayout style="@style/WidgetDay">
             <ProgressBar android:id="@+id/widget_day6" style="@style/WidgetBar" android:progressDrawable="@drawable/widget_bar_today" android:progress="360" />
-            <TextView android:id="@+id/widget_day6_name" style="@style/WidgetDayName" android:fontFamily="sans-serif-medium" android:textColor="@color/widget_label" />
+            <TextView android:id="@+id/widget_day6_name" style="@style/WidgetDayName" android:fontFamily="sans-serif-medium" android:textColor="?attr/widgetLabel" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

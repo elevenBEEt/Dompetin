@@ -9,6 +9,12 @@ import java.util.Locale
 /** Phone = Indonesian on an Indonesian phone, English on any other. */
 enum class LanguageChoice { Phone, English, Indonesian }
 
+/** The widget's words, icons and the background behind them. Auto follows the phone's light or dark mode. */
+enum class WidgetText { Auto, Dark, Light }
+
+/** How the Home screen widget looks. [opacity] is that of the background only: 0 is see-through, 100 solid. */
+data class WidgetLook(val opacity: Int = 100, val text: WidgetText = WidgetText.Auto)
+
 /** Theme and language: about this phone, not about the money, so they are not part of a backup. */
 class LookPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("look", Context.MODE_PRIVATE)
@@ -25,6 +31,10 @@ class LookPrefs(context: Context) {
     var widgetMoney: Boolean
         get() = prefs.getBoolean("widgetMoney", true)
         set(v) = prefs.edit().putBoolean("widgetMoney", v).apply()
+
+    var widgetLook: WidgetLook
+        get() = WidgetLook(prefs.getInt("widgetOpacity", 100).coerceIn(0, 100), prefs.getString("widgetText", null)?.let { n -> WidgetText.entries.firstOrNull { it.name == n } } ?: WidgetText.Auto)
+        set(v) = prefs.edit().putInt("widgetOpacity", v.opacity.coerceIn(0, 100)).putString("widgetText", v.text.name).apply()
 
     /** Makes the app speak the chosen language. [phone] is the phone's own. */
     fun applyLanguage(phone: Locale) { AppLanguage.current = languageFor(language, phone) }

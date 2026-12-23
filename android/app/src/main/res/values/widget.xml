@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Words have a soft edge in the colour of what is behind them: not to be seen on a solid background, a help on a see-through one. -->
     <dimen name="widget_radius">28dp</dimen>
     <style name="WidgetTile">
         <item name="android:layout_width">0dp</item>
@@ -17,6 +18,8 @@
     </style>
     <!-- Shrinks to fit: long words, narrow widgets and large text settings. -->
     <style name="WidgetLabel">
+        <item name="android:shadowColor">?attr/widgetSurface</item>
+        <item name="android:shadowRadius">8</item>
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">20dp</item>
         <item name="android:layout_marginTop">3dp</item>
@@ -29,7 +32,7 @@
         <item name="android:autoSizeMaxTextSize">13sp</item>
         <item name="android:autoSizeStepGranularity">0.5sp</item>
         <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textColor">@color/widget_label</item>
+        <item name="android:textColor">?attr/widgetLabel</item>
         <item name="android:importantForAccessibility">no</item>
     </style>
     <!-- One row of six: smaller, and the same size whatever the text setting, so the words stay alike. -->
@@ -47,6 +50,8 @@
     </style>
     <!-- The money lines. Fixed heights and shrinking text, so a long amount or large text never pushes the buttons out. -->
     <style name="WidgetLine">
+        <item name="android:shadowColor">?attr/widgetSurface</item>
+        <item name="android:shadowRadius">8</item>
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">17dp</item>
         <item name="android:gravity">start|center_vertical</item>
@@ -55,14 +60,14 @@
         <item name="android:autoSizeMinTextSize">7dp</item>
         <item name="android:autoSizeMaxTextSize">13sp</item>
         <item name="android:autoSizeStepGranularity">0.5dp</item>
-        <item name="android:textColor">@color/widget_label_secondary</item>
+        <item name="android:textColor">?attr/widgetLabelSecondary</item>
     </style>
     <style name="WidgetLine.Big">
         <item name="android:layout_height">36dp</item>
         <item name="android:autoSizeMaxTextSize">28sp</item>
         <item name="android:letterSpacing">-0.02</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:textColor">@color/widget_label</item>
+        <item name="android:textColor">?attr/widgetLabel</item>
     </style>
     <style name="WidgetDay">
         <item name="android:layout_width">14dp</item>
@@ -81,13 +86,15 @@
         <item name="android:importantForAccessibility">no</item>
     </style>
     <style name="WidgetDayName">
+        <item name="android:shadowColor">?attr/widgetSurface</item>
+        <item name="android:shadowRadius">8</item>
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">14dp</item>
         <item name="android:layout_marginTop">4dp</item>
         <item name="android:gravity">center</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:textSize">10dp</item>
-        <item name="android:textColor">@color/widget_label_secondary</item>
+        <item name="android:textColor">?attr/widgetLabelSecondary</item>
         <item name="android:importantForAccessibility">no</item>
     </style>
     <style name="WidgetWallet">
@@ -98,6 +105,8 @@
         <item name="android:visibility">gone</item>
     </style>
     <style name="WidgetWalletName">
+        <item name="android:shadowColor">?attr/widgetNeutralTint</item>
+        <item name="android:shadowRadius">8</item>
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_weight">1</item>
         <item name="android:layout_height">22dp</item>
@@ -105,7 +114,7 @@
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
         <item name="android:textSize">14dp</item>
-        <item name="android:textColor">@color/widget_label</item>
+        <item name="android:textColor">?attr/widgetLabel</item>
     </style>
     <style name="WidgetWalletAmount" parent="WidgetWalletName">
         <item name="android:layout_width">wrap_content</item>

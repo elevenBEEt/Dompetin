@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget's colours by text colour (Settings). A theme on the layout, because a widget can't be handed colours for its icons and bars. -->
+<resources>
+    <attr name="widgetSurface" format="color" />
+    <attr name="widgetLabel" format="color" />
+    <attr name="widgetLabelSecondary" format="color" />
+    <attr name="widgetNeutralTint" format="color" />
+    <attr name="widgetSafe" format="color" />
+    <attr name="widgetSafeTint" format="color" />
+    <attr name="widgetOwed" format="color" />
+    <attr name="widgetOwedTint" format="color" />
+    <attr name="widgetReview" format="color" />
+    <attr name="widgetReviewTint" format="color" />
+    <attr name="widgetBar" format="color" />
+    <style name="WidgetAuto" parent="">
+        <item name="widgetSurface">@color/widget_surface</item>
+        <item name="widgetLabel">@color/widget_label</item>
+        <item name="widgetLabelSecondary">@color/widget_label_secondary</item>
+        <item name="widgetNeutralTint">@color/widget_neutral_tint</item>
+        <item name="widgetSafe">@color/widget_safe</item>
+        <item name="widgetSafeTint">@color/widget_safe_tint</item>
+        <item name="widgetOwed">@color/widget_owed</item>
+        <item name="widgetOwedTint">@color/widget_owed_tint</item>
+        <item name="widgetReview">@color/widget_review</item>
+        <item name="widgetReviewTint">@color/widget_review_tint</item>
+        <item name="widgetBar">@color/widget_bar</item>
+    </style>
+    <style name="WidgetDarkText" parent="">
+        <item name="widgetSurface">@color/widget_day_surface</item>
+        <item name="widgetLabel">@color/widget_day_label</item>
+        <item name="widgetLabelSecondary">@color/widget_day_label_secondary</item>
+        <item name="widgetNeutralTint">@color/widget_day_neutral_tint</item>
+        <item name="widgetSafe">@color/widget_day_safe</item>
+        <item name="widgetSafeTint">@color/widget_day_safe_tint</item>
+        <item name="widgetOwed">@color/widget_day_owed</item>
+        <item name="widgetOwedTint">@color/widget_day_owed_tint</item>
+        <item name="widgetReview">@color/widget_day_review</item>
+        <item name="widgetReviewTint">@color/widget_day_review_tint</item>
+        <item name="widgetBar">@color/widget_day_bar</item>
+    </style>
+    <style name="WidgetLightText" parent="">
+        <item name="widgetSurface">@color/widget_night_surface</item>
+        <item name="widgetLabel">@color/widget_night_label</item>
+        <item name="widgetLabelSecondary">@color/widget_night_label_secondary</item>
+        <item name="widgetNeutralTint">@color/widget_night_neutral_tint</item>
+        <item name="widgetSafe">@color/widget_night_safe</item>
+        <item name="widgetSafeTint">@color/widget_night_safe_tint</item>
+        <item name="widgetOwed">@color/widget_night_owed</item>
+        <item name="widgetOwedTint">@color/widget_night_owed_tint</item>
+        <item name="widgetReview">@color/widget_night_review</item>
+        <item name="widgetReviewTint">@color/widget_night_review_tint</item>
+        <item name="widgetBar">@color/widget_night_bar</item>
+    </style>
+</resources>

@@ -1,15 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Home screen draws the widget, so it can't read the Compose theme. Same values as Color.kt; QuickAddWidgetTest compares them. -->
+<!-- The Home screen draws the widget, so it can't read the Compose theme. Same values as Color.kt; QuickAddWidgetTest compares them.
+     Two fixed sets, for the text colour chosen in Settings, and the plain names, which follow the phone (values-night turns them).
+     The tints are mixed with the surface here, so the round buttons stay solid when the background is see-through.
+     The bars of past days are a thin coat of the text colour: wherever the words can be read, the bars can be seen. -->
 <resources>
-    <color name="widget_surface">#FFFFFFFF</color>
-    <color name="widget_label">#FF1D1D1F</color>
-    <color name="widget_label_secondary">#FF5E5E63</color>
-    <color name="widget_neutral_tint">#FFEFEFF4</color>
-    <color name="widget_safe">#FF17703C</color>
-    <color name="widget_safe_tint">#1F1E8E4E</color>
-    <color name="widget_owed">#FF5856D6</color>
-    <color name="widget_owed_tint">#1F5856D6</color>
-    <color name="widget_review">#FF9A4A06</color>
-    <color name="widget_review_tint">#1FD97706</color>
-    <color name="widget_bar">#FFBDBDC3</color>
+    <color name="widget_day_surface">#FFFFFFFF</color>
+    <color name="widget_day_label">#FF1D1D1F</color>
+    <color name="widget_day_label_secondary">#FF5E5E63</color>
+    <color name="widget_day_neutral_tint">#FFEFEFF4</color>
+    <color name="widget_day_safe">#FF17703C</color>
+    <color name="widget_day_safe_tint">#FFE4F1E9</color>
+    <color name="widget_day_owed">#FF5856D6</color>
+    <color name="widget_day_owed_tint">#FFEBEAFA</color>
+    <color name="widget_day_review">#FF9A4A06</color>
+    <color name="widget_day_review_tint">#FFFAEEE1</color>
+    <color name="widget_day_bar">#4A1D1D1F</color>
+    <color name="widget_night_surface">#FF1C1C1E</color>
+    <color name="widget_night_label">#FFF5F5F7</color>
+    <color name="widget_night_label_secondary">#FFA8A8AD</color>
+    <color name="widget_night_neutral_tint">#FF2C2C2E</color>
+    <color name="widget_night_safe">#FF34C759</color>
+    <color name="widget_night_safe_tint">#FF203727</color>
+    <color name="widget_night_owed">#FFA3A1FF</color>
+    <color name="widget_night_owed_tint">#FF2D2D47</color>
+    <color name="widget_night_review">#FFFF9F0A</color>
+    <color name="widget_night_review_tint">#FF40311B</color>
+    <color name="widget_night_bar">#4BF5F5F7</color>
+    <color name="widget_surface">@color/widget_day_surface</color>
+    <color name="widget_label">@color/widget_day_label</color>
+    <color name="widget_label_secondary">@color/widget_day_label_secondary</color>
+    <color name="widget_neutral_tint">@color/widget_day_neutral_tint</color>
+    <color name="widget_safe">@color/widget_day_safe</color>
+    <color name="widget_safe_tint">@color/widget_day_safe_tint</color>
+    <color name="widget_owed">@color/widget_day_owed</color>
+    <color name="widget_owed_tint">@color/widget_day_owed_tint</color>
+    <color name="widget_review">@color/widget_day_review</color>
+    <color name="widget_review_tint">@color/widget_day_review_tint</color>
+    <color name="widget_bar">@color/widget_day_bar</color>
 </resources>
