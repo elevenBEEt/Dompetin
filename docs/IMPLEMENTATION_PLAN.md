@@ -56,3 +56,7 @@ evidence (PRD §37.2). Statuses tracked in `docs/IMPLEMENTATION_STATUS.md` (crea
 8. Currency: IDR-first with the engine generic over currency/scale (PRD §8.3 "supported currencies") – ok?
 9. Is Google ML Kit acceptable as OCR candidate (proprietary, bundled model), pending the M4 benchmark?
 10. Any physical device/emulator you can run for visual/perf QA, and consented sample receipts for M4?
+
+## After 1.0 (written 2026-12-25, waiting for the user's review; nothing is built before 1.0 is out)
+- 1.1 hide amounts, tap-to-show widget, app lock: [design](superpowers/specs/2026-12-25-privacy-1.1-design.md), [steps](superpowers/plans/2026-12-25-privacy-1.1.md)
+- 1.2 own categories and budgets, then repeating income: [outline](superpowers/specs/2026-12-25-categories-budgets-1.2-design.md)
