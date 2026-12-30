@@ -2,6 +2,7 @@ package app.dompetin.ui
 
 import app.dompetin.designsystem.tr
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import app.dompetin.designsystem.Avatar
 import app.dompetin.designsystem.ButtonKind
@@ -90,10 +92,21 @@ private fun PersonCard(p: OwedPersonUi, onPartial: (OwedPersonUi) -> Unit, onMar
         }
         ProgressTrack(p.paidFraction, Modifier.padding(top = 14.dp, bottom = 8.dp), fill = if (toMe) c.owed else c.review)
         Txt(p.progressLabel, DompetinType.caption13, c.labelSecondary, modifier = Modifier.padding(bottom = 10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton(if (toMe) tr("Paid part", "Sebagian") else tr("Pay part", "Sebagian"), ButtonKind.Secondary, { onPartial(p) }, Modifier.weight(0.38f))
-            PillButton(if (toMe) tr("Paid in full", "Sudah lunas") else tr("Pay in full", "Lunasi"), ButtonKind.Owed, { onMarkAll(p) }, Modifier.weight(0.62f))
+        // One row for everything that can be done with a debt; the usual one is tinted. Where three words would be cut (large
+        // text on a narrow phone), forgiving gets a row of its own, a button like the others.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val oneRow = maxWidth / LocalDensity.current.fontScale >= 280.dp
+            val forgive: @Composable (Modifier) -> Unit = { m ->
+                if (onForgive != null) PillButton(if (toMe) tr("Forgive", "Ikhlaskan") else tr("Forgiven", "Diikhlaskan"), ButtonKind.Secondary, { onForgive(p) }, m)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (oneRow) forgive(Modifier.weight(0.34f))
+                    PillButton(if (toMe) tr("Paid part", "Sebagian") else tr("Pay part", "Sebagian"), ButtonKind.Secondary, { onPartial(p) }, Modifier.weight(0.3f))
+                    PillButton(if (toMe) tr("Paid in full", "Sudah lunas") else tr("Pay in full", "Lunasi"), ButtonKind.Owed, { onMarkAll(p) }, Modifier.weight(0.36f))
+                }
+                if (!oneRow) forgive(Modifier.fillMaxWidth())
+            }
         }
-        if (onForgive != null) PillButton(if (toMe) tr("Forgive", "Ikhlaskan") else tr("They forgave it", "Diikhlaskan"), ButtonKind.Subtle, { onForgive(p) }, Modifier.fillMaxWidth())
     }
 }

@@ -1,6 +1,12 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.9.5 – 2026-12-30
+- Loans: **Forgive** now sits in one row with "Paid part" and "Paid in full", instead of hanging alone below them. With large text on a
+  narrow phone it gets a full-width button of its own.
+- For what you owe, the button is now called "Forgiven".
+- Local test build: installs over 0.9.4.
+
 ## 0.9.4 – 2026-12-30
 - **Forgive a loan**: every person in Loans has a "Forgive" button (or "They forgave it" for what you owe), for all of it or a part.
   No money moves: balances, income and expenses stay the same. What you owed no longer has to be set aside. Undo right after, or delete

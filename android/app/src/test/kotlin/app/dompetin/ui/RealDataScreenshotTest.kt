@@ -195,6 +195,34 @@ class RealDataScreenshotTest {
         forgiveSome(); setLanguage(Language.Indonesian); val ui = c.state.value!!; shot("id-forgiven-large") { OwedScreen(ui.owed, {}, {}, {}, {}) }
     }
 
+    /** Reported from the phone: Forgive hung alone under the other two. The three actions of a person are one row. */
+    @Test @Config(qualifiers = "w393dp-h1300dp-night-xxhdpi") fun theActionsOfALoanAreOneRow() {
+        seed(); live(tab = 2, theme = ThemeChoice.Dark)
+        waitText("Forgive")
+        fun top(text: String) = compose.onAllNodesWithText(text)[0].fetchSemanticsNode().boundsInRoot.top
+        assertEquals(top("Paid part"), top("Forgive"), 1f)
+        assertEquals(top("Paid part"), top("Paid in full"), 1f)
+        assertEquals(top("Pay part"), top("Forgiven"), 1f)
+        save("loans-row-dark")
+    }
+
+    @Test @Config(qualifiers = "w360dp-h1600dp-night-xxhdpi") fun theActionsStayOneRowOnASmallPhone() {
+        seed(); setLanguage(Language.Indonesian); live(tab = 2, theme = ThemeChoice.Dark)
+        waitText("Ikhlaskan")
+        val tops = listOf("Sebagian", "Ikhlaskan", "Sudah lunas").map { compose.onAllNodesWithText(it)[0].fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(tops[0], tops[1], 1f); assertEquals(tops[0], tops[2], 1f)
+        save("loans-row-id-small")
+    }
+    @Test @Config(qualifiers = "w360dp-h1900dp-night-xxhdpi", fontScale = 1.3f) fun withLargeTextForgivingHasItsOwnWideRow() {
+        seed(); setLanguage(Language.Indonesian); live(tab = 2, theme = ThemeChoice.Dark)
+        waitText("Ikhlaskan")
+        fun bounds(text: String) = compose.onAllNodesWithText(text)[0].fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds("Ikhlaskan").top >= bounds("Sebagian").bottom)
+        assertEquals(bounds("Sebagian").left, bounds("Ikhlaskan").left, 1f)
+        assertEquals(bounds("Sudah lunas").right, bounds("Ikhlaskan").right, 1f)
+        save("loans-row-id-large")
+    }
+
     /** The whole way: button, sheet, part of it, a wrong amount, saving, Undo. */
     @Test fun forgivingFromTheLoansScreen() {
         seed(); live(tab = 2)
