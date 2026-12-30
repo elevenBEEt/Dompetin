@@ -332,6 +332,14 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - Renders inspected: Home, add sheets, Loans, Stats, Settings, edit, receipt review; Indonesian also with large text.
 - Unverified: smoothness on a real phone, and whether the Indonesian wording sounds natural.
 
+### 0.9.6 – Forgive button on its own row (2026-12-30)
+- The user wanted it apart from the payment buttons.
+- Ran: `scripts/check.sh` → ALL CHECKS PASSED (app 176, database 52, bridge 10, designsystem 18).
+- The run before it failed once: `bookmarkFillsANewEntry`, "Connection pool is closed". `RealDataScreenshotTest` closed the database
+  without waiting for cancelled background work; it waits now. Not reproduced on its own, so the cause is our reading of the error.
+- The new layout test failed on the 0.9.5 one-row screen. Renders inspected: English, and Indonesian with large text, both dark.
+- Not tested: a real phone.
+
 ### 0.9.5 – Forgive button placed properly (2026-12-30)
 - Reported on the phone: the button floated alone under the other two.
 - Ran: `scripts/check.sh` → ALL CHECKS PASSED (app 177, database 52, bridge 10, designsystem 18).

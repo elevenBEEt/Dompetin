@@ -1,6 +1,11 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.9.6 – 2026-12-30
+- Loans: **Forgive** is a full-width button of its own under "Paid part" and "Paid in full", at every text size.
+- For what you owe, it says "They forgave it" again.
+- Local test build: installs over 0.9.5.
+
 ## 0.9.5 – 2026-12-30
 - Loans: **Forgive** now sits in one row with "Paid part" and "Paid in full", instead of hanging alone below them. With large text on a
   narrow phone it gets a full-width button of its own.

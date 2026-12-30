@@ -86,7 +86,7 @@ Tokens, card style, typeface and navigation stay the mockup's. Deliberate deviat
 | Quick add | Pill, preview chips, suggestions | Replaced in 0.7.0 by four tiles (Spent, Got, Lend, Transfer; 38dp icon circle, label) and one add sheet per kind (user's decision) | The kind is chosen first and never guessed |
 | Stats surplus | "Up" pill and arrow | "Left over …" + "84% kept"; neutral at zero | "Up" suggests a comparison that isn't made |
 | Owed card | Amount twice, "Non-Income" | Amount once, plain sentence | |
-| Forgive (0.9.4, placed again in 0.9.5) | Not there | One row: Forgive, Paid part, Paid in full (I owe: Forgiven, Pay part, Pay in full). Under 280 dp of card per font scale it has its own full-width row. Sheet with All of it / Part of it and one sentence on what changes. The bar counts paid and forgiven together | User request and report, ADR 0016 |
+| Forgive (0.9.4, placed again in 0.9.6) | Not there | A full-width button of its own under the two payment buttons (Forgive; I owe: They forgave it). Sheet with All of it / Part of it and one sentence on what changes. The bar counts paid and forgiven together | User request and choice, ADR 0016 |
 | First run | Zeros everywhere | Only the first step | |
 
 Motion: sheet in 340 / out 250, thumb 280, expanding 260/220, screen fade-in 180 (the old screen goes at once), toast 280/200.
