@@ -194,7 +194,7 @@ private fun HistoryRow(row: HistoryRowUi, onClick: () -> Unit) {
             }
             Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Badge(row.badge.label, row.badge.tone)
-                Txt(row.meta, DompetinType.caption, c.labelSecondary, maxLines = 1)
+                if (row.meta.isNotEmpty()) Txt(row.meta, DompetinType.caption, c.labelSecondary, maxLines = 1)
             }
         }
     }

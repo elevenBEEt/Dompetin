@@ -7,6 +7,7 @@ import app.dompetin.ui.presetName
 import app.dompetin.bridge.AccountKind
 import app.dompetin.bridge.Dashboard
 import app.dompetin.bridge.DompetinEngine
+import app.dompetin.bridge.IouBalance
 import app.dompetin.bridge.LedgerTransaction
 import app.dompetin.bridge.Money
 import app.dompetin.bridge.SafeToSpend
@@ -14,6 +15,7 @@ import app.dompetin.bridge.Period
 import app.dompetin.bridge.PeriodKind
 import app.dompetin.bridge.QuickProblem
 import app.dompetin.bridge.TxKind
+import app.dompetin.bridge.isForgiven
 import app.dompetin.bridge.TxStatus
 import app.dompetin.bridge.nativeengine.EngineException
 import app.dompetin.database.BackupException
@@ -212,6 +214,8 @@ class AppController(
         TxKind.IouRepaymentPaid -> tr("I paid back", "Aku bayar utang")
         TxKind.Refund -> tr("Refund", "Pengembalian")
         TxKind.BalanceAdjustment -> tr("Adjustment", "Penyesuaian")
+        TxKind.LoanForgiven -> tr("I forgave", "Aku ikhlaskan")
+        TxKind.DebtForgiven -> tr("Forgave me", "Diikhlaskan ke aku")
     }
 
     private fun accountKindLabel(k: String) = when (k) {
@@ -280,24 +284,31 @@ class AppController(
             todayLine = if (days.last().minor > 0) tr("Spent today ${fmt(days.last())}", "Keluar hari ini ${fmt(days.last())}") else tr("Nothing spent today", "Belum ada pengeluaran hari ini"),
         )
 
-        val owedToMe = d.iou.filter { it.owedToMe.minor > 0 }.map { b ->
-            OwedPersonUi(
+        suspend fun person(b: IouBalance, direction: OwedDirection): OwedPersonUi {
+            val toMe = direction == OwedDirection.OwedToMe
+            val (loan, paid, forgiven, left) = if (toMe) listOf(b.lent, b.repaidToMe, b.forgivenByMe, b.owedToMe) else listOf(b.borrowed, b.repaidByMe, b.forgivenToMe, b.iOwe)
+            return OwedPersonUi(
                 b.counterparty, initials(b.counterparty).take(1), b.counterparty,
-                if (b.repaidToMe.minor == 0L) tr("Nothing paid back yet", "Belum dibayar") else tr("Paid ${fmt(b.repaidToMe)} of ${fmt(b.lent)}", "Dibayar ${fmt(b.repaidToMe)} dari ${fmt(b.lent)}"), fmt(b.owedToMe),
-                engine.ratioPermille(b.repaidToMe, b.lent) / 1000f, tr("Last entry ${dayText(b.lastDay).lowerToday()}", "Terakhir dicatat ${dayText(b.lastDay).lowerToday()}"),
-                OwedDirection.OwedToMe,
+                when {
+                    paid.minor == 0L && forgiven.minor == 0L -> tr("Nothing paid back yet", "Belum dibayar")
+                    paid.minor == 0L -> tr("Forgiven ${fmt(forgiven)} of ${fmt(loan)}", "Diikhlaskan ${fmt(forgiven)} dari ${fmt(loan)}")
+                    else -> (if (toMe) tr("Paid ${fmt(paid)} of ${fmt(loan)}", "Dibayar ${fmt(paid)} dari ${fmt(loan)}") else tr("Repaid ${fmt(paid)} of ${fmt(loan)}", "Dibayar ${fmt(paid)} dari ${fmt(loan)}")) +
+                        if (forgiven.minor == 0L) "" else tr(", ${fmt(forgiven)} forgiven", ", ${fmt(forgiven)} diikhlaskan")
+                },
+                fmt(left), engine.ratioPermille(engine.subtract(loan, left), loan) / 1000f,
+                tr("Last entry ${dayText(b.lastDay).lowerToday()}", "Terakhir dicatat ${dayText(b.lastDay).lowerToday()}"), direction,
             )
         }
-        val iOwe = d.iou.filter { it.iOwe.minor > 0 }.map { b ->
-            OwedPersonUi(
-                b.counterparty, initials(b.counterparty).take(1), b.counterparty,
-                if (b.repaidByMe.minor == 0L) tr("Nothing paid back yet", "Belum dibayar") else tr("Repaid ${fmt(b.repaidByMe)} of ${fmt(b.borrowed)}", "Dibayar ${fmt(b.repaidByMe)} dari ${fmt(b.borrowed)}"), fmt(b.iOwe),
-                engine.ratioPermille(b.repaidByMe, b.borrowed) / 1000f, tr("Last entry ${dayText(b.lastDay).lowerToday()}", "Terakhir dicatat ${dayText(b.lastDay).lowerToday()}"),
-                OwedDirection.IOwe,
-            )
-        }
+        val owedToMe = d.iou.filter { it.owedToMe.minor > 0 }.map { person(it, OwedDirection.OwedToMe) }
+        val iOwe = d.iou.filter { it.iOwe.minor > 0 }.map { person(it, OwedDirection.IOwe) }
         val settled = d.iou.filter { it.owedToMe.minor == 0L && it.iOwe.minor == 0L }.map { b ->
-            OwedPersonUi(b.counterparty, initials(b.counterparty).take(1), b.counterparty, tr("Paid back", "Lunas"), fmt(zero), 1f, tr("Last entry ${dayText(b.lastDay).lowerToday()}", "Terakhir dicatat ${dayText(b.lastDay).lowerToday()}"), settled = true)
+            val forgiven = engine.add(b.forgivenByMe, b.forgivenToMe)
+            val label = when {
+                forgiven.minor == 0L -> tr("Paid back", "Lunas")
+                b.repaidToMe.minor == 0L && b.repaidByMe.minor == 0L -> tr("Forgiven ${fmt(forgiven)}", "Diikhlaskan ${fmt(forgiven)}")
+                else -> tr("Paid back, ${fmt(forgiven)} forgiven", "Dibayar, ${fmt(forgiven)} diikhlaskan")
+            }
+            OwedPersonUi(b.counterparty, initials(b.counterparty).take(1), b.counterparty, label, fmt(zero), 1f, tr("Last entry ${dayText(b.lastDay).lowerToday()}", "Terakhir dicatat ${dayText(b.lastDay).lowerToday()}"), settled = true)
         }
         val owed = OwedUi(fmt(d.owedToMe), owedToMe, fmt(d.iOwe), iOwe, settled)
 
@@ -366,7 +377,7 @@ class AppController(
             else -> BadgeUi(t.categoryId?.let { cats[it] } ?: kindLabel(k), if (k == TxKind.Income) Tone.Safe else Tone.Neutral)
         }
         val filter = when (k) {
-            TxKind.MoneyLent, TxKind.MoneyBorrowed, TxKind.IouRepaymentReceived, TxKind.IouRepaymentPaid -> ActivityFilter.Owed
+            TxKind.MoneyLent, TxKind.MoneyBorrowed, TxKind.IouRepaymentReceived, TxKind.IouRepaymentPaid, TxKind.LoanForgiven, TxKind.DebtForgiven -> ActivityFilter.Owed
             TxKind.Transfer -> ActivityFilter.Transfer
             TxKind.Expense -> ActivityFilter.Spending
             TxKind.Income, TxKind.Refund -> ActivityFilter.Income
@@ -380,16 +391,16 @@ class AppController(
         TxKind.Expense -> Tone.Neutral to Tone.Neutral
         TxKind.Income, TxKind.Refund -> Tone.Safe to Tone.Safe
         TxKind.Transfer -> Tone.Transfer to Tone.Transfer
-        TxKind.MoneyLent, TxKind.IouRepaymentReceived -> Tone.Owed to Tone.Owed
-        TxKind.MoneyBorrowed, TxKind.IouRepaymentPaid -> Tone.Review to Tone.Review
+        TxKind.MoneyLent, TxKind.IouRepaymentReceived, TxKind.LoanForgiven -> Tone.Owed to Tone.Owed
+        TxKind.MoneyBorrowed, TxKind.IouRepaymentPaid, TxKind.DebtForgiven -> Tone.Review to Tone.Review
         TxKind.BalanceAdjustment -> Tone.Neutral to Tone.Neutral
     }
 
-    /** "−Rp 25.000" / "+Rp 25.000": which way the money went. Moving it between your own accounts has no sign. */
+    /** "−Rp 25.000" / "+Rp 25.000": which way the money went. Moving it between your own accounts or forgiving it has no sign. */
     private fun signed(m: Money, k: TxKind) = when (k) {
         TxKind.Expense, TxKind.MoneyLent, TxKind.IouRepaymentPaid -> "−${fmt(m)}"
         TxKind.Income, TxKind.Refund, TxKind.MoneyBorrowed, TxKind.IouRepaymentReceived -> "+${fmt(m)}"
-        TxKind.Transfer, TxKind.BalanceAdjustment -> fmt(m)
+        TxKind.Transfer, TxKind.BalanceAdjustment, TxKind.LoanForgiven, TxKind.DebtForgiven -> fmt(m)
     }
 
     private fun title(t: TransactionEntity, k: TxKind, accounts: Map<String, String>): String =
@@ -429,7 +440,7 @@ class AppController(
         val lines = buildList {
             add(tr("Type", "Jenis") to kindLabel(k))
             add(tr("Date", "Tanggal") to Instant.ofEpochMilli(t.transactionDate).atZone(zone()).format(fullDate))
-            add(tr("Account", "Rekening") to (accounts[t.accountId] ?: "—") + (t.destinationAccountId?.let { " → ${accounts[it] ?: "—"}" } ?: ""))
+            if (!k.isForgiven) add(tr("Account", "Rekening") to (accounts[t.accountId] ?: "—") + (t.destinationAccountId?.let { " → ${accounts[it] ?: "—"}" } ?: ""))
             t.categoryId?.let { cats[it] }?.let { add(tr("Category", "Kategori") to it) }
             t.counterparty?.let { add(tr("Person", "Orang") to it) }
         }
@@ -495,7 +506,7 @@ class AppController(
 
     private fun historyRow(t: TransactionEntity, cats: Map<String, String>, accounts: Map<String, String>): HistoryRowUi {
         val r = row(t, cats, accounts)
-        val account = accounts[t.accountId].orEmpty() + (t.destinationAccountId?.let { " → ${accounts[it].orEmpty()}" } ?: "")
+        val account = if (TxKind.valueOf(t.type).isForgiven) "" else accounts[t.accountId].orEmpty() + (t.destinationAccountId?.let { " → ${accounts[it].orEmpty()}" } ?: "")
         return HistoryRowUi(r.id, r.title, r.badge, account, r.amount, r.amountTone)
     }
 
@@ -515,7 +526,7 @@ class AppController(
         StatsMode.All -> TxKind.entries.toSet()
         StatsMode.Spending -> setOf(TxKind.Expense, TxKind.Refund)
         StatsMode.Income -> setOf(TxKind.Income)
-        StatsMode.Owed -> setOf(TxKind.MoneyLent, TxKind.MoneyBorrowed, TxKind.IouRepaymentReceived, TxKind.IouRepaymentPaid)
+        StatsMode.Owed -> setOf(TxKind.MoneyLent, TxKind.MoneyBorrowed, TxKind.IouRepaymentReceived, TxKind.IouRepaymentPaid, TxKind.LoanForgiven, TxKind.DebtForgiven)
     }
 
     private suspend fun historyFilter(q: HistoryQuery): HistoryFilter {
@@ -529,6 +540,7 @@ class AppController(
                 HistoryType.Lent -> setOf(TxKind.MoneyLent)
                 HistoryType.Borrowed -> setOf(TxKind.MoneyBorrowed)
                 HistoryType.Repayment -> setOf(TxKind.IouRepaymentReceived, TxKind.IouRepaymentPaid)
+                HistoryType.Forgiven -> setOf(TxKind.LoanForgiven, TxKind.DebtForgiven)
             }
         }
         val (from, to) = when (q.range) {
@@ -730,6 +742,22 @@ class AppController(
         repo.post(
             TransactionInput(
                 LedgerTransaction(UUID.randomUUID().toString(), UUID.randomUUID().toString(), kind, money, account, null, TxStatus.Posted, counterparty = person),
+                occurredAt = clock(),
+            ),
+        )
+    }
+
+    override fun forgive(person: String, direction: OwedDirection, amountText: String?, id: String, done: (String?) -> Unit) = run(done) {
+        val toMe = direction == OwedDirection.OwedToMe
+        fun nothing(): Nothing = throw UserError(tr("Nothing is outstanding with $person.", "Tidak ada sisa utang dengan $person."))
+        val account = repo.loanAccount(person, if (toMe) TxKind.MoneyLent else TxKind.MoneyBorrowed) ?: nothing()
+        val money = if (amountText == null) {
+            val b = repo.dashboard().iou.firstOrNull { it.counterparty == person } ?: nothing()
+            (if (toMe) b.owedToMe else b.iOwe).also { if (it.minor <= 0) nothing() }
+        } else amount(amountText)
+        repo.post(
+            TransactionInput(
+                LedgerTransaction(id, "forgive:$id", if (toMe) TxKind.LoanForgiven else TxKind.DebtForgiven, money, account, null, TxStatus.Posted, counterparty = person),
                 occurredAt = clock(),
             ),
         )
@@ -1275,6 +1303,7 @@ class AppController(
         is EngineException.InvalidAmountText -> tr("Enter an amount, like 25.000.", "Isi jumlahnya, misalnya 25.000.")
         is EngineException.InvalidAmount -> tr("The amount must be more than zero.", "Jumlahnya harus lebih dari nol.")
         is EngineException.RepaymentExceedsOutstanding -> tr("That's more than what's outstanding.", "Itu lebih dari sisa utangnya.")
+        is EngineException.LoanAlreadySettled -> tr("Some of this loan was already paid back or forgiven. Delete those entries first.", "Utang ini sudah dibayar atau diikhlaskan sebagian. Hapus catatan itu dulu.")
         is EngineException.ArchivedAccount -> tr("That account is archived.", "Rekening itu sudah diarsipkan.")
         is EngineException.UnknownAccount -> tr("Choose an account.", "Pilih rekening.")
         is EngineException.TransferSameAccount -> tr("Choose two different accounts.", "Pilih dua rekening yang berbeda.")

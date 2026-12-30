@@ -38,6 +38,7 @@ import app.dompetin.bridge.nativeengine.parseQuickEntries as nativeParseQuickEnt
 import app.dompetin.bridge.nativeengine.periodFor
 import app.dompetin.bridge.nativeengine.IouStatusRecord
 import app.dompetin.bridge.nativeengine.RuleRecord
+import app.dompetin.bridge.nativeengine.checkLoanChange as nativeCheckLoanChange
 import app.dompetin.bridge.nativeengine.checkRepayment as nativeCheckRepayment
 import app.dompetin.bridge.nativeengine.matchRule as nativeMatchRule
 import app.dompetin.bridge.nativeengine.OcrLineRecord
@@ -146,9 +147,13 @@ interface DompetinEngine {
     /** [part] / [whole] in permille, clamped 0..1000 (progress bars). */
     fun ratioPermille(part: Money, whole: Money): Long
 
-    /** Throws `RepaymentExceedsOutstanding` if [new] repays more than is owed (PRD §7.3). */
+    /** Throws `RepaymentExceedsOutstanding` if [new] repays or forgives more than is owed (PRD §7.3). */
     @Throws(EngineException::class)
     suspend fun checkRepayment(history: List<LedgerTransaction>, new: LedgerTransaction)
+
+    /** Throws `LoanAlreadySettled` if going from [before] to [after] leaves a loan smaller than what was paid back or forgiven. */
+    @Throws(EngineException::class)
+    suspend fun checkLoanChange(before: List<LedgerTransaction>, after: List<LedgerTransaction>)
 
     /** Id of the rule that applies to [merchant], or null. */
     fun matchRule(rules: List<CategoryRule>, merchant: String): String?
@@ -234,7 +239,7 @@ class NativeDompetinEngine(
             iou = d.iou.map {
                 IouBalance(
                     it.counterparty, it.lent.toMoney(), it.repaidToMe.toMoney(), it.borrowed.toMoney(),
-                    it.repaidByMe.toMoney(), it.owedToMe.toMoney(), it.iOwe.toMoney(),
+                    it.repaidByMe.toMoney(), it.forgivenByMe.toMoney(), it.forgivenToMe.toMoney(), it.owedToMe.toMoney(), it.iOwe.toMoney(),
                     it.lentStatus.toStatus(), it.borrowedStatus.toStatus(), it.lastDay,
                 )
             },
@@ -297,6 +302,9 @@ class NativeDompetinEngine(
 
     override suspend fun checkRepayment(history: List<LedgerTransaction>, new: LedgerTransaction) =
         withContext(dispatcher) { nativeCheckRepayment(history.map { it.toRecord() }, new.toRecord()) }
+
+    override suspend fun checkLoanChange(before: List<LedgerTransaction>, after: List<LedgerTransaction>) =
+        withContext(dispatcher) { nativeCheckLoanChange(before.map { it.toRecord() }, after.map { it.toRecord() }) }
 
     override fun matchRule(rules: List<CategoryRule>, merchant: String): String? =
         nativeMatchRule(rules.map { RuleRecord(it.id, it.merchantContains, it.category, it.enabled) }, merchant)
@@ -398,6 +406,8 @@ private fun TxKind.toRecord() = when (this) {
     TxKind.IouRepaymentPaid -> TxKindRecord.IOU_REPAYMENT_PAID
     TxKind.Refund -> TxKindRecord.REFUND
     TxKind.BalanceAdjustment -> TxKindRecord.BALANCE_ADJUSTMENT
+    TxKind.LoanForgiven -> TxKindRecord.LOAN_FORGIVEN
+    TxKind.DebtForgiven -> TxKindRecord.DEBT_FORGIVEN
 }
 
 private fun TxStatus.toRecord() = when (this) {

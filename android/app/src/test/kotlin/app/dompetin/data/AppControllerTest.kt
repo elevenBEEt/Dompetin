@@ -287,6 +287,89 @@ class AppControllerTest {
         assertEquals("Rp 1.000.000", ui.home.safeToSpend) // +30k cash, −30k reserved debt
     }
 
+    private fun forgive(person: String, dir: OwedDirection, amount: String?, id: String = java.util.UUID.randomUUID().toString()) = act { c.forgive(person, dir, amount, id, it) }
+
+    @Test
+    fun forgivingALoanLowersItAndLeavesTheMoneyAlone() {
+        account()
+        assertNull(act { c.save(EntryDraft(EntryKind.Lent, "100000", accountId = cash(), person = "Budi"), it) })
+        val before = ui
+        assertNull(forgive("Budi", OwedDirection.OwedToMe, "40000", "f1"))
+        assertNull("a second tap saves nothing more", forgive("Budi", OwedDirection.OwedToMe, "40000", "f1"))
+        val p = ui.owed.people.single()
+        assertEquals("Forgiven Rp 40.000 of Rp 100.000", p.progressLabel)
+        assertEquals("Rp 60.000", p.amount)
+        assertEquals(0.4f, p.paidFraction)
+        assertEquals(before.settings!!.accounts.map { it.balance }, ui.settings!!.accounts.map { it.balance })
+        assertEquals(listOf(before.home.safeToSpend, before.home.spent, before.home.income), listOf(ui.home.safeToSpend, ui.home.spent, ui.home.income))
+
+        assertEquals("That's more than what's outstanding.", forgive("Budi", OwedDirection.OwedToMe, "60001"))
+        assertEquals("Enter an amount, like 25.000.", forgive("Budi", OwedDirection.OwedToMe, ""))
+        assertNull(act { c.repay("Budi", OwedDirection.OwedToMe, "25000", cash(), it) })
+        assertEquals("Paid Rp 25.000 of Rp 100.000, Rp 40.000 forgiven", ui.owed.people.single().progressLabel)
+        assertNull(forgive("Budi", OwedDirection.OwedToMe, null, "f2"))
+        assertTrue(ui.owed.people.isEmpty())
+        assertEquals("Paid back, Rp 75.000 forgiven", ui.owed.settled.single().progressLabel)
+        assertEquals("Nothing is outstanding with Budi.", forgive("Budi", OwedDirection.OwedToMe, null))
+        assertEquals("Nothing is outstanding with Rina.", forgive("Rina", OwedDirection.OwedToMe, null))
+
+        // What Undo in the message does.
+        act { done -> c.undoSave(listOf("f2")); c.refreshAsync().invokeOnCompletion { done(null) } }
+        assertEquals("Rp 35.000", ui.owed.people.single().amount)
+    }
+
+    @Test
+    fun aForgivenDebtNoLongerHasToBeSetAside() {
+        account()
+        assertNull(act { c.save(EntryDraft(EntryKind.Borrowed, "30000", accountId = cash(), person = "Sari"), it) })
+        assertEquals("Rp 1.000.000", ui.home.safeToSpend)
+        assertNull(forgive("Sari", OwedDirection.IOwe, null))
+        assertEquals("Rp 1.030.000", ui.home.safeToSpend)
+        assertEquals("Rp 0", ui.home.income)
+        assertTrue(ui.owed.iOwe.isEmpty())
+        assertEquals("Forgiven Rp 30.000", ui.owed.settled.single().progressLabel)
+    }
+
+    @Test
+    fun aForgivenLoanIsInTheHistoryAndCountsAsNoCash() {
+        account()
+        assertNull(act { c.save(EntryDraft(EntryKind.Lent, "100000", accountId = cash(), person = "Budi"), it) })
+        assertNull(forgive("Budi", OwedDirection.OwedToMe, "40000", "f1"))
+        val h = runBlocking { c.history(HistoryQuery(range = HistoryRange.AllTime, type = HistoryType.Forgiven)) }
+        val row = h.days.single().rows.single()
+        assertEquals(listOf("Budi", "I forgave", "", "Rp 40.000"), listOf(row.title, row.badge.label, row.meta, row.amount))
+        assertEquals(listOf("Rp 0", "Rp 0"), listOf(h.moneyIn, h.moneyOut))
+        assertEquals(2, runBlocking { c.history(HistoryQuery(mode = StatsMode.Owed, range = HistoryRange.AllTime)) }.total)
+        val d = ui.details["f1"]!!
+        assertEquals(listOf("Type", "Date", "Person"), d.lines.map { it.first })
+        assertEquals(listOf(false, false), listOf(d.editable, d.repeatable))
+        assertNull(act { c.delete("f1", it) })
+        assertEquals("Rp 100.000", ui.owed.people.single().amount)
+    }
+
+    /** Before 0.9.4 this left Home without numbers: a debt below zero is refused by the engine. */
+    @Test
+    fun aLoanThatWasPaidBackOrForgivenCannotVanishFromUnderIt() {
+        account()
+        assertNull(act { c.save(EntryDraft(EntryKind.Borrowed, "30000", accountId = cash(), person = "Sari"), it) })
+        val loan = ui.home.activity.single().id
+        assertNull(act { c.repay("Sari", OwedDirection.IOwe, "10000", cash(), it) })
+        val paid = ui.home.activity.first { it.id != loan }.id
+        assertNull(forgive("Sari", OwedDirection.IOwe, null, "f1"))
+        val refused = "Some of this loan was already paid back or forgiven. Delete those entries first."
+        val before = ui
+        assertEquals(refused, act { c.delete(loan, it) })
+        assertEquals(refused, act { c.save(ui.details[loan]!!.draft.copy(amountText = "29999"), it) })
+        assertEquals(refused, act { c.save(ui.details[loan]!!.draft.copy(person = "Rina"), it) })
+        assertEquals("nothing was changed", before, ui)
+        assertNull(act { c.save(ui.details[loan]!!.draft.copy(amountText = "50000"), it) })
+        assertEquals("Rp 20.000", ui.owed.iOweTotal)
+        assertNull(act { c.delete("f1", it) })
+        assertNull(act { c.delete(paid, it) })
+        assertNull(act { c.delete(ui.home.activity.single().id, it) })
+        assertEquals("Rp 1.000.000", ui.home.safeToSpend)
+    }
+
     @Test
     fun billsAreReservedPaidOnceAndUndoable() {
         account()

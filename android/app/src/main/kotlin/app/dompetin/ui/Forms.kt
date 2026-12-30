@@ -279,6 +279,33 @@ fun RepaySheet(person: OwedPersonUi, full: Boolean, accounts: List<ChoiceUi>, de
     }
 }
 
+/** Letting go of a debt, all of it or part. Nothing is posted before Forgive is tapped here; Rust rejects more than is owed. */
+@Composable
+fun ForgiveSheet(person: OwedPersonUi, onCancel: () -> Unit, onSave: (String?, (String?) -> Unit) -> Unit) {
+    var part by rememberSaveable { mutableStateOf(false) }
+    var amount by rememberSaveable { mutableStateOf("") }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    val toMe = person.direction == OwedDirection.OwedToMe
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SheetHeader(
+            if (toMe) tr("Forgive ${person.name}", "Ikhlaskan utang ${person.name}") else tr("${person.name} forgave you", "Utangmu diikhlaskan ${person.name}"),
+            tr("Still owed: ${person.amount}", "Sisa utang: ${person.amount}"),
+        )
+        ChoiceRow(
+            tr("How much", "Berapa"), listOf(ChoiceUi("all", tr("All of it", "Semuanya")), ChoiceUi("part", tr("Part of it", "Sebagian"))),
+            if (part) "part" else "all", { part = it == "part"; error = null }, Tone.Owed,
+        )
+        Expandable(part) { Field(tr("Amount", "Jumlah"), amount, { amount = it; error = null }, placeholder = "50.000", numeric = true) }
+        Txt(
+            if (toMe) tr("This lowers what ${person.name} owes you. Your balances stay the same, and it doesn't count as spending.", "Utang ${person.name} ke kamu berkurang. Saldo kamu tetap, dan ini tidak dihitung sebagai pengeluaran.")
+            else tr("This lowers what you owe, so less is set aside. Your balances stay the same, and it doesn't count as income.", "Utangmu berkurang, jadi yang perlu disisihkan juga berkurang. Saldo kamu tetap, dan ini tidak dihitung sebagai pemasukan."),
+            DompetinType.body, DompetinTheme.colors.labelSecondary,
+        )
+        ErrorLine(error)
+        SaveRow(if (toMe) tr("Forgive", "Ikhlaskan") else tr("Save", "Simpan"), onCancel, { onSave(if (part) amount else null) { error = it } })
+    }
+}
+
 @Composable
 fun AccountSheet(firstRun: Boolean, onCancel: () -> Unit, onSave: (String, AccountKindUi, String, Boolean, (String?) -> Unit) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }

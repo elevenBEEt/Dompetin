@@ -3,6 +3,7 @@ package app.dompetin.database
 import androidx.room3.withWriteTransaction
 import app.dompetin.bridge.AccountKind
 import app.dompetin.bridge.TxKind
+import app.dompetin.bridge.isForgiven
 import app.dompetin.bridge.TxStatus
 import org.json.JSONArray
 import org.json.JSONObject
@@ -404,6 +405,9 @@ class BackupStore(
  * stored integer (no rounding, no floats); cells that a spreadsheet would run as a formula are prefixed with '.
  */
 object CsvExport {
+    /** Their account is only a reference: naming it would make sums per account wrong. */
+    private val noMoneyMoved = TxKind.entries.filter { it.isForgiven }.map { it.name }.toSet()
+
     fun write(s: BackupSnapshot, dateOf: (Long) -> String): ByteArray {
         val accounts = s.accounts.associate { it.id to it.name }
         val categories = s.categories.associate { it.id to it.name }
@@ -411,7 +415,7 @@ object CsvExport {
         s.transactions.filter { it.status == TxStatus.Posted.name }.sortedWith(compareBy({ it.transactionDate }, { it.createdAt })).forEach { t ->
             val amount = java.math.BigDecimal.valueOf(t.amountMinor, t.currencyScale).toPlainString()
             listOf(
-                dateOf(t.transactionDate), t.type, amount, t.currencyCode, accounts[t.accountId].orEmpty(),
+                dateOf(t.transactionDate), t.type, amount, t.currencyCode, if (t.type in noMoneyMoved) "" else accounts[t.accountId].orEmpty(),
                 t.destinationAccountId?.let { accounts[it] }.orEmpty(), t.categoryId?.let { categories[it] }.orEmpty(),
                 t.counterparty.orEmpty(), listOfNotNull(t.merchant, t.description).joinToString(" – "),
             ).joinTo(sb, ",") { cell(it) }

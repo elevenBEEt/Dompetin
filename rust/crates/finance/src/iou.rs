@@ -1,8 +1,9 @@
 //! IOUs per person (PRD §7.3, §27.4). Derived from Posted transactions only; nothing is stored.
 //!
 //! Lending and borrowing are tracked separately per person (they are different IOUs, never netted):
-//! owed to me = lent − repayments received; I owe = borrowed − repayments paid.
-//! A repayment may not exceed what is outstanding in its direction (PRD §7.3) — see [`check_repayment`].
+//! owed to me = lent − repayments received − forgiven by me; I owe = borrowed − repayments paid − forgiven to me.
+//! A repayment or forgiven amount may not exceed what is outstanding in its direction (PRD §7.3) — see
+//! [`check_repayment`]; a loan may not shrink below what was paid back or forgiven — see [`check_loan_change`].
 
 use std::collections::BTreeMap;
 
@@ -15,9 +16,13 @@ pub struct IouBalance {
     pub repaid_to_me: Money,
     pub borrowed: Money,
     pub repaid_by_me: Money,
-    /// lent − repaid_to_me (≥ 0 when every repayment went through [`check_repayment`]).
+    /// What I let go of from the money lent.
+    pub forgiven_by_me: Money,
+    /// What they let go of from the money borrowed.
+    pub forgiven_to_me: Money,
+    /// lent − repaid_to_me − forgiven_by_me (≥ 0 when every repayment went through [`check_repayment`]).
     pub owed_to_me: Money,
-    /// borrowed − repaid_by_me.
+    /// borrowed − repaid_by_me − forgiven_to_me.
     pub i_owe: Money,
     /// Day of the most recent IOU activity with this person.
     pub last_date: i64,
@@ -57,6 +62,8 @@ fn is_iou(kind: TxKind) -> bool {
             | TxKind::MoneyBorrowed
             | TxKind::IouRepaymentReceived
             | TxKind::IouRepaymentPaid
+            | TxKind::LoanForgiven
+            | TxKind::DebtForgiven
     )
 }
 
@@ -79,6 +86,8 @@ pub fn iou_balances(
             repaid_to_me: zero,
             borrowed: zero,
             repaid_by_me: zero,
+            forgiven_by_me: zero,
+            forgiven_to_me: zero,
             owed_to_me: zero,
             i_owe: zero,
             last_date: t.date,
@@ -93,26 +102,37 @@ pub fn iou_balances(
             TxKind::IouRepaymentPaid => {
                 slot.repaid_by_me = slot.repaid_by_me.checked_add(t.amount)?
             }
+            TxKind::LoanForgiven => {
+                slot.forgiven_by_me = slot.forgiven_by_me.checked_add(t.amount)?
+            }
+            TxKind::DebtForgiven => {
+                slot.forgiven_to_me = slot.forgiven_to_me.checked_add(t.amount)?
+            }
             _ => {}
         }
     }
     let mut out: Vec<IouBalance> = map.into_values().collect();
     for b in &mut out {
-        b.owed_to_me = b.lent.checked_sub(b.repaid_to_me)?;
-        b.i_owe = b.borrowed.checked_sub(b.repaid_by_me)?;
+        b.owed_to_me = b
+            .lent
+            .checked_sub(b.repaid_to_me)?
+            .checked_sub(b.forgiven_by_me)?;
+        b.i_owe = b
+            .borrowed
+            .checked_sub(b.repaid_by_me)?
+            .checked_sub(b.forgiven_to_me)?;
     }
     Ok(out)
 }
 
-/// Rejects a repayment larger than what is outstanding with that person in that direction
+/// Rejects a repayment or forgiven amount larger than what is outstanding with that person in that direction
 /// (`RepaymentExceedsOutstanding`). Other kinds pass. Call before posting, against the Posted history.
 pub fn check_repayment(history: &[Transaction], new: &Transaction) -> Result<(), FinanceError> {
-    if !matches!(
-        new.kind,
-        TxKind::IouRepaymentReceived | TxKind::IouRepaymentPaid
-    ) {
-        return Ok(());
-    }
+    let to_me = match new.kind {
+        TxKind::IouRepaymentReceived | TxKind::LoanForgiven => true,
+        TxKind::IouRepaymentPaid | TxKind::DebtForgiven => false,
+        _ => return Ok(()),
+    };
     let who = new
         .counterparty
         .as_deref()
@@ -122,13 +142,7 @@ pub fn check_repayment(history: &[Transaction], new: &Transaction) -> Result<(),
     let outstanding = b
         .iter()
         .find(|x| x.counterparty == who)
-        .map(|x| {
-            if new.kind == TxKind::IouRepaymentReceived {
-                x.owed_to_me
-            } else {
-                x.i_owe
-            }
-        })
+        .map(|x| if to_me { x.owed_to_me } else { x.i_owe })
         .unwrap_or(Money::new(0, cur));
     if new.amount.minor() > outstanding.minor() {
         return Err(FinanceError::RepaymentExceedsOutstanding);
@@ -136,19 +150,50 @@ pub fn check_repayment(history: &[Transaction], new: &Transaction) -> Result<(),
     Ok(())
 }
 
-/// Money other people owe me. Never counted as available cash (PRD §5.2).
+/// Compares the Posted history before and after an entry is removed or replaced. Fails with `LoanAlreadySettled` if someone's
+/// loan would then be smaller than what was paid back or forgiven of it. What was already below zero may stay or improve.
+pub fn check_loan_change(
+    before: &[Transaction],
+    after: &[Transaction],
+) -> Result<(), FinanceError> {
+    let mut currencies: Vec<Currency> = Vec::new();
+    for t in after {
+        if !currencies.contains(&t.amount.currency()) {
+            currencies.push(t.amount.currency());
+        }
+    }
+    for cur in currencies {
+        let old = iou_balances(before, cur)?;
+        for b in iou_balances(after, cur)? {
+            let was = old.iter().find(|o| o.counterparty == b.counterparty);
+            let (owed, owe) = was.map_or((0, 0), |o| (o.owed_to_me.minor(), o.i_owe.minor()));
+            let worse = |now: i64, then: i64| now < 0 && now < then;
+            if worse(b.owed_to_me.minor(), owed) || worse(b.i_owe.minor(), owe) {
+                return Err(FinanceError::LoanAlreadySettled);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn at_least_zero(m: Money) -> Money {
+    Money::new(m.minor().max(0), m.currency())
+}
+
+/// Money other people owe me. Entries that leave someone below zero (possible before [`check_loan_change`]) count as nothing
+/// owed: they must not hide what others owe, nor make Safe-to-Spend fail. Never counted as available cash (PRD §5.2).
 pub fn total_owed_to_me(
     balances: &[IouBalance],
     currency: Currency,
 ) -> Result<Money, FinanceError> {
     balances.iter().try_fold(Money::new(0, currency), |acc, b| {
-        acc.checked_add(b.owed_to_me)
+        acc.checked_add(at_least_zero(b.owed_to_me))
     })
 }
 
 /// Money I owe other people (reserved in Safe-to-Spend, PRD §7.3 "include repayment obligations in planning").
 pub fn total_i_owe(balances: &[IouBalance], currency: Currency) -> Result<Money, FinanceError> {
-    balances
-        .iter()
-        .try_fold(Money::new(0, currency), |acc, b| acc.checked_add(b.i_owe))
+    balances.iter().try_fold(Money::new(0, currency), |acc, b| {
+        acc.checked_add(at_least_zero(b.i_owe))
+    })
 }

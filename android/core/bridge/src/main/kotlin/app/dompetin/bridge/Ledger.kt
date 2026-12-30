@@ -6,7 +6,12 @@ enum class AccountKind { Cash, Bank, EWallet, Savings, CreditCard, Other }
 enum class TxKind {
     Expense, Income, Transfer, MoneyLent, MoneyBorrowed,
     IouRepaymentReceived, IouRepaymentPaid, Refund, BalanceAdjustment,
+    /** Lower a debt; no money moves. The first is what the user lets go of, the second what someone lets the user off. */
+    LoanForgiven, DebtForgiven,
 }
+
+/** A forgiven debt: its account is only a reference to the loan's. */
+val TxKind.isForgiven get() = this == TxKind.LoanForgiven || this == TxKind.DebtForgiven
 
 /** Only [Posted] transactions affect balances; [Pending] drafts and [Voided] ones never do. */
 enum class TxStatus { Pending, Posted, Voided }
@@ -89,6 +94,8 @@ data class IouBalance(
     val repaidToMe: Money,
     val borrowed: Money,
     val repaidByMe: Money,
+    val forgivenByMe: Money,
+    val forgivenToMe: Money,
     val owedToMe: Money,
     val iOwe: Money,
     val lentStatus: IouStatus,

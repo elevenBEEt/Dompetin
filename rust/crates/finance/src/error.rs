@@ -58,4 +58,7 @@ pub enum FinanceError {
     /// An IOU repayment is larger than what is still outstanding with that person (PRD §7.3).
     #[error("repayment exceeds the outstanding amount")]
     RepaymentExceedsOutstanding,
+    /// Removing or shrinking this loan would leave more paid back or forgiven than was ever lent.
+    #[error("the loan was already partly paid back or forgiven")]
+    LoanAlreadySettled,
 }

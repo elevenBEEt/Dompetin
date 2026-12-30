@@ -1,6 +1,16 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.9.4 – 2026-12-30
+- **Forgive a loan**: every person in Loans has a "Forgive" button (or "They forgave it" for what you owe), for all of it or a part.
+  No money moves: balances, income and expenses stay the same. What you owed no longer has to be set aside. Undo right after, or delete
+  it later like any entry. In history it is its own type, "Forgiven".
+- Fixed: deleting a loan that was already paid back could stop the app's numbers from updating. The app now asks you to delete the
+  payments first, also when you make such a loan smaller or give it to someone else.
+- "Paid back" at the bottom of Loans is now called "Settled", because some of it may have been forgiven.
+- A backup with a forgiven loan can't be restored in 0.9.3 or older.
+- Local test build: installs over 0.9.3.
+
 ## 0.9.3 – 2026-12-23
 - **See-through widget**: Settings has a "Background" slider for the Home screen widget, from solid to fully see-through. Only the
   background and the box behind the accounts fade; words, buttons and bars stay. A preview shows the real widget while you drag.

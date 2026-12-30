@@ -47,6 +47,8 @@ fn tx(n: u32, kind: TxKind, amount: i64, from: &str, to: Option<&str>) -> Transa
                 | TxKind::MoneyBorrowed
                 | TxKind::IouRepaymentReceived
                 | TxKind::IouRepaymentPaid
+                | TxKind::LoanForgiven
+                | TxKind::DebtForgiven
         )
         .then(|| "Budi".to_owned()),
         category: None,
@@ -68,6 +70,8 @@ fn each_type_has_the_effect_in_prd_8_1() {
         (TxKind::IouRepaymentReceived, 100),
         (TxKind::IouRepaymentPaid, -100),
         (TxKind::Refund, 100),
+        (TxKind::LoanForgiven, 0),
+        (TxKind::DebtForgiven, 0),
     ];
     let mut expected = 1_000_000;
     for (i, (kind, delta)) in cases.into_iter().enumerate() {
@@ -329,6 +333,8 @@ fn arb_kind() -> impl Strategy<Value = TxKind> {
         Just(TxKind::IouRepaymentPaid),
         Just(TxKind::Refund),
         Just(TxKind::BalanceAdjustment),
+        Just(TxKind::LoanForgiven),
+        Just(TxKind::DebtForgiven),
     ]
 }
 
@@ -366,6 +372,8 @@ fn flow_totals_count_cash_in_and_out() {
         tx(8, TxKind::Transfer, 9_999, "cash", Some("bank")),
         tx(9, TxKind::BalanceAdjustment, -777, "cash", None),
         tx(10, TxKind::Expense, 5_000, "cash", None),
+        tx(11, TxKind::LoanForgiven, 120, "cash", None),
+        tx(12, TxKind::DebtForgiven, 30, "cash", None),
     ];
     txs[9].status = TxStatus::Voided;
     let t = flow_totals(&txs, Currency::IDR).unwrap();
@@ -404,7 +412,7 @@ proptest! {
             if ok {
                 external += match t.kind {
                     TxKind::Expense | TxKind::MoneyLent | TxKind::IouRepaymentPaid => -t.amount.minor(),
-                    TxKind::Transfer => 0,
+                    TxKind::Transfer | TxKind::LoanForgiven | TxKind::DebtForgiven => 0,
                     _ => t.amount.minor(),
                 };
             }
@@ -424,6 +432,25 @@ proptest! {
             shuffled.swap(i, (s % (i as u64 + 1)) as usize);
         }
         prop_assert_eq!(balances(&accounts(), &txs).unwrap(), balances(&accounts(), &shuffled).unwrap());
+    }
+
+    /// Whatever is lent, borrowed, paid back, forgiven or taken away: what passes the checks never leaves less than nothing owed.
+    #[test]
+    fn debts_never_go_below_zero(raw in proptest::collection::vec((arb_kind(), 1i64..1_000, any::<bool>(), 0usize..40), 0..60)) {
+        let mut txs: Vec<Transaction> = Vec::new();
+        for (i, (kind, amount, remove, at)) in raw.into_iter().enumerate() {
+            if remove && !txs.is_empty() {
+                let mut after = txs.clone();
+                after.remove(at % txs.len());
+                if check_loan_change(&txs, &after).is_ok() { txs = after; }
+            } else if kind != TxKind::Transfer {
+                let t = tx(i as u32, kind, amount, "cash", None);
+                if check_repayment(&txs, &t).is_ok() { txs.push(t); }
+            }
+            for b in iou_balances(&txs, Currency::IDR).unwrap() {
+                prop_assert!(b.owed_to_me.minor() >= 0 && b.i_owe.minor() >= 0);
+            }
+        }
     }
 
     /// Replaying every post any number of times changes nothing.
@@ -609,6 +636,186 @@ fn iou_partial_full_and_no_overpayment() {
         check_repayment(&txs, &tx(11, TxKind::Expense, 5, "cash", None)),
         Ok(())
     );
+}
+
+fn with(n: u32, kind: TxKind, amount: i64, who: &str) -> Transaction {
+    dated(tx(n, kind, amount, "cash", None), 10, Some(who), None)
+}
+
+/// Forgiving lowers what is owed and nothing else: no balance, income, spending or cash flow.
+#[test]
+fn forgiving_lowers_the_debt_and_moves_no_money() {
+    let cur = Currency::IDR;
+    let mut txs = vec![
+        with(1, TxKind::MoneyLent, 100_000, "Budi"),
+        with(2, TxKind::IouRepaymentReceived, 30_000, "Budi"),
+        with(3, TxKind::MoneyBorrowed, 50_000, "Budi"),
+    ];
+    let see = |txs: &[Transaction]| {
+        let d = build_dashboard(&accounts(), txs, &[], idr(0), cur, 10, PeriodKind::Month).unwrap();
+        (
+            d.balances,
+            d.month_report.income,
+            d.month_report.spent,
+            flow_totals(txs, cur).unwrap(),
+        )
+    };
+    let before = see(&txs);
+    let safe = |txs: &[Transaction]| {
+        build_dashboard(&accounts(), txs, &[], idr(0), cur, 10, PeriodKind::Month)
+            .unwrap()
+            .safe
+            .safe
+            .minor()
+    };
+    let safe_before = safe(&txs);
+
+    txs.push(with(4, TxKind::LoanForgiven, 45_000, "Budi"));
+    let b = &iou_balances(&txs, cur).unwrap()[0];
+    assert_eq!(
+        (
+            b.forgiven_by_me.minor(),
+            b.owed_to_me.minor(),
+            b.i_owe.minor()
+        ),
+        (45_000, 25_000, 50_000)
+    );
+    assert_eq!(b.repaid_to_me.minor(), 30_000, "forgiven is not paid back");
+    assert_eq!(
+        safe(&txs),
+        safe_before,
+        "money others owe was never spendable"
+    );
+
+    txs.push(with(5, TxKind::DebtForgiven, 50_000, "Budi"));
+    let b = &iou_balances(&txs, cur).unwrap()[0];
+    assert_eq!(
+        (
+            b.forgiven_to_me.minor(),
+            b.owed_to_me.minor(),
+            b.i_owe.minor()
+        ),
+        (50_000, 25_000, 0)
+    );
+    assert_eq!(b.borrowed_status(), IouStatus::Settled);
+    assert_eq!(
+        safe(&txs),
+        safe_before + 50_000,
+        "nothing has to be kept for that debt any more"
+    );
+    assert_eq!(see(&txs), before);
+}
+
+#[test]
+fn no_more_can_be_forgiven_than_is_owed_in_that_direction() {
+    let txs = [
+        with(1, TxKind::MoneyLent, 100_000, "Budi"),
+        with(2, TxKind::IouRepaymentReceived, 30_000, "Budi"),
+        with(3, TxKind::MoneyBorrowed, 5_000, "Budi"),
+    ];
+    let try_it = |kind, amount, who| check_repayment(&txs, &with(9, kind, amount, who));
+    let too_much = Err(FinanceError::RepaymentExceedsOutstanding);
+    assert_eq!(try_it(TxKind::LoanForgiven, 70_000, "Budi"), Ok(()));
+    assert_eq!(try_it(TxKind::LoanForgiven, 70_001, "Budi"), too_much);
+    assert_eq!(try_it(TxKind::DebtForgiven, 5_000, "Budi"), Ok(()));
+    assert_eq!(try_it(TxKind::DebtForgiven, 5_001, "Budi"), too_much);
+    assert_eq!(try_it(TxKind::LoanForgiven, 1, "Nobody"), too_much);
+    // What was forgiven can't be paid back as well.
+    let mut after = txs.to_vec();
+    after.push(with(4, TxKind::LoanForgiven, 70_000, "Budi"));
+    assert_eq!(
+        check_repayment(&after, &with(9, TxKind::IouRepaymentReceived, 1, "Budi")),
+        too_much
+    );
+}
+
+/// The account of the loan may be archived by now: no money moves, so that is no reason to refuse.
+#[test]
+fn forgiving_works_after_the_account_was_archived() {
+    let mut accs = accounts();
+    accs[0].archived = true;
+    assert_eq!(
+        with(1, TxKind::LoanForgiven, 5, "Budi").validate(&accs, true),
+        Ok(())
+    );
+    assert_eq!(
+        with(1, TxKind::IouRepaymentReceived, 5, "Budi").validate(&accs, true),
+        Err(FinanceError::ArchivedAccount)
+    );
+    let mut nobody = with(1, TxKind::LoanForgiven, 5, "Budi");
+    nobody.counterparty = None;
+    assert_eq!(
+        nobody.validate(&accs, true),
+        Err(FinanceError::InvalidCounterparty)
+    );
+    assert_eq!(
+        with(1, TxKind::DebtForgiven, 0, "Budi").validate(&accs, true),
+        Err(FinanceError::InvalidAmount)
+    );
+}
+
+/// Taking away or shrinking a loan that was (partly) paid back or forgiven would leave less than nothing owed.
+#[test]
+fn a_loan_cannot_shrink_below_what_was_paid_back_or_forgiven() {
+    let loan = with(1, TxKind::MoneyLent, 100_000, "Budi");
+    let paid = with(2, TxKind::IouRepaymentReceived, 30_000, "Budi");
+    let forgiven = with(3, TxKind::LoanForgiven, 20_000, "Budi");
+    let other = with(4, TxKind::MoneyBorrowed, 7_000, "Sari");
+    let all = [loan.clone(), paid.clone(), forgiven.clone(), other.clone()];
+    let refused = Err(FinanceError::LoanAlreadySettled);
+    assert_eq!(
+        check_loan_change(&all, &[paid.clone(), forgiven.clone(), other.clone()]),
+        refused
+    );
+    let sized = |n| {
+        [
+            with(9, TxKind::MoneyLent, n, "Budi"),
+            paid.clone(),
+            forgiven.clone(),
+            other.clone(),
+        ]
+    };
+    assert_eq!(check_loan_change(&all, &sized(50_000)), Ok(()));
+    assert_eq!(check_loan_change(&all, &sized(49_999)), refused);
+    // Moved to another person: Budi would be left with a payment for nothing.
+    let moved = [
+        with(9, TxKind::MoneyLent, 100_000, "Sari"),
+        paid.clone(),
+        forgiven.clone(),
+        other.clone(),
+    ];
+    assert_eq!(check_loan_change(&all, &moved), refused);
+    assert_eq!(
+        check_loan_change(&all, &[loan.clone(), forgiven.clone(), other.clone()]),
+        Ok(())
+    );
+    assert_eq!(check_loan_change(&all, &all[..3]), Ok(()));
+    // Data that is already wrong doesn't block anything else, nor making it better.
+    let wrong = [paid.clone(), other.clone()];
+    assert_eq!(check_loan_change(&wrong, &wrong[..1]), Ok(()));
+    assert_eq!(check_loan_change(&wrong, &[]), Ok(()));
+}
+
+/// Up to 0.9.3 a loan could be deleted after it was paid back. Such data must not stop the dashboard.
+#[test]
+fn a_debt_below_zero_counts_as_nothing_owed() {
+    let txs = [
+        with(1, TxKind::IouRepaymentPaid, 40_000, "Sari"),
+        with(2, TxKind::MoneyBorrowed, 10_000, "Budi"),
+        with(3, TxKind::IouRepaymentReceived, 5_000, "Sari"),
+        with(4, TxKind::MoneyLent, 9_000, "Budi"),
+    ];
+    let d = build_dashboard(
+        &accounts(),
+        &txs,
+        &[],
+        idr(0),
+        Currency::IDR,
+        10,
+        PeriodKind::Month,
+    )
+    .unwrap();
+    assert_eq!((d.i_owe.minor(), d.owed_to_me.minor()), (10_000, 9_000));
 }
 
 #[test]

@@ -13,6 +13,17 @@ pub enum TxKind {
     Refund,
     /// Signed, non-zero correction to one account.
     BalanceAdjustment,
+    /// The user lets go of (part of) what someone owes them. Lowers that debt; no money moves.
+    LoanForgiven,
+    /// Someone lets go of (part of) what the user owes them. Lowers that debt; no money moves.
+    DebtForgiven,
+}
+
+impl TxKind {
+    /// Lowers a debt without touching any account.
+    pub fn is_forgiven(self) -> bool {
+        matches!(self, TxKind::LoanForgiven | TxKind::DebtForgiven)
+    }
 }
 
 /// Only `Posted` transactions have effects. `Pending` drafts and `Voided`
@@ -32,13 +43,14 @@ pub struct Transaction {
     pub kind: TxKind,
     /// Strictly positive, except `BalanceAdjustment` (signed, non-zero).
     pub amount: Money,
+    /// For a forgiven debt the account of the loan, only as a reference.
     pub account_id: String,
     /// Required for `Transfer`, forbidden otherwise.
     pub destination_account_id: Option<String>,
     pub status: TxStatus,
     /// Local calendar day as days since 1970-01-01 (the caller resolves the time zone; Rust has no clock).
     pub date: i64,
-    /// The other person for IOU kinds (`MoneyLent`, `MoneyBorrowed`, repayments); required there, forbidden elsewhere.
+    /// The other person for IOU kinds (`MoneyLent`, `MoneyBorrowed`, repayments, forgiven debts); required there, forbidden elsewhere.
     pub counterparty: Option<String>,
     /// Free category label (display/grouping only; carries no money rule).
     pub category: Option<String>,
@@ -75,11 +87,12 @@ impl Transaction {
                     .ok_or(FinanceError::TransferNeedsDestination)?;
                 vec![up(&self.account_id, a.checked_neg()?), up(dest, a)]
             }
+            TxKind::LoanForgiven | TxKind::DebtForgiven => vec![],
         })
     }
 
     /// Validates shape and references against `accounts` (PRD §8.3).
-    /// `for_posting` additionally rejects archived accounts (history may still reference them).
+    /// `for_posting` additionally rejects archived accounts (history may still reference them), unless no money moves.
     pub fn validate(&self, accounts: &[Account], for_posting: bool) -> Result<(), FinanceError> {
         if self.id.is_empty() || self.idempotency_key.is_empty() {
             return Err(FinanceError::EmptyIdentifier);
@@ -99,7 +112,7 @@ impl Transaction {
             if acc.opening_balance.currency() != self.amount.currency() {
                 return Err(FinanceError::CurrencyMismatch);
             }
-            if for_posting && acc.archived {
+            if for_posting && acc.archived && !self.kind.is_forgiven() {
                 return Err(FinanceError::ArchivedAccount);
             }
             Ok(acc)
@@ -111,6 +124,8 @@ impl Transaction {
                 | TxKind::MoneyBorrowed
                 | TxKind::IouRepaymentReceived
                 | TxKind::IouRepaymentPaid
+                | TxKind::LoanForgiven
+                | TxKind::DebtForgiven
         );
         match self.counterparty.as_deref() {
             Some(c) if !iou || c.trim().is_empty() => {

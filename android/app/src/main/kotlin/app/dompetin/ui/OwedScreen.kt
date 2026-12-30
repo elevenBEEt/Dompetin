@@ -26,6 +26,7 @@ fun OwedScreen(
     onPartial: (OwedPersonUi) -> Unit,
     onMarkAll: (OwedPersonUi) -> Unit,
     onAdd: (() -> Unit)? = null,
+    onForgive: ((OwedPersonUi) -> Unit)? = null,
 ) {
     val c = DompetinTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -48,13 +49,13 @@ fun OwedScreen(
                 Txt(tr("Tap Loan on Home, or Add here. Whoever borrowed from you shows up here until it's paid back.", "Ketuk Utang di Beranda, atau Tambah di sini. Orang yang pinjam ke kamu muncul di sini sampai lunas."), DompetinType.body, c.labelSecondary, modifier = Modifier.padding(top = 4.dp))
             }
         }
-        ui.people.forEach { p -> PersonCard(p, onPartial, onMarkAll) }
+        ui.people.forEach { p -> PersonCard(p, onPartial, onMarkAll, onForgive) }
         if (ui.iOweTotal != null && ui.iOwe.isNotEmpty()) {
             SectionTitle(tr("I owe", "Utang kamu"))
-            ui.iOwe.forEach { p -> PersonCard(p, onPartial, onMarkAll) }
+            ui.iOwe.forEach { p -> PersonCard(p, onPartial, onMarkAll, onForgive) }
         }
         if (ui.settled.isNotEmpty()) {
-            SectionTitle(tr("Paid back", "Sudah lunas"))
+            SectionTitle(tr("Settled", "Sudah lunas"))
             Card {
                 ui.settled.forEachIndexed { i, p ->
                     if (i > 0) Hairline()
@@ -73,7 +74,7 @@ fun OwedScreen(
 }
 
 @Composable
-private fun PersonCard(p: OwedPersonUi, onPartial: (OwedPersonUi) -> Unit, onMarkAll: (OwedPersonUi) -> Unit) {
+private fun PersonCard(p: OwedPersonUi, onPartial: (OwedPersonUi) -> Unit, onMarkAll: (OwedPersonUi) -> Unit, onForgive: ((OwedPersonUi) -> Unit)?) {
     val c = DompetinTheme.colors
     val toMe = p.direction == OwedDirection.OwedToMe
     Card {
@@ -93,5 +94,6 @@ private fun PersonCard(p: OwedPersonUi, onPartial: (OwedPersonUi) -> Unit, onMar
             PillButton(if (toMe) tr("Paid part", "Sebagian") else tr("Pay part", "Sebagian"), ButtonKind.Secondary, { onPartial(p) }, Modifier.weight(0.38f))
             PillButton(if (toMe) tr("Paid in full", "Sudah lunas") else tr("Pay in full", "Lunasi"), ButtonKind.Owed, { onMarkAll(p) }, Modifier.weight(0.62f))
         }
+        if (onForgive != null) PillButton(if (toMe) tr("Forgive", "Ikhlaskan") else tr("They forgave it", "Diikhlaskan"), ButtonKind.Subtle, { onForgive(p) }, Modifier.fillMaxWidth())
     }
 }

@@ -195,6 +195,20 @@ class BackupTest {
         assertEquals("'-cmd", CsvExport.cell("-cmd"))
     }
 
+    /** Forgiven debts travel in a backup, and the spreadsheet names no account for them: nothing left it. */
+    @Test
+    fun aForgivenLoanSurvivesABackupAndIsNotCashInTheSpreadsheet() = runBlocking {
+        val repoA = LedgerRepository(a, NativeDompetinEngine())
+        repoA.post(TransactionInput(LedgerTransaction("f1", "kf1", TxKind.LoanForgiven, Money.idr(30_000), "bank", null, TxStatus.Posted, counterparty = "Budi"), 86_400_000L))
+        assertEquals(70_000L, repoA.dashboard().owedToMe.minor)
+        storeB.restore(storeA.export("secret"), "secret")
+        val d = LedgerRepository(b, NativeDompetinEngine()).dashboard()
+        assertEquals(listOf(70_000L, 30_000L), listOf(d.owedToMe.minor, d.iou.single().forgivenByMe.minor))
+        assertEquals(repoA.balances(), d.balances)
+        val csv = String(CsvExport.write(storeA.snapshot()) { "2026-01-02" }, Charsets.UTF_8)
+        assertTrue(csv, csv.lines().any { it.trimEnd() == "2026-01-02,LoanForgiven,30000,IDR,,,,Budi," })
+    }
+
     @Test
     fun sameSnapshotEncodesToTheSamePlainBytes() = runBlocking {
         val s = storeA.snapshot()

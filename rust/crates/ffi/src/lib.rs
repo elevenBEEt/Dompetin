@@ -56,6 +56,8 @@ pub enum EngineError {
     InvalidAmountText,
     #[error("repayment exceeds the outstanding amount")]
     RepaymentExceedsOutstanding,
+    #[error("the loan was already partly paid back or forgiven")]
+    LoanAlreadySettled,
 }
 
 impl From<FinanceError> for EngineError {
@@ -80,6 +82,7 @@ impl From<FinanceError> for EngineError {
             FinanceError::InvalidDate => EngineError::InvalidDate,
             FinanceError::InvalidAmountText => EngineError::InvalidAmountText,
             FinanceError::RepaymentExceedsOutstanding => EngineError::RepaymentExceedsOutstanding,
+            FinanceError::LoanAlreadySettled => EngineError::LoanAlreadySettled,
         }
     }
 }
@@ -114,6 +117,8 @@ pub enum TxKindRecord {
     IouRepaymentPaid,
     Refund,
     BalanceAdjustment,
+    LoanForgiven,
+    DebtForgiven,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -213,6 +218,8 @@ fn to_tx(r: &TransactionRecord) -> Result<Transaction, EngineError> {
             TxKindRecord::IouRepaymentPaid => TxKind::IouRepaymentPaid,
             TxKindRecord::Refund => TxKind::Refund,
             TxKindRecord::BalanceAdjustment => TxKind::BalanceAdjustment,
+            TxKindRecord::LoanForgiven => TxKind::LoanForgiven,
+            TxKindRecord::DebtForgiven => TxKind::DebtForgiven,
         },
         amount: to_money(&r.amount)?,
         account_id: r.account_id.clone(),
@@ -383,6 +390,8 @@ pub struct IouBalanceRecord {
     pub repaid_to_me: MoneyRecord,
     pub borrowed: MoneyRecord,
     pub repaid_by_me: MoneyRecord,
+    pub forgiven_by_me: MoneyRecord,
+    pub forgiven_to_me: MoneyRecord,
     pub owed_to_me: MoneyRecord,
     pub i_owe: MoneyRecord,
     pub lent_status: IouStatusRecord,
@@ -428,13 +437,25 @@ pub fn match_rule(rules: Vec<RuleRecord>, merchant: String) -> Option<String> {
     finance::match_rule(&rs, &merchant).map(|r| r.id.clone())
 }
 
-/// Rejects an IOU repayment larger than what is outstanding with that person (PRD §7.3).
+/// Rejects an IOU repayment or forgiven amount larger than what is outstanding with that person (PRD §7.3).
 #[uniffi::export]
 pub fn check_repayment(
     history: Vec<TransactionRecord>,
     new: TransactionRecord,
 ) -> Result<(), EngineError> {
     Ok(finance::check_repayment(&to_txs(&history)?, &to_tx(&new)?)?)
+}
+
+/// Rejects removing or shrinking a loan below what was already paid back or forgiven of it.
+#[uniffi::export]
+pub fn check_loan_change(
+    before: Vec<TransactionRecord>,
+    after: Vec<TransactionRecord>,
+) -> Result<(), EngineError> {
+    Ok(finance::check_loan_change(
+        &to_txs(&before)?,
+        &to_txs(&after)?,
+    )?)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -554,6 +575,8 @@ pub fn compute_dashboard(
                 repaid_to_me: to_record(b.repaid_to_me),
                 borrowed: to_record(b.borrowed),
                 repaid_by_me: to_record(b.repaid_by_me),
+                forgiven_by_me: to_record(b.forgiven_by_me),
+                forgiven_to_me: to_record(b.forgiven_to_me),
                 owed_to_me: to_record(b.owed_to_me),
                 i_owe: to_record(b.i_owe),
                 lent_status: iou_status(b.lent_status()),
@@ -1016,6 +1039,8 @@ mod tests {
                     | TxKindRecord::MoneyBorrowed
                     | TxKindRecord::IouRepaymentReceived
                     | TxKindRecord::IouRepaymentPaid
+                    | TxKindRecord::LoanForgiven
+                    | TxKindRecord::DebtForgiven
             )
             .then(|| "Budi".to_owned()),
             category: None,

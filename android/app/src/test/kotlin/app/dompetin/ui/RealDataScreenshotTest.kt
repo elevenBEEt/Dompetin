@@ -180,6 +180,51 @@ class RealDataScreenshotTest {
         val ui = c.state.value!!
         shot("repay") { RepaySheet(ui.owed.people.first(), false, ui.form!!.accounts, ui.form.defaultAccountId, {}, { _, _, _ -> }) }
     }
+    private fun forgiveSome() {
+        seed()
+        act { c.forgive("Father", OwedDirection.OwedToMe, "50000", "f1", it) }
+        act { c.forgive("Budi", OwedDirection.OwedToMe, "20000", "f2", it) }
+        act { c.save(EntryDraft(EntryKind.Lent, "40000", "", null, c.state.value!!.form!!.defaultAccountId, person = "Rina"), it) }
+        act { c.forgive("Rina", OwedDirection.OwedToMe, null, "f3", it) }
+    }
+    @Test @Config(qualifiers = "w390dp-h1300dp-xxhdpi") fun loansForgiven() { forgiveSome(); shell("forgiven", 2) }
+    @Test @Config(qualifiers = "w390dp-h1300dp-night-xxhdpi") fun loansForgivenDark() {
+        forgiveSome(); val ui = c.state.value!!; shot("forgiven", dark = true) { OwedScreen(ui.owed, {}, {}, {}, {}) }
+    }
+    @Test @Config(qualifiers = "w360dp-h1700dp-xhdpi", fontScale = 1.3f) fun loansForgivenIndonesianLarge() {
+        forgiveSome(); setLanguage(Language.Indonesian); val ui = c.state.value!!; shot("id-forgiven-large") { OwedScreen(ui.owed, {}, {}, {}, {}) }
+    }
+
+    /** The whole way: button, sheet, part of it, a wrong amount, saving, Undo. */
+    @Test fun forgivingFromTheLoansScreen() {
+        seed(); live(tab = 2)
+        waitText("Forgive")
+        compose.onAllNodesWithText("Forgive")[0].performClick()
+        waitText("Forgive Budi")
+        save("forgive-light")
+        compose.onNodeWithText("Part of it").performClick()
+        compose.waitForIdle()
+        field("Amount").performTextInput("60000")
+        save("forgive-part-light")
+        confirm("Forgive")
+        waitText("That's more than what's outstanding.")
+        assertEquals("Rp 50.000", c.state.value!!.owed.people.first { it.name == "Budi" }.amount)
+        compose.onNodeWithText("All of it").performClick()
+        confirm("Forgive")
+        waitText("Forgave Budi")
+        assertTrue(c.state.value!!.owed.people.none { it.name == "Budi" })
+        save("forgive-done-light")
+        compose.onNodeWithText("Undo").performClick()
+        compose.waitUntil(10_000) { c.state.value!!.owed.people.any { it.name == "Budi" && it.amount == "Rp 50.000" } }
+    }
+    /** The button in the sheet: the last with this text, the cards behind it come first. */
+    private fun confirm(text: String) = compose.onAllNodesWithText(text).let { it[it.fetchSemanticsNodes().size - 1] }.performClick()
+
+    @Test fun theyForgaveMeSheetInIndonesian() {
+        seed(); setLanguage(Language.Indonesian); val ui = c.state.value!!
+        shot("id-forgiven-me", dark = true) { ForgiveSheet(ui.owed.iOwe.first(), {}, { _, _ -> }) }
+    }
+
     @Test fun detailSheet() {
         seed()
         val ui = c.state.value!!
@@ -451,7 +496,9 @@ class RealDataScreenshotTest {
             add { HomeScreen(it.home.copy(needsSetup = true), ActivityFilter.All, {}, {}, {}, {}) }
             add { HomeScreen(it.home.copy(activity = emptyList(), monthUp = false), ActivityFilter.All, {}, {}, {}, {}, {}, receipts = 1) }
             listOf(ActivityFilter.Spending, ActivityFilter.Income, ActivityFilter.Owed).forEach { f -> add { HomeScreen(it.home.copy(activity = it.home.activity.filter { r -> r.filter == ActivityFilter.Transfer }), f, {}, {}) } }
-            add { OwedScreen(it.owed, {}, {}, {}) }
+            add { OwedScreen(it.owed, {}, {}, {}, {}) }
+            add { ForgiveSheet(it.owed.people.first(), {}, { _, _ -> }) }
+            add { ForgiveSheet(it.owed.iOwe.first(), {}, { _, _ -> }) }
             add { OwedScreen(it.owed.copy(people = emptyList(), iOweTotal = null, settled = it.owed.people), {}, {}, {}) }
             add { SettingsScreen(ThemeChoice.System, {}, "", {}, it.settings, all, LanguageChoice.Phone, {}, widgetSettings(WidgetLook(40))) }
             add { SettingsScreen(ThemeChoice.System, {}, "", {}, it.settings!!.copy(accounts = emptyList(), bills = emptyList(), backupPassword = true, backupFolder = "x"), all) }

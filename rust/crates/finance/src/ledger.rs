@@ -233,7 +233,10 @@ pub fn flow_totals(txs: &[Transaction], currency: Currency) -> Result<FlowTotals
             TxKind::Expense | TxKind::MoneyLent | TxKind::IouRepaymentPaid => {
                 money_out = money_out.checked_add(t.amount)?;
             }
-            TxKind::Transfer | TxKind::BalanceAdjustment => {}
+            TxKind::Transfer
+            | TxKind::BalanceAdjustment
+            | TxKind::LoanForgiven
+            | TxKind::DebtForgiven => {}
         }
     }
     Ok(FlowTotals {

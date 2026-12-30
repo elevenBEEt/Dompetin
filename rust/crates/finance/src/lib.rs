@@ -28,7 +28,8 @@ pub use dashboard::{Dashboard, build_dashboard};
 pub use error::FinanceError;
 pub use format::{format_compact, format_money};
 pub use iou::{
-    IouBalance, IouStatus, check_repayment, iou_balances, total_i_owe, total_owed_to_me,
+    IouBalance, IouStatus, check_loan_change, check_repayment, iou_balances, total_i_owe,
+    total_owed_to_me,
 };
 pub use ledger::{
     FlowTotals, Ledger, PeriodReport, PostPlan, balances, eligible_total, flow_totals,

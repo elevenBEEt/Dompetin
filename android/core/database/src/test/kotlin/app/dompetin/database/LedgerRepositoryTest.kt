@@ -237,6 +237,42 @@ class LedgerRepositoryTest {
     }
 
     @Test
+    fun aLoanThatWasPaidBackCannotBeTakenAway() = runBlocking {
+        repo.post(iou("b1", TxKind.MoneyBorrowed, 100_000))
+        repo.post(iou("p1", TxKind.IouRepaymentPaid, 60_000))
+        repo.post(iou("f1", TxKind.DebtForgiven, 40_000))
+        suspend fun refused(what: String, block: suspend () -> Unit) {
+            val before = db.transactions().posted()
+            try { block(); fail(what) } catch (_: EngineException.LoanAlreadySettled) { }
+            assertEquals("$what: rolled back", before, db.transactions().posted())
+            repo.dashboard()
+        }
+        refused("delete") { repo.void("b1") }
+        refused("undo of saving") { repo.voidAll(listOf("b1")) }
+        refused("smaller") { repo.replace("b1", iou("b2", TxKind.MoneyBorrowed, 99_999)) }
+        refused("someone else") { repo.replace("b1", iou("b3", TxKind.MoneyBorrowed, 100_000, "Sari")) }
+        repo.replace("b1", iou("b4", TxKind.MoneyBorrowed, 150_000))
+        assertEquals(50_000L, repo.dashboard().iOwe.minor)
+        // From the last to the first everything can go.
+        assertTrue(repo.void("f1") && repo.void("p1") && repo.void("b4"))
+    }
+
+    @Test
+    fun aForgivenDebtRefersToTheAccountOfTheLastLoan() = runBlocking {
+        repo.post(iou("l1", TxKind.MoneyLent, 100_000))
+        assertEquals("cash", repo.loanAccount("Budi", TxKind.MoneyLent))
+        repo.post(TransactionInput(LedgerTransaction("l2", "key-l2", TxKind.MoneyLent, Money.idr(5_000), "wallet", null, TxStatus.Posted, counterparty = "Budi"), 9_000L))
+        assertEquals("wallet", repo.loanAccount("Budi", TxKind.MoneyLent))
+        assertEquals(null, repo.loanAccount("Budi", TxKind.MoneyBorrowed))
+        assertEquals(null, repo.loanAccount("Sari", TxKind.MoneyLent))
+        repo.archiveAccount("wallet")
+        val before = balance("wallet")
+        repo.post(TransactionInput(LedgerTransaction("f1", "key-f1", TxKind.LoanForgiven, Money.idr(105_000), "wallet", null, TxStatus.Posted, counterparty = "Budi"), 9_500L))
+        assertEquals(before, balance("wallet"))
+        assertEquals(0L, repo.dashboard().owedToMe.minor)
+    }
+
+    @Test
     fun payingABillPostsOnceAndCreatesTheNextMonth() = runBlocking {
         val jan20 = 19_742L // 2024-01-20
         repo.addBill("rent", "Rent", Money.idr(200_000), jan20, recurring = true)

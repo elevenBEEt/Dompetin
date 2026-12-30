@@ -129,9 +129,20 @@ class LedgerRepository(
 
     /** Undo / delete: soft-deletes. Returns false if it was already voided. */
     suspend fun void(id: String): Boolean = db.withWriteTransaction {
-        db.transactions().byId(id) ?: throw NoSuchElementException("unknown transaction")
-        db.transactions().markVoided(id, clock()) > 0
+        val row = db.transactions().byId(id) ?: throw NoSuchElementException("unknown transaction")
+        keepingLoansWhole(row) { db.transactions().markVoided(id, clock()) > 0 }
     }
+
+    /** Taking away or changing a loan ([old]) may not leave more paid back or forgiven than was lent; if so, all is rolled back. */
+    private suspend fun <T> keepingLoansWhole(old: TransactionEntity, change: suspend () -> T): T {
+        if (old.type != TxKind.MoneyLent.name && old.type != TxKind.MoneyBorrowed.name) return change()
+        val before = postedLedger()
+        return change().also { engine.checkLoanChange(before, postedLedger()) }
+    }
+
+    /** The account of the last loan of [kind] with [person]: what a forgiven debt refers to. Null = no such loan. */
+    suspend fun loanAccount(person: String, kind: TxKind): String? =
+        history(HistoryFilter(kinds = setOf(kind))) { it.counterparty == person }.entries.firstOrNull()?.accountId
 
     /** Undo of [void]. Re-checked by the engine (e.g. a restored repayment may not exceed what is owed now). */
     suspend fun restore(id: String): Boolean = db.withWriteTransaction {
@@ -152,15 +163,17 @@ class LedgerRepository(
      */
     suspend fun replace(oldId: String, input: TransactionInput) {
         db.withWriteTransaction {
-            db.transactions().byId(oldId) ?: throw NoSuchElementException("unknown transaction")
+            val old = db.transactions().byId(oldId) ?: throw NoSuchElementException("unknown transaction")
             val accounts = db.accounts().all().map { it.toLedger() }
             val new = normalised(input)
             engine.validate(accounts, new)
             check(db.transactions().byKey(new.idempotencyKey) == null) { "idempotency key already used" }
-            db.transactions().markVoided(oldId, clock())
-            engine.checkRepayment(postedLedger(), new)
             val row = new.toEntity(input, clock())
-            db.transactions().insert(row)
+            keepingLoansWhole(old) {
+                db.transactions().markVoided(oldId, clock())
+                engine.checkRepayment(postedLedger(), new)
+                db.transactions().insert(row)
+            }
             db.receipts().follow(oldId, row.id)
             db.bookmarks().follow(oldId, row.id, EntryTemplate.of(row).toJson())
             verifyLedger()

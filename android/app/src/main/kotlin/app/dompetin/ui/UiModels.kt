@@ -217,7 +217,8 @@ data class TxDetailUi(
 
 enum class HistoryType(private val en: String, private val id: String) {
     Expense("Expense", "Pengeluaran"), Income("Income", "Pemasukan"), Transfer("Transfer", "Transfer"),
-    Lent("Lent", "Dipinjamkan"), Borrowed("Borrowed", "Aku pinjam"), Repayment("Repayment", "Pelunasan");
+    Lent("Lent", "Dipinjamkan"), Borrowed("Borrowed", "Aku pinjam"), Repayment("Repayment", "Pelunasan"),
+    Forgiven("Forgiven", "Diikhlaskan");
 
     val label get() = tr(en, id)
 }
@@ -341,6 +342,8 @@ interface LedgerActions {
     fun removeBookmark(id: String, done: (String?) -> Unit)
     fun undoRemoveBookmark(id: String)
     fun repay(person: String, direction: OwedDirection, amountText: String?, accountId: String?, done: (String?) -> Unit)
+    /** Lets go of (part of) a debt: no money moves. [amountText] null = all that is left. [id] is the entry's, for Undo; the same one is saved once. */
+    fun forgive(person: String, direction: OwedDirection, amountText: String?, id: String, done: (String?) -> Unit)
     fun addAccount(name: String, kind: AccountKindUi, balanceText: String, include: Boolean, done: (String?) -> Unit)
     fun setIncluded(id: String, include: Boolean)
     fun archiveAccount(id: String, done: (String?) -> Unit)

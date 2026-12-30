@@ -399,6 +399,7 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                                 onPartial = { p -> route = "repay:${p.direction.name}:part:${p.id}" },
                                 onMarkAll = { p -> route = "repay:${p.direction.name}:full:${p.id}" },
                                 onAdd = { if (ui.home.needsSetup) route = "account" else openEntry(EntryDraft(kind = EntryKind.Lent)) },
+                                onForgive = { p -> route = "forgive:${p.direction.name}:${p.id}" },
                             ) else OwedScreen(ui.owed, actions.onPartialPay, actions.onMarkRepaid)
                             else -> StatsScreen(
                                 ui.stats, onPeriod = ledger?.let { it::setStatsPeriod },
@@ -544,6 +545,18 @@ private fun LedgerSheet(
             val person = remember { list.firstOrNull { it.id == parts.getOrNull(3) } } ?: return // stays as it was when opened, also once settled
             RepaySheet(person, full, form.accounts, form.defaultAccountId, onClose) { amount, account, report ->
                 ledger.repay(person.name, dir, amount, account) { err -> report(err); closed(tr("Repayment saved", "Pembayaran tersimpan"), null)(err) }
+            }
+        }
+        "forgive" -> {
+            val dir = OwedDirection.valueOf(parts[1])
+            val list = if (dir == OwedDirection.OwedToMe) ui.owed.people else ui.owed.iOwe
+            val person = remember { list.firstOrNull { it.id == route.split(":", limit = 3).getOrNull(2) } } ?: return // stays as it was when opened, also once settled
+            val id = rememberSaveable { java.util.UUID.randomUUID().toString() }
+            ForgiveSheet(person, onClose) { amount, report ->
+                ledger.forgive(person.name, dir, amount, id) { err ->
+                    report(err)
+                    closed(if (dir == OwedDirection.OwedToMe) tr("Forgave ${person.name}", "Utang ${person.name} diikhlaskan") else tr("Debt to ${person.name} forgiven", "Utang ke ${person.name} diikhlaskan")) { ledger.undoSave(listOf(id)) }(err)
+                }
             }
         }
         "account" -> AccountSheet(ui.home.needsSetup, onClose) { name, kind, bal, inc, report ->

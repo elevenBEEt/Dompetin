@@ -332,6 +332,15 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - Renders inspected: Home, add sheets, Loans, Stats, Settings, edit, receipt review; Indonesian also with large text.
 - Unverified: smoothness on a real phone, and whether the Indonesian wording sounds natural.
 
+### 0.9.4 – Forgive a loan (2026-12-30)
+- Asked for by the user. New kinds `LoanForgiven` / `DebtForgiven` in Rust, `check_loan_change`, `ForgiveSheet` (ADR 0016).
+- Ran: `scripts/check.sh` → ALL CHECKS PASSED (app 174, database 52, bridge 10, designsystem 18; finance 44 + 38).
+- 15 deliberate breaks (11 in Rust, 4 in Kotlin), each caught. New property test: no order of lending, paying back, forgiving and
+  deleting leaves a debt below zero.
+- Bug found on the way, not reported by the user: deleting a borrowed amount that was already paid back stopped the screens from updating.
+- Renders inspected: Loans in light, dark and Indonesian with large text; the sheet for all, for a part and in Indonesian; the Undo message.
+- Not tested: a real phone. The Indonesian word "Ikhlaskan" is our choice, not confirmed by the user.
+
 ### 0.9.3 – See-through widget and text colour (2026-12-23)
 - Asked for by the user: an adjustable widget background. New: `DompetinSlider`, `SampleWallpaper`, `WidgetPreview`, themed widget layouts.
 - Ran: `scripts/check.sh` → ALL CHECKS PASSED (app 165, database 49, bridge 10, designsystem 18). The run before it failed one test: it
