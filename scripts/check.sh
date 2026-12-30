@@ -13,5 +13,5 @@ cd "$ROOT/android"
 ./gradlew --no-daemon :core:bridge:testDebugUnitTest :core:database:testDebugUnitTest \
   :core:designsystem:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assemblePreview :app:assembleRelease :core:database:assembleDebugAndroidTest
 "$ROOT/scripts/check-manifest.sh"
-"$ROOT/scripts/check-manifest.sh" "$ROOT/android/app/build/outputs/apk/preview/app-preview.apk"
+"$ROOT/scripts/check-manifest.sh" "$ROOT"/android/app/build/outputs/apk/preview/*.apk
 echo "ALL CHECKS PASSED (device/instrumented tests not executed)"

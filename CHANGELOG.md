@@ -1,6 +1,12 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.9.7 – 2026-12-30
+- Smaller: the build for 64-bit phones went from about 52 MB to about 26 MB, because it no longer carries code for other processors.
+  The app's own code is unchanged in this step. Old 32-bit phones get their own APK.
+- Release build only (never installed on a phone): fixed receipt reading, which the shrinker had broken.
+- Local test build: installs over 0.9.6.
+
 ## 0.9.6 – 2026-12-30
 - Loans: **Forgive** is a full-width button of its own under "Paid part" and "Paid in full", at every text size.
 - For what you owe, it says "They forgave it" again.

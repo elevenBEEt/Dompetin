@@ -188,10 +188,16 @@ class ReceiptRepository(
             runCatching { k to Confidence.valueOf(v) }.getOrNull()
         }.toMap()
 
+        // Stored words, spelled out: they must not follow class names, which a shrunk build may change.
         fun encodeWarnings(ws: List<ReceiptWarning>): String = ws.joinToString("\n") {
             when (it) {
                 is ReceiptWarning.AmbiguousDate -> "AmbiguousDate:" + it.text.replace('\n', ' ')
-                else -> it::class.simpleName ?: ""
+                ReceiptWarning.NoTotal -> "NoTotal"
+                ReceiptWarning.NoTotalLabel -> "NoTotalLabel"
+                ReceiptWarning.TotalsDisagree -> "TotalsDisagree"
+                ReceiptWarning.CashChangeMismatch -> "CashChangeMismatch"
+                ReceiptWarning.NoDate -> "NoDate"
+                ReceiptWarning.NoMerchant -> "NoMerchant"
             }
         }
 

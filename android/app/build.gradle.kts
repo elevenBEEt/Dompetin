@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.elevenbeet.dompetin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 34
-        versionName = "0.9.6"
+        versionCode = 35
+        versionName = "0.9.7"
     }
     // Shared test-build key so updates install over the previous build (Android rejects a different signer).
     // The keystore is never in git: CI/local export these variables. Without them the normal debug key is used.
@@ -31,7 +31,8 @@ android {
             if (sharedKeystore != null) signingConfig = signingConfigs.getByName("shared")
         }
         // What the user tests on their phone: the same app, id and signing key as debug, but not debuggable. Android runs
-        // debuggable apps without its usual speed-ups, which makes Compose animations stutter. Not shrunk, unlike release.
+        // debuggable apps without its usual speed-ups, which makes Compose animations stutter. Not shrunk, unlike release:
+        // shrinking once broke receipt reading (see proguard-rules.pro) and the fix is not yet proven on a device.
         create("preview") {
             initWith(getByName("debug"))
             isDebuggable = false
@@ -44,15 +45,19 @@ android {
             // Signing config intentionally absent: keys are never committed (docs/ARCHITECTURE.md §9).
         }
     }
+    // One APK for each kind of processor, so a phone only carries its own code. Phones are arm64-v8a (older 32-bit ones
+    // armeabi-v7a); x86_64 is for emulators.
+    splits.abi {
+        isEnable = true
+        reset()
+        include("arm64-v8a", "armeabi-v7a", "x86_64")
+        isUniversalApk = false
+    }
     buildFeatures { compose = true }
     testOptions.unitTests.isIncludeAndroidResources = true
     testOptions.unitTests.all {
         // Host-built engine (scripts/build-native.sh): the controller tests run the real Rust and real Room.
         it.systemProperty("jna.library.path", rootProject.file("../rust/target/debug").absolutePath)
-    }
-    packaging {
-        // JNA's AAR ships dead ABIs; we support arm64-v8a, armeabi-v7a (+ x86_64 for emulators).
-        jniLibs.excludes += setOf("lib/mips/**", "lib/mips64/**", "lib/armeabi/**", "lib/x86/**")
     }
 }
 

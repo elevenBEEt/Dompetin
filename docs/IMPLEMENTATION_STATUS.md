@@ -332,6 +332,22 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - Renders inspected: Home, add sheets, Loans, Stats, Settings, edit, receipt review; Indonesian also with large text.
 - Unverified: smoothness on a real phone, and whether the Indonesian wording sounds natural.
 
+### 0.9.7 – One APK per processor (2026-12-30)
+- arm64 build 51.7 MB → 25.6 MB. Shrinking the test build (→ 18.3 MB) is **not** switched on.
+- Ran: `scripts/check.sh` → ALL CHECKS PASSED (app 176, database 53, bridge 10, designsystem 18).
+- Emulator (Android 11, x86_64, software mode, no screenshots), unshrunk build: account, expense, loan, restart, three synthetic
+  receipts read. Shrunk build: the same screens up to Receipts, then **every receipt failed**: the shrinker had removed the
+  constructors of ML Kit's registrars. This applies to `release` too, which never ran on a device. Rule added; the three
+  constructors are present in the rebuilt APK, but receipt reading in a shrunk build is **not yet verified at runtime**.
+- Also fixed for shrunk builds: receipt warnings were stored under class names; the words are now written out (test added,
+  failed with a wrong word).
+- Found, not fixed: sharing **one** image to the app does nothing. `handleShare` clears `intent.action` before `sharedUris` reads it
+  (since 0.4.1). Confirmed with a throwaway Robolectric probe.
+- Parser on receipts it was never trained or tuned on (WildReceipt, annotated text, not phone OCR; never committed): total right
+  82.0% (rules alone 67.0%), 0.2% wrong and unflagged; shop right 58.4% (rules alone 66.1%), 8.1% wrong and unflagged; unambiguous
+  dates 80.6%; all 419 ambiguous dates left empty. Same method: CORD test total 100%, SROIE test total 98.3%, shop 89.2%. So the
+  shop model is fitted to the receipts it knows. Nothing was retuned.
+
 ### 0.9.6 – Forgive button on its own row (2026-12-30)
 - The user wanted it apart from the payment buttons.
 - Ran: `scripts/check.sh` → ALL CHECKS PASSED (app 176, database 52, bridge 10, designsystem 18).

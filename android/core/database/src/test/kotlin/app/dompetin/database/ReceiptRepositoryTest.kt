@@ -79,6 +79,17 @@ class ReceiptRepositoryTest {
 
     private suspend fun cash() = ledger.balances().first { it.accountId == "cash" }.balance.minor
 
+    /** The words in the database. A shrunk build renames classes, so they are fixed here and in the code. */
+    @Test fun everyWarningIsStoredUnderItsOwnWordAndReadBack() {
+        val all = listOf(
+            ReceiptWarning.NoTotal, ReceiptWarning.NoTotalLabel, ReceiptWarning.TotalsDisagree, ReceiptWarning.CashChangeMismatch,
+            ReceiptWarning.NoDate, ReceiptWarning.NoMerchant, ReceiptWarning.AmbiguousDate("03/04/24"),
+        )
+        val stored = ReceiptRepository.encodeWarnings(all)
+        assertEquals("NoTotal\nNoTotalLabel\nTotalsDisagree\nCashChangeMismatch\nNoDate\nNoMerchant\nAmbiguousDate:03/04/24", stored)
+        assertEquals(all, ReceiptRepository.decodeWarnings(stored))
+    }
+
     @Test
     fun draftsNeverChangeBalances() = runBlocking {
         ready("r1")

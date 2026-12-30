@@ -1,6 +1,7 @@
 name: Release APK
 
-# Builds and publishes dompetin-<versionName>-debug.apk as a GitHub Release (tag v<versionName>).
+# Builds and publishes dompetin-<versionName>-debug.apk (64-bit phones) and ...-32bit.apk (old phones) as a GitHub
+# Release (tag v<versionName>). Both are the "preview" build: debug app id and key, not debuggable, not shrunk.
 # Start it either by pushing a tag v<versionName>, or from the Actions tab: "Release APK" -> "Run workflow"
 # (that creates the tag on the chosen branch itself, so no git access is needed).
 # Branch pushes never publish: the user decides when a signed release is built.
@@ -75,8 +76,8 @@ jobs:
             source scripts/env.sh
             scripts/build-native.sh release
             scripts/build-photo.sh
-            (cd android && ./gradlew --no-daemon :app:assembleDebug)
-            scripts/check-manifest.sh android/app/build/outputs/apk/debug/app-debug.apk
+            (cd android && ./gradlew --no-daemon :app:assemblePreview)
+            scripts/check-manifest.sh android/app/build/outputs/apk/preview/*.apk
           else
             scripts/check.sh
             (cd android && ./gradlew --no-daemon :app:testDebugUnitTest)
@@ -87,7 +88,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk "dompetin-${VERSION}-debug.apk"
+          cp android/app/build/outputs/apk/preview/app-arm64-v8a-preview.apk "dompetin-${VERSION}-debug.apk"
+          cp android/app/build/outputs/apk/preview/app-armeabi-v7a-preview.apk "dompetin-${VERSION}-debug-32bit.apk"
           NOTES=$(awk -v v="## ${VERSION} " 'index($0,v)==1{f=1;next} /^## /{f=0} f' CHANGELOG.md)
-          gh release create "v${VERSION}" "dompetin-${VERSION}-debug.apk" --target "${GITHUB_SHA}" \
-            --title "Dompetin ${VERSION} (debug build)" --notes "${NOTES:-See CHANGELOG.md}" --prerelease
+          gh release create "v${VERSION}" "dompetin-${VERSION}-debug.apk" "dompetin-${VERSION}-debug-32bit.apk" --target "${GITHUB_SHA}" \
+            --title "Dompetin ${VERSION}" --notes "${NOTES:-See CHANGELOG.md}" --prerelease
