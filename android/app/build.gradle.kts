@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.elevenbeet.dompetin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 35
-        versionName = "0.9.7"
+        versionCode = 36
+        versionName = "0.9.8"
     }
     // Shared test-build key so updates install over the previous build (Android rejects a different signer).
     // The keystore is never in git: CI/local export these variables. Without them the normal debug key is used.
@@ -31,11 +31,13 @@ android {
             if (sharedKeystore != null) signingConfig = signingConfigs.getByName("shared")
         }
         // What the user tests on their phone: the same app, id and signing key as debug, but not debuggable. Android runs
-        // debuggable apps without its usual speed-ups, which makes Compose animations stutter. Not shrunk, unlike release:
-        // shrinking once broke receipt reading (see proguard-rules.pro) and the fix is not yet proven on a device.
+        // debuggable apps without its usual speed-ups, which makes Compose animations stutter. Shrunk the same way as release.
         create("preview") {
             initWith(getByName("debug"))
             isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             matchingFallbacks += "release"
         }
         release {
@@ -53,6 +55,10 @@ android {
         include("arm64-v8a", "armeabi-v7a", "x86_64")
         isUniversalApk = false
     }
+    // The app speaks English and Indonesian ("in" to Android resources), so the libraries' other ~90 languages stay out.
+    androidResources { localeFilters += listOf("en", "in") }
+    // Only Kotlin reflection and the coroutine debugger read these; neither ships.
+    packaging { resources.excludes += setOf("kotlin/**", "DebugProbesKt.bin", "META-INF/*.version") }
     buildFeatures { compose = true }
     testOptions.unitTests.isIncludeAndroidResources = true
     testOptions.unitTests.all {

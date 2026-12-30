@@ -1,7 +1,7 @@
 name: Release APK
 
 # Builds and publishes dompetin-<versionName>-debug.apk (64-bit phones) and ...-32bit.apk (old phones) as a GitHub
-# Release (tag v<versionName>). Both are the "preview" build: debug app id and key, not debuggable, not shrunk.
+# Release (tag v<versionName>). Both are the "preview" build: debug app id and key, not debuggable, shrunk.
 # Start it either by pushing a tag v<versionName>, or from the Actions tab: "Release APK" -> "Run workflow"
 # (that creates the tag on the chosen branch itself, so no git access is needed).
 # Branch pushes never publish: the user decides when a signed release is built.

@@ -332,6 +332,20 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - Renders inspected: Home, add sheets, Loans, Stats, Settings, edit, receipt review; Indonesian also with large text.
 - Unverified: smoothness on a real phone, and whether the Indonesian wording sounds natural.
 
+### 0.9.8 – Smaller, same behaviour (2026-12-30)
+- arm64 `preview` APK 25.6 MB → 16.9 MB: R8 and resource shrinking on (names kept), library texts limited to `en` and `in`,
+  Kotlin metadata files left out, photo library built with LTO + `--icf=safe`. Measured and rejected: renaming (17 KB),
+  Rust `opt-level=z` (22 KB), compressing native libraries (smaller download, but takes more room once installed).
+- Photo library: old and new gave identical pixels on 24 real receipt photos (x86_64 on the emulator; arm64 not run). Same
+  speed within noise.
+- Emulator (Android 11, x86_64, software mode, no screenshots), shrunk build: account, expense, income, loan, forgive,
+  second account, transfer, three synthetic receipts read with the same shop and amounts as the unshrunk build, one saved,
+  Stats, Settings, Indonesian, bill, all three widgets (in a test widget host) and an expense added from one. Balances
+  matched hand sums; no class, method or native-link errors in the log.
+- **Not run:** backup, restore and CSV export (the emulator has no file picker), camera scan, arm64, a real phone.
+- Found, not fixed (also in the unshrunk build): with a receipt review open, the first Back changes tab behind the sheet and
+  only the second closes it (the tab `BackHandler` in `DompetinShell` ignores `receiptId`).
+
 ### 0.9.7 – One APK per processor (2026-12-30)
 - arm64 build 51.7 MB → 25.6 MB. Shrinking the test build (→ 18.3 MB) is **not** switched on.
 - Ran: `scripts/check.sh` → ALL CHECKS PASSED (app 176, database 53, bridge 10, designsystem 18).

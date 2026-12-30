@@ -18,6 +18,9 @@ original and the cleaned photo, because strong clean-up can remove information).
 | Official Android package | 25 MB | about 10 MB |
 | Ours: `core` + `imgproc` linked into `libdompetin_photo.so` | 2.3 MB | about 0.8 MB |
 
+Since 0.9.8 the Android library is built with link-time optimisation and identical-code folding (arm64 2.3 MB → 1.1 MB,
+pixel output unchanged).
+
 `scripts/build-photo.sh` builds it from the official source package on PyPI, pinned by SHA-256. One function
 (`native/photo/clean.cpp`), no network, no permission. If it can't load, the app reads the original only. Licence texts
 ship in `assets/licenses/`. Alternatives: FairScan (GPL-3.0, would bind the whole app), MIT scanner libraries (old),

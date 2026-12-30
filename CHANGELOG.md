@@ -1,6 +1,11 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.9.8 – 2026-12-30
+- Smaller again: the 64-bit build went from about 26 MB to about 17 MB. Unused code and resources are removed, only the
+  English and Indonesian library texts are packed, and the photo clean-up library is half its size with identical output.
+- Local test build: installs over 0.9.7.
+
 ## 0.9.7 – 2026-12-30
 - Smaller: the build for 64-bit phones went from about 52 MB to about 26 MB, because it no longer carries code for other processors.
   The app's own code is unchanged in this step. Old 32-bit phones get their own APK.
