@@ -10,7 +10,7 @@ named ML Kit as an acceptable OCR candidate and asked to start receipt scanning 
   date, subtotal/tax/cash/change, a category hint, per-field confidence and warnings. Kotlin never interprets amounts.
 - **Flow:** photo → app-private `files/receipts/` (size, type and free-space checks, SHA-256 fingerprint) → Room
   `receipts` row (Imported) → background read (Processing) → NeedsReview or Failed. Drafts never touch balances.
-  Accept posts one Expense with key `receipt:<receipt id>:<entry id>` in the same transaction that marks the receipt
+  Accept posts one Expense (0.10.0: or, for a money movement, the kind the user picks, plus a fee expense) with key `receipt:<receipt id>:<entry id>` in the same transaction that marks the receipt
   Accepted; a repeated accept is a no-op; undo voids the entry and returns the receipt to the Inbox.
 - **Camera:** the system camera app via `ActivityResultContracts.TakePicture` into a one-shot cache file shared through
   `androidx.core.content.FileProvider` (already in the APK through `activity`; no CAMERA permission). Gallery via the

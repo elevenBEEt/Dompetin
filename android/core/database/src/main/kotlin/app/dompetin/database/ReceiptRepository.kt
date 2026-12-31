@@ -4,6 +4,7 @@ import androidx.room3.withWriteTransaction
 import app.dompetin.bridge.Confidence
 import app.dompetin.bridge.ReceiptExtraction
 import app.dompetin.bridge.ReceiptWarning
+import app.dompetin.bridge.TxKind
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.Locale
@@ -93,19 +94,21 @@ class ReceiptRepository(
     /**
      * Posts the reviewed receipt and links it, atomically and idempotently. [input] must use [keyFor].
      * Accepting an already-accepted receipt changes nothing. [rawMerchant] (what the parser read) is remembered as
-     * the user's merchant name and category, so the next receipt from that store is pre-filled.
+     * the user's merchant name and category, so the next receipt from that store is pre-filled (purchases only).
+     * [fee] is a transfer's fee, its own entry saved with [input] or not at all.
      */
-    suspend fun accept(id: String, input: TransactionInput, rawMerchant: String?): PostResult = db.withWriteTransaction {
-        require(input.ledger.idempotencyKey == keyFor(id, input.ledger.id)) { "receipt entries use the receipt key" }
+    suspend fun accept(id: String, input: TransactionInput, rawMerchant: String?, fee: TransactionInput? = null): PostResult = db.withWriteTransaction {
+        listOfNotNull(input, fee).forEach { require(it.ledger.idempotencyKey == keyFor(id, it.ledger.id)) { "receipt entries use the receipt key" } }
         val r = db.receipts().byId(id) ?: throw NoSuchElementException("unknown receipt")
         when (r.processingStatus) {
             ReceiptStatus.Accepted.name -> return@withWriteTransaction PostResult.AlreadyPosted
             ReceiptStatus.Archived.name -> throw IllegalStateException("receipt was discarded")
         }
         val result = ledger.post(input)
+        fee?.let { ledger.post(it) }
         db.receipts().markAccepted(id, input.ledger.id, clock())
         val name = input.merchant?.trim()?.takeIf { it.isNotEmpty() }
-        val key = rawMerchant?.let(::aliasKey)?.takeIf { it.isNotEmpty() }
+        val key = rawMerchant?.let(::aliasKey)?.takeIf { it.isNotEmpty() && input.ledger.kind == TxKind.Expense }
         if (name != null && key != null) {
             val now = clock()
             val existing = db.aliases().byKey(key)
@@ -114,12 +117,13 @@ class ReceiptRepository(
         result
     }
 
-    /** Undo of [accept]: deletes (voids) the entry and puts the receipt back in the queue. */
+    /** Undo of [accept]: deletes (voids) the entry, and the fee if there was one, and puts the receipt back in the queue. */
     suspend fun unaccept(id: String): Boolean = db.withWriteTransaction {
         val r = db.receipts().byId(id) ?: return@withWriteTransaction false
         val tx = r.linkedTransactionId ?: return@withWriteTransaction false
         if (r.processingStatus != ReceiptStatus.Accepted.name) return@withWriteTransaction false
-        ledger.void(tx)
+        // The fee carries the receipt's key; the entry itself may have been edited since, which [linkedTransactionId] follows.
+        ledger.voidAll((db.transactions().postedIdsByKeyPrefix(keyFor(id, "")) + tx).distinct())
         db.receipts().upsert(r.copy(processingStatus = ReceiptStatus.NeedsReview.name, linkedTransactionId = null, updatedAt = clock()))
         true
     }

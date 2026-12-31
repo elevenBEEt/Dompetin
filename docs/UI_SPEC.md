@@ -126,3 +126,8 @@ Same card, colours and round icon plates as Home. Scan is the only solid button;
 - Dark text = the light card, Light text = the dark card, both in the colours above. Under 85% the grey words use `label`.
 - Past days' bars are the text colour at 29%, the same grey as before on a solid card. Words have a soft edge (radius 8px) in the card's colour.
 - Button plates are the tints already mixed with the card, so they stay solid.
+
+## Money-movement receipts (0.10.0, not in the mockup; approved by the user 2026-12-31)
+Replaces the mockup's single "Own-account Transfer" switch. Review sheet, when the text shows money moving: segmented
+**Money out / Money in**, then "What was this?" chips that wrap (none preselected), then only the fields that choice
+needs. Shop receipts keep their layout, with a **Not spending?** chip above the fields. No one-tap save for these.

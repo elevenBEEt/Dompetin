@@ -22,6 +22,9 @@ sealed interface ReceiptWarning {
 }
 
 /** Result of parsing one receipt. [date] is an epoch day. Never posted by itself: the user reviews it. */
+/** A receipt that shows money moving. It only suggests the direction; what it was is the user's choice. */
+data class MoneyMovement(val moneyIn: Boolean, val fee: Money?, val withdrawal: Boolean, val deposit: Boolean)
+
 data class ReceiptExtraction(
     val parserVersion: Int,
     val rows: List<String>,

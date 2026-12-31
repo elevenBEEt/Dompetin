@@ -1,5 +1,8 @@
 package app.dompetin.ui
 
+import app.dompetin.designsystem.SegmentedControl
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -194,7 +197,8 @@ internal fun decodeBounded(path: String, maxSide: Int): Bitmap? = runCatching {
 
 /**
  * Review one receipt before it becomes an entry (PRD §7.2): photo, the values read with tr("Check this", "Cek ini") flags,
- * warnings and duplicate notice, editable fields, the text that was read. Accept posts exactly one expense.
+ * warnings and duplicate notice, editable fields, the text that was read. A shop receipt is saved as spending; a proof
+ * that money moved first asks which way and what it was.
  */
 @Composable
 fun ReceiptReviewSheet(
@@ -209,7 +213,20 @@ fun ReceiptReviewSheet(
     var amount by rememberSaveable(ui.id, ui.state) { mutableStateOf(ui.amount.text) }
     var date by rememberSaveable(ui.id, ui.state) { mutableStateOf(ui.date) }
     var category by rememberSaveable(ui.id, ui.state) { mutableStateOf(ui.categoryId) }
-    var account by rememberSaveable(ui.id, ui.state) { mutableStateOf(ui.accountId) }
+    val movement = ui.movement
+    var account by rememberSaveable(ui.id, ui.state) { mutableStateOf(movement?.accountId ?: ui.accountId) }
+    var other by rememberSaveable(ui.id, ui.state) { mutableStateOf(movement?.otherAccountId) }
+    var chooser by rememberSaveable(ui.id, ui.state) { mutableStateOf(movement != null) }
+    var moneyIn by rememberSaveable(ui.id, ui.state) { mutableStateOf(movement?.moneyIn == true) }
+    // Nothing is chosen for a money movement: a wrong guess would make balances wrong.
+    var kind by rememberSaveable(ui.id, ui.state) { mutableStateOf(if (movement == null) ReceiptKind.Spending else null) }
+    var incomeCategory by rememberSaveable(ui.id, ui.state) { mutableStateOf<String?>(null) }
+    var person by rememberSaveable(ui.id, ui.state) { mutableStateOf(ui.merchant.text) }
+    var who by rememberSaveable(ui.id, ui.state) { mutableStateOf<String?>(null) }
+    var fee by rememberSaveable(ui.id, ui.state) { mutableStateOf(movement?.fee.orEmpty()) }
+    // People a repayment can be with, and the one picked (or named on the receipt).
+    val people = when (kind) { ReceiptKind.PaidBack -> ui.owedToMe; ReceiptKind.PayBack -> ui.iOwe; else -> emptyList() }
+    val payer = who?.takeIf { it in people } ?: people.firstOrNull { it.equals(ui.merchant.text.trim(), ignoreCase = true) }
     var error by remember(ui.id) { mutableStateOf<String?>(null) }
     var saving by remember(ui.id) { mutableStateOf(false) }
     var zoom by rememberSaveable(ui.id) { mutableStateOf(false) }
@@ -245,12 +262,35 @@ fun ReceiptReviewSheet(
         ui.duplicate?.let { Notice(it, Tone.Error) }
         ui.warnings.forEach { Notice(it, Tone.Review) }
 
-        CheckedField(tr("Shop", "Toko"), merchant, { merchant = it }, ui.merchant.check && merchant == ui.merchant.text, placeholder = tr("Shop name", "Nama toko"))
+        if (!chooser) Chip(tr("Not spending?", "Bukan pengeluaran?"), false, { chooser = true })
+        if (chooser) MoneyKindChooser(moneyIn, kind, { if (it != moneyIn) { moneyIn = it; kind = null } }, { kind = it })
+
+        val named: @Composable (String, String) -> Unit = { label, hint ->
+            CheckedField(label, merchant, { merchant = it }, ui.merchant.check && merchant == ui.merchant.text, placeholder = hint)
+        }
+        if (kind == ReceiptKind.Spending) named(tr("Shop", "Toko"), tr("Shop name", "Nama toko"))
         CheckedField(tr("Amount (Rp)", "Jumlah (Rp)"), amount, { amount = it }, ui.amount.check && amount == ui.amount.text, placeholder = "25.000", numeric = true)
+        if (movement != null && !moneyIn) Field(tr("Admin fee (Rp)", "Biaya admin (Rp)"), fee, { fee = it }, placeholder = "0", numeric = true)
+        when (kind) {
+            ReceiptKind.Income -> named(tr("From", "Dari"), tr("Who paid you", "Siapa yang membayar"))
+            ReceiptKind.Lent, ReceiptKind.Borrowed -> Field(tr("Person", "Orang"), person, { person = it }, placeholder = tr("Their name", "Namanya"))
+            ReceiptKind.PaidBack, ReceiptKind.PayBack ->
+                if (people.isEmpty()) Txt(if (kind == ReceiptKind.PaidBack) tr("Nobody owes you money right now.", "Sekarang tidak ada yang berutang ke kamu.") else tr("You don't owe anyone right now.", "Sekarang kamu tidak berutang ke siapa pun."), DompetinType.body, c.labelSecondary)
+                else ChoiceRow(tr("Who", "Siapa"), people.map { ChoiceUi(it, it) }, payer, { who = it })
+            else -> Unit
+        }
         Field(tr("Date", "Tanggal"), date, { date = it }, placeholder = tr("Today (dd/mm/yyyy)", "Hari ini (hh/bb/tttt)"))
         ui.printedDate?.takeIf { it != date }?.let { printed -> Chip(tr("Use the date on the receipt: $printed", "Pakai tanggal di struk: $printed"), false, { date = printed }) }
-        if (ui.categories.isNotEmpty()) ChoiceRow(tr("Category", "Kategori"), ui.categories, category, { category = if (category == it) null else it })
-        if (ui.accounts.isNotEmpty()) ChoiceRow(tr("Paid from", "Dibayar dari"), ui.accounts, account, { account = it }, tone = Tone.Transfer)
+        if (kind == ReceiptKind.Spending && ui.categories.isNotEmpty()) ChoiceRow(tr("Category", "Kategori"), ui.categories, category, { category = if (category == it) null else it })
+        if (kind == ReceiptKind.Income && ui.incomeCategories.isNotEmpty()) ChoiceRow(tr("Category", "Kategori"), ui.incomeCategories, incomeCategory, { incomeCategory = if (incomeCategory == it) null else it })
+        val mine: @Composable (String) -> Unit = { label -> if (ui.accounts.isNotEmpty()) ChoiceRow(label, ui.accounts, account, { account = it }, tone = Tone.Transfer) }
+        val theirs: @Composable (String) -> Unit = { label -> ChoiceRow(label, ui.accounts.filter { it.id != account }, other, { other = it }, tone = Tone.Transfer) }
+        when (kind) {
+            null -> Unit
+            ReceiptKind.OwnOut -> { mine(tr("From", "Dari")); theirs(tr("To", "Ke")) }
+            ReceiptKind.OwnIn -> { theirs(tr("From", "Dari")); mine(tr("To", "Ke")) }
+            else -> mine(if (kind?.moneyIn == true) tr("Received in", "Masuk ke") else tr("Paid from", "Dibayar dari"))
+        }
 
         if (ui.ocrRows.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(DompetinShapes.tile).background(c.secondary)) {
             val turn = animateFloatAsState(if (showText) 180f else 0f, motionSpec(240), label = "chevron")
@@ -258,7 +298,7 @@ fun ReceiptReviewSheet(
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { showText = !showText }.padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
             ) {
-                Txt(tr("Text read from the photo", "Teks yang terbaca dari foto"), DompetinType.button.copy(fontWeight = FontWeight.Medium), c.label)
+                Txt(tr("Text read from the photo", "Teks yang terbaca dari foto"), DompetinType.button.copy(fontWeight = FontWeight.Medium), c.label, modifier = Modifier.weight(1f))
                 DompetinIcon(IconKind.ChevronDown, c.label, Modifier.graphicsLayer { rotationZ = turn.value }, size = 20.dp, description = if (showText) tr("Hide text", "Sembunyikan teks") else tr("Show text", "Tampilkan teks"))
             }
             Expandable(showText) { Txt(ui.ocrRows.joinToString("\n"), DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) }
@@ -271,9 +311,31 @@ fun ReceiptReviewSheet(
                 if (!saving) {
                     saving = true
                     error = null
-                    onAccept(ReceiptDraft(merchant, amount, date, category, account)) { err -> saving = false; error = err }
+                    val draft = ReceiptDraft(
+                        merchant, amount, date, if (kind == ReceiptKind.Income) incomeCategory else category, account, kind,
+                        otherAccountId = other?.takeIf { it != account },
+                        person = when (kind) { ReceiptKind.Lent, ReceiptKind.Borrowed -> person; ReceiptKind.PaidBack, ReceiptKind.PayBack -> payer.orEmpty(); else -> "" },
+                        feeText = if (movement != null && !moneyIn) fee else "",
+                    )
+                    onAccept(draft) { err -> saving = false; error = err }
                 }
             }, Modifier.weight(0.64f), enabled = !saving)
+        }
+    }
+}
+
+/** Which way the money went, then what it was. Every choice is in view: none hides behind a sideways scroll. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MoneyKindChooser(moneyIn: Boolean, kind: ReceiptKind?, onDirection: (Boolean) -> Unit, onKind: (ReceiptKind) -> Unit) {
+    val c = DompetinTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SegmentedControl(listOf(tr("Money out", "Uang keluar"), tr("Money in", "Uang masuk")), if (moneyIn) 1 else 0, { onDirection(it == 1) })
+        Column {
+            Txt(tr("What was this?", "Ini apa?"), DompetinType.caption, c.labelSecondary, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReceiptKind.entries.filter { it.moneyIn == moneyIn }.forEach { k -> Chip(k.label, k == kind, { onKind(k) }) }
+            }
         }
     }
 }

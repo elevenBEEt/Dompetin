@@ -332,6 +332,18 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - Renders inspected: Home, add sheets, Loans, Stats, Settings, edit, receipt review; Indonesian also with large text.
 - Unverified: smoothness on a real phone, and whether the Indonesian wording sounds natural.
 
+### 0.10.0 – Money-in and money-out receipts (2026-12-31)
+Asked for and approved by the user; design: `docs/superpowers/specs/2026-12-31-money-receipts-design.md`.
+- Rust `receipt::money_movement` (direction, fee, cash in/out; `PARSER_VERSION` 8), worked out from stored rows, so no
+  migration. `ReceiptRepository.accept` posts the fee in the same transaction. Loans and repayments use the typed-entry
+  ledger kinds.
+- Public-data check (22,868 distinct OCR readings: CORD, SROIE and generated app screens): the only ones taken for a
+  movement are the 417 generated transfer readings (none missed). The first run also took 129 Mandiri QRIS payments for
+  transfers; a printed NMID now rules that out. No real transfer proof has been tried.
+- One older parser test changed on purpose: with the fee printed, the amount is now what was sent, not sent + fee.
+- Tests: `money.rs`, `ReceiptFlowTest` (movements), `MovementReviewTest`; renders inspected (light, dark, large text).
+- Ran: `scripts/check.sh` → ALL CHECKS PASSED (203 app tests). Not run on a device or emulator.
+
 ### 0.9.9 – Share and Back fixes (2026-12-31)
 - Sharing one picture did nothing since 0.4.1: the action was cleared before it was read. Back with a receipt or the
   camera/gallery choice open first changed tab underneath: the screen-level handlers were registered after the sheets'.

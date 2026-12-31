@@ -879,6 +879,28 @@ pub struct ReceiptExtractRecord {
     pub warnings: Vec<ReceiptWarningRecord>,
 }
 
+/// Which way a money-movement proof reads, and the fee the sender paid on top.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MovementRecord {
+    pub money_in: bool,
+    pub fee: Option<MoneyRecord>,
+    /// Cash taken out at a bank or ATM.
+    pub withdrawal: bool,
+    /// Cash paid into a bank.
+    pub deposit: bool,
+}
+
+/// Whether a receipt's text (its stored visual rows) shows money moving rather than a purchase.
+#[uniffi::export]
+pub fn money_movement(rows: Vec<String>) -> Option<MovementRecord> {
+    receipt::money_movement(&rows).map(|m| MovementRecord {
+        money_in: m.flow == receipt::Flow::In,
+        fee: m.fee.map(idr_record),
+        withdrawal: m.cash == Some(receipt::Cash::Withdrawal),
+        deposit: m.cash == Some(receipt::Cash::Deposit),
+    })
+}
+
 fn tier_record(t: receipt::Tier) -> TierRecord {
     match t {
         receipt::Tier::Low => TierRecord::Low,
@@ -1185,9 +1207,20 @@ mod tests {
             ],
             vec![],
         );
-        assert_eq!(r.parser_version, 7);
+        assert_eq!(r.parser_version, 8);
         assert_eq!(r.merchant.map(|m| m.value).as_deref(), Some("Toko Contoh"));
         assert_eq!(r.total.map(|t| t.value), Some(idr(25_000)));
         assert!(r.date.is_some());
+    }
+
+    #[test]
+    fn money_movement_crosses_the_boundary() {
+        let rows = |t: &str| t.lines().map(str::to_string).collect::<Vec<_>>();
+        let m = money_movement(rows("Transfer Berhasil\nBiaya Admin  Rp 2.500"));
+        assert_eq!(
+            m.map(|m| (m.money_in, m.fee.map(|f| f.minor), m.withdrawal)),
+            Some((false, Some(2_500), false))
+        );
+        assert_eq!(money_movement(rows("TOKO CONTOH\nTOTAL 25.000")), None);
     }
 }

@@ -12,6 +12,7 @@ import app.dompetin.database.ReceiptRepository
 import app.dompetin.ui.AccountKindUi
 import app.dompetin.ui.AppUi
 import app.dompetin.ui.ReceiptDraft
+import app.dompetin.ui.ReceiptKind
 import app.dompetin.ui.ReceiptReviewUi
 import app.dompetin.ui.ReceiptState
 import kotlinx.coroutines.CompletableDeferred
@@ -251,6 +252,137 @@ class ReceiptFlowTest {
         val second = import(goodReceipt, byteArrayOf(2))
         assertNotNull(review(second)!!.duplicate)
         assertFalse(ui.receipts!!.single().quickAccept)
+    }
+
+    // ---- Money movements (transfer and money-received proofs) ------------------------------------------------
+
+    private val transfer = listOf("m-Banking BCA", "Transfer Berhasil", "Rp 150.000", "Penerima  GoPay", "Biaya Admin Rp 2.500", "20/01/2024 09:00")
+    private val received = listOf("Dana Masuk", "Rp 100.000", "Pengirim  Andi", "20/01/2024 09:00")
+
+    /** Cash 1,000,000 (default) is already there. */
+    private fun banks() {
+        assertNull(act { c.addAccount("BCA", AccountKindUi.Bank, "500000", true, it) })
+        assertNull(act { c.addAccount("GoPay", AccountKindUi.EWallet, "0", true, it) })
+    }
+
+    private fun account(name: String) = ui.settings!!.accounts.single { it.name == name }
+    private val balances get() = listOf("Cash", "BCA", "GoPay").map { account(it).balance }
+
+    private fun draft(r: ReceiptReviewUi, kind: ReceiptKind?, amount: String = r.amount.text, account: String? = r.movement?.accountId ?: r.accountId, other: String? = null, person: String = "", fee: String = "") =
+        ReceiptDraft(r.merchant.text, amount, r.date, null, account, kind, other, person, fee)
+
+    private fun accept(id: String, d: ReceiptDraft) = act { c.acceptReceipt(id, d, it) }
+
+    @Test
+    fun aShopReceiptIsNoMovement() {
+        assertNull(review(import(goodReceipt))!!.movement)
+    }
+
+    @Test
+    fun aTransferProofSuggestsTheAccountsAndFeeAndIsNeverSavedInOneTap() {
+        banks()
+        val id = import(transfer)
+        assertFalse(ui.receipts!!.single().quickAccept)
+        assertEquals("Open the receipt to check it first.", act { c.quickAcceptReceipt(id, it) })
+        val r = review(id)!!
+        val m = r.movement!!
+        assertFalse(m.moneyIn)
+        assertEquals("2500", m.fee)
+        assertEquals(account("BCA").id, m.accountId)
+        assertEquals(account("GoPay").id, m.otherAccountId)
+        assertEquals("150000", r.amount.text)
+        assertEquals("Choose what this was.", accept(id, draft(r, kind = null)))
+        assertEquals(listOf("Rp 1.000.000", "Rp 500.000", "Rp 0"), balances)
+    }
+
+    @Test
+    fun aTransferToMyOwnAccountMovesTheMoneyAndOnlyTheFeeIsSpentAndUndoRemovesBoth() {
+        banks()
+        val id = import(transfer)
+        val r = review(id)!!
+        val d = draft(r, ReceiptKind.OwnOut, other = r.movement!!.otherAccountId, fee = r.movement!!.fee)
+        assertNull(accept(id, d))
+        assertEquals(listOf("Rp 1.000.000", "Rp 347.500", "Rp 150.000"), balances)
+        assertEquals("Rp 1.497.500", ui.home.safeToSpend)
+        accept(id, d) // a double tap changes nothing
+        assertEquals(listOf("Rp 1.000.000", "Rp 347.500", "Rp 150.000"), balances)
+        c.undoAcceptReceipt(id)
+        waitFor("back in inbox") { ui.receipts!!.size == 1 }
+        assertEquals(listOf("Rp 1.000.000", "Rp 500.000", "Rp 0"), balances)
+    }
+
+    @Test
+    fun anOwnTransferNeedsTwoDifferentAccounts() {
+        banks()
+        val id = import(transfer)
+        val r = review(id)!!
+        assertEquals("Choose the other account.", accept(id, draft(r, ReceiptKind.OwnOut, fee = "2500")))
+        assertEquals("Choose two different accounts.", accept(id, draft(r, ReceiptKind.OwnOut, other = r.movement!!.accountId, fee = "2500")))
+        assertEquals("nothing half-saved, not even the fee", listOf("Rp 1.000.000", "Rp 500.000", "Rp 0"), balances)
+    }
+
+    @Test
+    fun moneyReceivedCanBeIncomeAndNamesTheSender() {
+        banks()
+        val id = import(received)
+        val r = review(id)!!
+        assertTrue(r.movement!!.moneyIn)
+        assertEquals("Andi", r.merchant.text)
+        assertNull(accept(id, draft(r, ReceiptKind.Income)))
+        assertEquals("Rp 1.600.000", ui.home.safeToSpend)
+    }
+
+    @Test
+    fun moneyReceivedFromMyOwnAccountMovesItIn() {
+        banks()
+        val id = import(received)
+        val r = review(id)!!
+        assertNull(accept(id, draft(r, ReceiptKind.OwnIn, account = account("GoPay").id, other = account("BCA").id)))
+        assertEquals(listOf("Rp 1.000.000", "Rp 400.000", "Rp 100.000"), balances)
+    }
+
+    @Test
+    fun lendingAndBeingPaidBackFromReceiptsKeepsTheLoanRight() {
+        banks()
+        val out = import(transfer)
+        val r = review(out)!!
+        assertEquals("Enter the person's name.", accept(out, draft(r, ReceiptKind.Lent, account = account("BCA").id)))
+        assertNull(accept(out, draft(r, ReceiptKind.Lent, account = account("BCA").id, person = "Andi")))
+        assertEquals("Rp 350.000", account("BCA").balance)
+        assertEquals("Rp 150.000", ui.owed.total)
+
+        val back = import(received)
+        val r2 = review(back)!!
+        assertEquals(listOf("Andi"), r2.owedToMe)
+        assertEquals("Choose who this is.", accept(back, draft(r2, ReceiptKind.PaidBack)))
+        assertEquals("That's more than what's outstanding.", accept(back, draft(r2, ReceiptKind.PaidBack, amount = "200000", person = "Andi")))
+        assertNull(accept(back, draft(r2, ReceiptKind.PaidBack, person = "Andi")))
+        assertEquals("Rp 50.000", ui.owed.total)
+    }
+
+    @Test
+    fun borrowingAndPayingBackFromReceipts() {
+        banks()
+        val incoming = import(received)
+        assertNull(accept(incoming, draft(review(incoming)!!, ReceiptKind.Borrowed, person = "Andi")))
+        assertEquals("Rp 100.000", ui.owed.iOweTotal)
+        val out = import(transfer)
+        val r = review(out)!!
+        assertEquals(listOf("Andi"), r.iOwe)
+        val before = balances
+        assertEquals("That's more than what's outstanding.", accept(out, draft(r, ReceiptKind.PayBack, person = "Andi", fee = "2500")))
+        assertEquals("the fee isn't saved on its own", before, balances)
+        assertNull(accept(out, draft(r, ReceiptKind.PayBack, amount = "100000", person = "Andi", fee = "2500")))
+        assertEquals("Rp 0", ui.owed.iOweTotal)
+    }
+
+    @Test
+    fun aCashWithdrawalSuggestsBankToCashAndADepositTheOtherWay() {
+        banks()
+        val w = review(import(listOf("ATM BCA", "TARIK TUNAI", "Rp 200.000", "20/01/2024 09:00")))!!.movement!!
+        assertEquals(account("BCA").id to account("Cash").id, w.accountId to w.otherAccountId)
+        val d = review(import(listOf("ATM BCA", "SETOR TUNAI", "Rp 200.000", "20/01/2024 09:00")))!!.movement!!
+        assertEquals(account("Cash").id to account("BCA").id, d.accountId to d.otherAccountId)
     }
 
     private class FakeFiles : ReceiptFiles {

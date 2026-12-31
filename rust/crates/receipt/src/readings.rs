@@ -6,6 +6,12 @@ use crate::{Extraction, Field, OcrLine, Row, Tier, Warning, parse_scored};
 
 /// Reads a receipt from both readings. Coordinates must be of the same image size. An empty reading is ignored.
 pub fn parse_readings(original: &[OcrLine], cleaned: &[OcrLine]) -> Extraction {
+    let mut out = best_of(original, cleaned);
+    crate::money::apply(&mut out);
+    out
+}
+
+fn best_of(original: &[OcrLine], cleaned: &[OcrLine]) -> Extraction {
     let (first, first_score) = parse_scored(original);
     if cleaned.is_empty() {
         return first;

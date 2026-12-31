@@ -40,6 +40,10 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE idempotency_key = :key")
     suspend fun byKey(key: String): TransactionEntity?
 
+    /** Posted entries whose key starts with [prefix] (no LIKE wildcards in it: receipt keys are UUIDs and colons). */
+    @Query("SELECT id FROM transactions WHERE status = 'Posted' AND idempotency_key LIKE :prefix || '%'")
+    suspend fun postedIdsByKeyPrefix(prefix: String): List<String>
+
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun byId(id: String): TransactionEntity?
 

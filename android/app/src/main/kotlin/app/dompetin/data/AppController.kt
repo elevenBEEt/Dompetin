@@ -1,5 +1,9 @@
 package app.dompetin.data
 
+import app.dompetin.database.AccountEntity
+import app.dompetin.bridge.MoneyMovement
+import app.dompetin.ui.ReceiptKind
+import app.dompetin.ui.MovementUi
 import app.dompetin.designsystem.AppLanguage
 import app.dompetin.designsystem.Language
 import app.dompetin.designsystem.tr
@@ -1105,13 +1109,14 @@ class AppController(
             val conf = ReceiptRepository.decodeConfidence(row.confidence)
             val warnings = ReceiptRepository.decodeWarnings(row.warnings)
             val name = row.merchant?.let { m -> runCatching { r.alias(m)?.name }.getOrNull() ?: m }
-            val category = if (state == ReceiptState.Review) r.suggestCategory(name, row.merchant, row.categoryHint)?.let { catNames[it] } else null
+            val movement = if (state == ReceiptState.Review) movementOf(rowsOf(row)) else null
+            val category = if (state == ReceiptState.Review && movement == null) r.suggestCategory(name, row.merchant, row.categoryHint)?.let { catNames[it] } else null
             val dup = state == ReceiptState.Review && duplicatesOf(r, row).any
             val needsCheck = row.extractedAmountMinor == null || conf["total"] == Confidence.Low ||
                 warnings.any { warningText(it) != null } || dup
             ReceiptCardUi(
                 id = row.id,
-                title = name ?: if (state == ReceiptState.Waiting || state == ReceiptState.Reading) tr("New receipt", "Struk baru") else tr("Receipt", "Struk"),
+                title = name ?: movement?.let { if (it.moneyIn) tr("Money in", "Uang masuk") else tr("Transfer", "Transfer") } ?: if (state == ReceiptState.Waiting || state == ReceiptState.Reading) tr("New receipt", "Struk baru") else tr("Receipt", "Struk"),
                 amount = row.extractedAmountMinor?.let { fmt(Money(it, row.currencyCode, row.currencyScale)) },
                 meta = when (state) {
                     ReceiptState.Waiting, ReceiptState.Reading -> tr("Reading the text on this phone…", "Membaca teksnya di HP ini…")
@@ -1127,7 +1132,7 @@ class AppController(
                     else -> BadgeUi(tr("Ready", "Siap"), Tone.Safe)
                 },
                 imagePath = receiptFiles?.path(row.localFileReference),
-                quickAccept = state == ReceiptState.Review && !needsCheck && name != null && conf["merchant"] != Confidence.Low && defaultAccount != null,
+                quickAccept = state == ReceiptState.Review && !needsCheck && name != null && conf["merchant"] != Confidence.Low && defaultAccount != null && movement == null,
             )
         }
 
@@ -1158,14 +1163,20 @@ class AppController(
             ?: accounts.firstOrNull { it.includeInSafeToSpend }?.id ?: accounts.firstOrNull()?.id
         val cats = repo.categories().filter { it.transactionType == "Expense" }.sortedBy { presetName(it.name) }
         val suggested = r.suggestCategory(name, row.merchant, row.categoryHint)
+        val rows = rowsOf(row)
+        val movement = movementOf(rows)?.let { m ->
+            val (yours, other) = movementAccounts(rows, m, accounts, defaultAccount)
+            MovementUi(m.moneyIn, m.fee?.minor?.toString().orEmpty(), yours, other)
+        }
+        val loans = repo.dashboard().iou
         val ordered = cats.sortedBy { if (it.id == suggested) 0 else 1 }.map { ChoiceUi(it.id, presetName(it.name)) }
         val dups = duplicatesOf(r, row)
         val duplicate = when {
-            dups.sameImage.isNotEmpty() -> tr("You've added this photo before. Saving it again would record the spending twice.", "Foto ini sudah pernah kamu tambahkan. Kalau disimpan lagi, pengeluarannya tercatat dua kali.")
+            dups.sameImage.isNotEmpty() -> tr("You've added this photo before. Saving it again would record it twice.", "Foto ini sudah pernah kamu tambahkan. Kalau disimpan lagi, tercatat dua kali.")
             dups.similarEntries.isNotEmpty() -> dups.similarEntries.first().let { t ->
                 val which = dateText(localDate(t.transactionDate)) + (t.merchant?.let { " ($it)" } ?: "")
                 val money = fmt(Money(t.amountMinor, t.currencyCode, t.currencyScale))
-                tr("There's already an entry for $money on $which. Check it isn't the same purchase.", "Sudah ada catatan $money pada $which. Pastikan ini bukan pembelian yang sama.")
+                tr("There's already an entry for $money on $which. Check it isn't the same one.", "Sudah ada catatan $money pada $which. Pastikan ini bukan hal yang sama.")
             }
             else -> null
         }
@@ -1183,13 +1194,48 @@ class AppController(
             accountId = defaultAccount,
             warnings = ReceiptRepository.decodeWarnings(row.warnings).mapNotNull(::warningText),
             duplicate = duplicate,
-            ocrRows = row.extractedText.orEmpty().lines().filter { it.isNotBlank() },
+            ocrRows = rows,
             failure = if (state == ReceiptState.Failed) when (row.failureReason) {
                 "no-text" -> tr("No text was found in this photo. Retake it in good light, or type the details in.", "Tidak ada teks di foto ini. Foto ulang di tempat terang, atau ketik sendiri rinciannya.")
                 "missing" -> tr("This photo isn't on this phone. Choose your backup folder in Settings to bring it back, or type the details in.", "Foto ini tidak ada di HP ini. Pilih folder cadangan di Pengaturan untuk mengembalikannya, atau ketik sendiri rinciannya.")
                 else -> tr("This photo couldn't be read. Retry, or type the details in.", "Foto ini tidak terbaca. Coba lagi, atau ketik sendiri rinciannya.")
             } else null,
+            movement = movement,
+            incomeCategories = repo.categories().filter { it.transactionType == "Income" }.sortedBy { presetName(it.name) }.map { ChoiceUi(it.id, presetName(it.name)) },
+            owedToMe = loans.filter { it.owedToMe.minor > 0 }.map { it.counterparty },
+            iOwe = loans.filter { it.iOwe.minor > 0 }.map { it.counterparty },
         )
+    }
+
+    private fun rowsOf(row: ReceiptEntity): List<String> = row.extractedText.orEmpty().lines().filter { it.isNotBlank() }
+
+    private suspend fun movementOf(rows: List<String>): MoneyMovement? = if (rows.isEmpty()) null else engine.moneyMovement(rows)
+
+    /**
+     * The accounts a proof names, as (yours, the other one). Only a suggestion: both stay on screen and can be changed.
+     * Yours is where money out came from, or money in arrived.
+     */
+    private fun movementAccounts(rows: List<String>, m: MoneyMovement, accounts: List<AccountEntity>, usual: String?): Pair<String?, String?> {
+        fun words(s: String) = " " + s.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim() + " "
+        val lines = rows.map(::words)
+        // Names of two letters or less match too much by accident.
+        val named = accounts.mapNotNull { a ->
+            val n = words(a.name)
+            val at = if (n.length < 5) -1 else lines.indexOfFirst { n in it }
+            if (at < 0) null else at to a.id
+        }.sortedBy { it.first }
+        if (m.withdrawal || m.deposit) {
+            val cash = accounts.firstOrNull { it.type == AccountKindUi.Cash.name }?.id
+            val bank = named.firstOrNull { it.second != cash }?.second ?: accounts.firstOrNull { it.type == AccountKindUi.Bank.name }?.id
+            return if (m.withdrawal) bank to cash else cash to bank
+        }
+        if (named.size >= 2) return named.first().second to named.last().second
+        val (at, only) = named.singleOrNull() ?: return usual to null
+        if (m.moneyIn) return only to null
+        // One name on money out: after "Penerima" or "Top Up" it is where the money went, otherwise where it came from.
+        val before = lines.getOrElse(at - 1) { "" } + lines[at]
+        val receives = listOf(" penerima ", " tujuan ", " recipient ", " beneficiary ", " ke ", " to ", " top up ", " isi saldo ").any { it in before }
+        return if (receives) usual to only.takeIf { it != usual } else only to null
     }
 
     override fun importReceipt(read: suspend () -> ByteArray, done: (String?) -> Unit, added: (String) -> Unit) {
@@ -1263,17 +1309,50 @@ class AppController(
 
     private suspend fun postReceipt(id: String, draft: ReceiptDraft) {
         val r = receiptRepo()
+        val kind = draft.kind ?: throw UserError(tr("Choose what this was.", "Pilih ini apa."))
         val money = amount(draft.amountText)
         val account = draft.accountId ?: throw UserError(tr("Choose an account.", "Pilih rekening."))
+        val own = kind == ReceiptKind.OwnOut || kind == ReceiptKind.OwnIn
+        val other = if (own) draft.otherAccountId ?: throw UserError(tr("Choose the other account.", "Pilih rekening satunya.")) else null
+        val (ledgerKind, category) = when (kind) {
+            ReceiptKind.Spending -> TxKind.Expense to "Expense"
+            ReceiptKind.Income -> TxKind.Income to "Income"
+            ReceiptKind.OwnOut, ReceiptKind.OwnIn -> TxKind.Transfer to null
+            ReceiptKind.Lent -> TxKind.MoneyLent to null
+            ReceiptKind.Borrowed -> TxKind.MoneyBorrowed to null
+            ReceiptKind.PaidBack -> TxKind.IouRepaymentReceived to null
+            ReceiptKind.PayBack -> TxKind.IouRepaymentPaid to null
+        }
+        val person = draft.person.trim()
+        val withPerson = ledgerKind == TxKind.MoneyLent || ledgerKind == TxKind.MoneyBorrowed || ledgerKind == TxKind.IouRepaymentReceived || ledgerKind == TxKind.IouRepaymentPaid
+        if (withPerson && person.isEmpty()) {
+            throw UserError(if (kind == ReceiptKind.Lent || kind == ReceiptKind.Borrowed) tr("Enter the person's name.", "Isi nama orangnya.") else tr("Choose who this is.", "Pilih orangnya."))
+        }
+        val fee = draft.feeText.trim().takeIf { !kind.moneyIn && it.trimStart('0').isNotEmpty() }?.let { amount(it) }
         val row = r.get(id) ?: throw UserError(tr("That receipt is no longer in the list.", "Struk itu sudah tidak ada di daftar."))
+        val occurredAt = day(draft.dateText).let { d -> if (d == scanDay(row)) minOf(row.createdAt, clock()) else r.occurredAt(d) }
         val txId = UUID.randomUUID().toString()
         val input = TransactionInput(
-            LedgerTransaction(txId, ReceiptRepository.keyFor(id, txId), TxKind.Expense, money, account, null, TxStatus.Posted),
-            occurredAt = day(draft.dateText).let { d -> if (d == scanDay(row)) minOf(row.createdAt, clock()) else r.occurredAt(d) },
-            categoryId = draft.categoryId?.takeIf { c -> repo.categories().any { it.id == c && it.transactionType == "Expense" } },
-            merchant = draft.merchant.trim().ifEmpty { null },
+            LedgerTransaction(
+                txId, ReceiptRepository.keyFor(id, txId), ledgerKind, money,
+                if (kind == ReceiptKind.OwnIn) other!! else account,
+                when (kind) { ReceiptKind.OwnOut -> other; ReceiptKind.OwnIn -> account; else -> null },
+                TxStatus.Posted, counterparty = if (withPerson) person else null,
+            ),
+            occurredAt = occurredAt,
+            categoryId = draft.categoryId?.takeIf { c -> category != null && repo.categories().any { it.id == c && it.transactionType == category } },
+            // A move between own accounts and a loan are named by their accounts and person, not by a shop.
+            merchant = if (category != null) draft.merchant.trim().ifEmpty { null } else null,
         )
-        try { r.accept(id, input, row.merchant) } catch (e: IllegalStateException) { throw UserError(tr("That receipt was discarded.", "Struk itu sudah dibuang.")) }
+        val feeInput = fee?.let {
+            val feeId = UUID.randomUUID().toString()
+            TransactionInput(
+                LedgerTransaction(feeId, ReceiptRepository.keyFor(id, feeId), TxKind.Expense, it, account, null, TxStatus.Posted),
+                occurredAt = occurredAt,
+                merchant = tr("Admin fee", "Biaya admin"),
+            )
+        }
+        try { r.accept(id, input, row.merchant, feeInput) } catch (e: IllegalStateException) { throw UserError(tr("That receipt was discarded.", "Struk itu sudah dibuang.")) }
         repo.putSetting(LedgerRepository.KEY_DEFAULT_ACCOUNT, account)
     }
 
@@ -1281,7 +1360,7 @@ class AppController(
 
     override fun quickAcceptReceipt(id: String, done: (String?) -> Unit) = run(done) {
         val v = review(id) ?: throw UserError(tr("That receipt is no longer in the list.", "Struk itu sudah tidak ada di daftar."))
-        if (v.amount.check || v.duplicate != null) throw UserError(tr("Open the receipt to check it first.", "Buka struknya dan cek dulu."))
+        if (v.amount.check || v.duplicate != null || v.movement != null) throw UserError(tr("Open the receipt to check it first.", "Buka struknya dan cek dulu."))
         postReceipt(id, ReceiptDraft(v.merchant.text, v.amount.text, v.date, v.categoryId, v.accountId))
     }
 

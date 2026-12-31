@@ -456,7 +456,9 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
                             report(err)
                             if (err == null) {
                                 receiptId = null
-                                val name = draft.merchant.trim().ifEmpty { tr("receipt", "struk") }
+                                // Only a purchase or income is named after its text; a transfer or loan would show the wrong name.
+                                val shop = draft.merchant.trim().takeIf { draft.kind == ReceiptKind.Spending || draft.kind == ReceiptKind.Income }.orEmpty()
+                                val name = shop.ifEmpty { tr("receipt", "struk") }
                                 toast = ToastUi(tr("Saved $name", "$name tersimpan")) { receiptActions.undoAcceptReceipt(r.id); toast = null }
                             }
                         }

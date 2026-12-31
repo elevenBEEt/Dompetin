@@ -413,7 +413,30 @@ data class ReceiptReviewUi(
     val ocrRows: List<String>,
     /** Set when reading failed; the receipt can still be typed in by hand. */
     val failure: String?,
+    /** Set when the receipt shows money moving (a transfer, income…) rather than a purchase. */
+    val movement: MovementUi? = null,
+    val incomeCategories: List<ChoiceUi> = emptyList(),
+    /** People with an open loan either way: who a repayment can be from or to. */
+    val owedToMe: List<String> = emptyList(),
+    val iOwe: List<String> = emptyList(),
 )
+
+/** Suggestions for a money movement. [fee] is digits or empty; the accounts are those the proof names, if any. */
+data class MovementUi(val moneyIn: Boolean, val fee: String, val accountId: String?, val otherAccountId: String?)
+
+/** What a receipt records; [moneyIn] is the side of the screen it is listed on. */
+enum class ReceiptKind(val moneyIn: Boolean, private val en: String, private val id: String) {
+    Spending(false, "Spending", "Pengeluaran"),
+    OwnOut(false, "To my own account", "Ke rekeningku sendiri"),
+    Lent(false, "I lent it", "Aku pinjamkan"),
+    PayBack(false, "Paying back a debt", "Bayar utang"),
+    Income(true, "Income", "Pemasukan"),
+    OwnIn(true, "From my own account", "Dari rekeningku sendiri"),
+    PaidBack(true, "Paid back to me", "Utangnya dibayar ke aku"),
+    Borrowed(true, "I borrowed it", "Aku pinjam");
+
+    val label get() = tr(en, id)
+}
 
 /** What the user confirms. Amount stays text until Rust parses it. */
 data class ReceiptDraft(
@@ -421,7 +444,16 @@ data class ReceiptDraft(
     val amountText: String,
     val dateText: String,
     val categoryId: String?,
+    /** The user's account: paid from for money out, received in for money in. */
     val accountId: String?,
+    /** Null until the user says what a money movement was. */
+    val kind: ReceiptKind? = ReceiptKind.Spending,
+    /** The other side of a move between own accounts. */
+    val otherAccountId: String? = null,
+    /** Who, for a loan or a repayment. */
+    val person: String = "",
+    /** A transfer fee, saved as its own expense. Money out only. */
+    val feeText: String = "",
 )
 
 /** Receipt queue actions. All money decisions and posting happen behind this interface. */

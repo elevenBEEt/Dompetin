@@ -45,6 +45,7 @@ import app.dompetin.bridge.nativeengine.OcrLineRecord
 import app.dompetin.bridge.nativeengine.ReceiptWarningRecord
 import app.dompetin.bridge.nativeengine.TierRecord
 import app.dompetin.bridge.nativeengine.parseReceipt as nativeParseReceipt
+import app.dompetin.bridge.nativeengine.moneyMovement as nativeMoneyMovement
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -160,6 +161,9 @@ interface DompetinEngine {
 
     /** Reads merchant, total and date from OCR lines. Never throws for odd input; gaps come back as warnings. */
     suspend fun parseReceipt(readings: OcrReadings): ReceiptExtraction
+
+    /** Whether a receipt's stored text rows show money moving (a transfer, income…). Null = a purchase. */
+    suspend fun moneyMovement(rows: List<String>): MoneyMovement?
 }
 
 class NativeDompetinEngine(
@@ -308,6 +312,10 @@ class NativeDompetinEngine(
 
     override fun matchRule(rules: List<CategoryRule>, merchant: String): String? =
         nativeMatchRule(rules.map { RuleRecord(it.id, it.merchantContains, it.category, it.enabled) }, merchant)
+
+    override suspend fun moneyMovement(rows: List<String>): MoneyMovement? = withContext(dispatcher) {
+        nativeMoneyMovement(rows)?.let { m -> MoneyMovement(m.moneyIn, m.fee?.toMoney(), m.withdrawal, m.deposit) }
+    }
 
     override suspend fun parseReceipt(readings: OcrReadings): ReceiptExtraction = withContext(dispatcher) {
         fun records(lines: List<OcrLine>) = lines.map { OcrLineRecord(it.text, it.left, it.top, it.right, it.bottom) }

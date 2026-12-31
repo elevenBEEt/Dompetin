@@ -1,6 +1,14 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.10.0 – 2026-12-31
+- Transfer and money-received receipts are no longer saved as spending. The review screen asks which way the money
+  went and what it was: spending, own account, lent, paying back, income, paid back to you, or borrowed.
+- A transfer fee is saved as its own expense; Undo removes both.
+- Ordinary shop receipts work as before; **Not spending?** opens the same choices.
+- Fixed: at very large text the arrow on "Text read from the photo" disappeared.
+- Local test build: installs over 0.9.9.
+
 ## 0.9.9 – 2026-12-31
 - Fixed: sharing a single picture to Dompetin now adds it as a receipt.
 - Fixed: one press of Back now closes a receipt, or the camera/gallery choice, and stays on the same tab.

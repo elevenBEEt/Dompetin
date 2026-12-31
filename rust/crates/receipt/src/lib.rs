@@ -9,6 +9,7 @@ mod amount;
 mod date;
 mod features;
 mod label;
+mod money;
 mod readings;
 mod scorer;
 mod shop;
@@ -19,13 +20,14 @@ pub use amount::parse_amount;
 pub use date::{DateMatch, find_dates};
 pub use features::{Candidate, FEATURE_NAMES, FEATURES, total_candidates};
 
+pub use money::{Cash, Flow, Movement, money_movement};
 pub use readings::parse_readings;
 pub use shop::{SHOP_FEATURE_NAMES, SHOP_FEATURES, ShopCandidate, shop_candidates};
 
 use label::{Label, classify};
 
 /// Bumped whenever parsing behaviour changes; stored with every receipt for reproducibility.
-pub const PARSER_VERSION: u32 = 7;
+pub const PARSER_VERSION: u32 = 8;
 
 /// One OCR line with its bounding box in image pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,7 +99,9 @@ pub struct Extraction {
 
 /// Reads a receipt. The rules read every field; the trained scorer then has the last word on the total.
 pub fn parse_receipt(lines: &[OcrLine]) -> Extraction {
-    parse_scored(lines).0
+    let mut out = parse_scored(lines).0;
+    money::apply(&mut out);
+    out
 }
 
 /// Also the model's raw score of the total, to compare two readings of one receipt. `None` if the model didn't pick it.
@@ -736,6 +740,11 @@ const MERCHANT_LABELS: &[&str] = &[
 const GENERIC_LABELS: &[&str] = &["merchant", "toko", "ke", "kepada"];
 
 fn labelled_merchant(out: &Extraction) -> Option<(usize, String)> {
+    labelled(out, MERCHANT_LABELS, GENERIC_LABELS)
+}
+
+/// The name written after one of `labels`, and its row. `generic` labels need a colon or a separate OCR block.
+fn labelled(out: &Extraction, labels: &[&str], generics: &[&str]) -> Option<(usize, String)> {
     out.rows.iter().enumerate().find_map(|(i, row)| {
         let lower = row.text.trim().to_lowercase();
         if [
@@ -750,12 +759,12 @@ fn labelled_merchant(out: &Extraction) -> Option<(usize, String)> {
         {
             return None;
         }
-        let label = MERCHANT_LABELS.iter().find(|l| {
+        let label = labels.iter().find(|l| {
             let Some(after) = lower.strip_prefix(*l) else {
                 return false;
             };
             // "Toko Contoh" is a shop name; "Toko: Contoh", "Toko  Contoh" (two OCR blocks) is a label.
-            let generic = GENERIC_LABELS.contains(l);
+            let generic = generics.contains(l);
             after.is_empty()
                 || after.starts_with(':')
                 || after.starts_with("  ")

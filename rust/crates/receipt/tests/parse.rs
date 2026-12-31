@@ -500,7 +500,8 @@ fn expiry_and_promo_dates_are_not_the_purchase_date() {
     assert_eq!(only.date.map(|d| d.tier), Some(Tier::Low));
 }
 
-/// Nominal + admin fee = total isn't two totals that disagree; an unexplained difference still is.
+/// Nominal + admin fee = total isn't two totals that disagree; an unexplained difference still is. The amount is what
+/// was sent; the fee is reported on its own (and saved as its own expense).
 #[test]
 fn a_printed_fee_explains_two_totals() {
     let transfer = |fee: &str| {
@@ -509,7 +510,12 @@ fn a_printed_fee_explains_two_totals() {
         )))
     };
     let r = transfer("2.500");
-    assert_eq!(r.total.as_ref().map(|t| t.value), Some(252_500));
+    assert_eq!(r.total.as_ref().map(|t| t.value), Some(250_000));
+    let rows: Vec<String> = r.rows.iter().map(|row| row.text.clone()).collect();
+    assert_eq!(
+        receipt::money_movement(&rows).and_then(|m| m.fee),
+        Some(2_500)
+    );
     assert!(r.total.is_some_and(|t| t.tier >= Tier::Medium));
     assert!(!r.warnings.contains(&Warning::TotalsDisagree));
     let r = transfer("1.000");

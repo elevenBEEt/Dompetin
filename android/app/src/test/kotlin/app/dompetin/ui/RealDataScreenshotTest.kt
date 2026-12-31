@@ -276,6 +276,26 @@ class RealDataScreenshotTest {
             {}, { _, _ -> }, {}, {},
         )
     }
+    private fun movementReview(movement: MovementUi, merchant: String) = ReceiptReviewUi(
+        id = "r5", imagePath = null, state = ReceiptState.Review, merchant = ReceiptFieldUi(merchant, false), amount = ReceiptFieldUi("150000", false), date = "20/01/2024",
+        categoryId = null, categories = emptyList(), accounts = listOf(ChoiceUi("a", "Cash"), ChoiceUi("b", "BCA"), ChoiceUi("g", "GoPay")), accountId = "a",
+        warnings = emptyList(), duplicate = null, ocrRows = listOf("Transfer Berhasil", "Rp 150.000"), failure = null, movement = movement, owedToMe = listOf("Andi", "Budi"),
+    )
+    @Test @Config(qualifiers = "w390dp-h1100dp-xhdpi") fun receiptMoneyOut() = shot("receipt-money-out") {
+        ReceiptReviewSheet(movementReview(MovementUi(false, "2500", "b", "g"), "Budi Santoso"), {}, { _, _ -> }, {}, {})
+    }
+    @Test @Config(qualifiers = "w390dp-h1100dp-xhdpi") fun receiptOwnTransferDark() {
+        shot("receipt-own-transfer", dark = true) { ReceiptReviewSheet(movementReview(MovementUi(false, "2500", "b", "g"), ""), {}, { _, _ -> }, {}, {}) }
+        compose.onNodeWithText("To my own account").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/real-receipt-own-transfer-picked-dark.png")
+    }
+    @Test @Config(qualifiers = "w320dp-h1100dp-xhdpi", fontScale = 1.5f) fun receiptMoneyInLargeText() {
+        shot("receipt-money-in-large") { ReceiptReviewSheet(movementReview(MovementUi(true, "", "g", null), "Andi"), {}, { _, _ -> }, {}, {}) }
+        compose.onNodeWithText("Paid back to me").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/real-receipt-money-in-large-picked.png")
+    }
     @Test fun addReceiptSheet() = shot("add-receipt") { AddReceiptSheet({}, {}) }
 
     /** The whole shell with history open: type, filter, open an entry, duplicate, bookmark and undo, all on the real ledger. */
