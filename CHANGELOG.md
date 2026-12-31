@@ -1,6 +1,11 @@
 # Changelog
 Demo/debug APKs are shared as `dompetin-<versionName>-debug.apk`. Bump `versionName` (patch) for small changes, minor for milestones; `versionCode` +1 every shared build.
 
+## 0.9.9 – 2026-12-31
+- Fixed: sharing a single picture to Dompetin now adds it as a receipt.
+- Fixed: one press of Back now closes a receipt, or the camera/gallery choice, and stays on the same tab.
+- Local test build: installs over 0.9.8.
+
 ## 0.9.8 – 2026-12-30
 - Smaller again: the 64-bit build went from about 26 MB to about 17 MB. Unused code and resources are removed, only the
   English and Indonesian library texts are packed, and the photo clean-up library is half its size with identical output.

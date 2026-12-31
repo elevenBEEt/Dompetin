@@ -88,7 +88,8 @@ class PhotoBackupTest {
             waitFor("read") { ui.receipts!!.first { it.id == id }.state == ReceiptState.Review }
             return id
         }
-        fun photos(): Map<String, ByteArray> = photoDir.listFiles().orEmpty().associate { it.name to it.readBytes() }
+        /** Finished photos only: one still being written has a ".tmp" name, and can be renamed away while it's read. */
+        fun photos(): Map<String, ByteArray> = photoDir.listFiles().orEmpty().filterNot { it.name.endsWith(".tmp") }.associate { it.name to it.readBytes() }
         fun auto() = runBlocking { c.autoBackupIfDue().join() }
         fun close() { scope.cancel(); db.close(); context.deleteDatabase(dbName); dir.deleteRecursively() }
     }
@@ -137,6 +138,7 @@ class PhotoBackupTest {
         same(a.photos(), b.photos())
         assertEquals("Rp 975.000", b.ui.home.safeToSpend)
         b.waitFor("shown") { b.ui.receipts!!.all { it.imagePath != null } && b.ui.settings!!.photosMissing == null }
+        assertEquals("nothing half-written is left behind", 2, b.photoDir.listFiles()!!.size)
     }
 
     @Test

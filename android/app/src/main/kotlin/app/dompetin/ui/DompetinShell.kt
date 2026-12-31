@@ -163,6 +163,10 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     fun closed(message: String?, undo: (() -> Unit)? = null): (String?) -> Unit = { err ->
         if (err == null) { route = null; if (message != null) toast = ToastUi(message, undo?.let { u -> { u(); toast = null } }) }
     }
+    // Back closes whatever is on top. The handler registered last wins, so the two for the screens underneath come first,
+    // and every sheet's own handler below them outranks them.
+    BackHandler(tab != TAB_HOME) { tab = TAB_HOME }
+    BackHandler(settingsOpen) { settingsOpen = false }
     BackHandler(route != null) { route = null }
     // An entry opened from history can be older than the ones the screens hold, so it is read on its own.
     var openedEntry by remember { mutableStateOf<TxDetailUi?>(null) }
@@ -303,8 +307,6 @@ private fun ShellContent(ui: AppUi, actions: AppActions, theme: ThemeChoice, onT
     val reviewItem = ui.inbox.firstOrNull { it.id == reviewId }
     val sheetVisible = reviewItem != null && route == null
     BackHandler(sheetVisible) { reviewId = null }
-    BackHandler(settingsOpen && !sheetVisible && route == null) { settingsOpen = false }
-    BackHandler(tab != TAB_HOME && !settingsOpen && !sheetVisible && route == null) { tab = TAB_HOME }
 
     LaunchedEffect(toast) {
         val t = toast ?: return@LaunchedEffect

@@ -332,6 +332,13 @@ receipt lost its quick accept button because the shop model was unsure. Balances
 - Renders inspected: Home, add sheets, Loans, Stats, Settings, edit, receipt review; Indonesian also with large text.
 - Unverified: smoothness on a real phone, and whether the Indonesian wording sounds natural.
 
+### 0.9.9 – Share and Back fixes (2026-12-31)
+- Sharing one picture did nothing since 0.4.1: the action was cleared before it was read. Back with a receipt or the
+  camera/gallery choice open first changed tab underneath: the screen-level handlers were registered after the sheets'.
+- Tests `SharedImagesTest` and `BackTest`, seen failing on the old code for those reasons. `PhotoBackupTest` read `.tmp`
+  files while they were renamed (failed once); it now reads finished photos and checks none are left half-written.
+- Ran: `scripts/check.sh` → ALL CHECKS PASSED (184 app tests). Not run on a device or emulator.
+
 ### 0.9.8 – Smaller, same behaviour (2026-12-30)
 - arm64 `preview` APK 25.6 MB → 16.9 MB: R8 and resource shrinking on (names kept), library texts limited to `en` and `in`,
   Kotlin metadata files left out, photo library built with LTO + `--icf=safe`. Measured and rejected: renaming (17 KB),

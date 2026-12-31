@@ -95,9 +95,7 @@ class MainActivity : ComponentActivity() {
      * copied right away while the temporary read grant lasts; only images, at most 10 per share.
      */
     private fun handleShare(intent: Intent?) {
-        if (intent == null || (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE)) return
-        intent.action = null // handled once, also after rotation
-        val uris = sharedUris(intent).take(MAX_SHARED)
+        val uris = takeSharedImages(intent)?.take(MAX_SHARED) ?: return
         if (uris.isEmpty()) { shared = SharedNotice((shared?.seq ?: 0) + 1, tr("Only images can be added as receipts.", "Hanya gambar yang bisa ditambahkan sebagai struk."), false); return }
         val controller = (application as DompetinApp).controller
         var left = uris.size
@@ -115,16 +113,6 @@ class MainActivity : ComponentActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun sharedUris(intent: Intent): List<Uri> {
-        if (intent.type?.startsWith("image/") != true) return emptyList()
-        return when (intent.action) {
-            Intent.ACTION_SEND -> listOfNotNull(
-                if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableExtra(Intent.EXTRA_STREAM),
-            )
-            else -> (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)).orEmpty()
-        }.filter { it.scheme == "content" }
-    }
-
     override fun onStart() {
         super.onStart()
         // Some phones don't let a widget start the app: opening Dompetin always brings it up to date.
@@ -144,4 +132,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object { const val MAX_SHARED = 10 }
+}
+
+/** The images in a share into Dompetin, or null when [intent] isn't one. A share is taken once, also after rotation. */
+internal fun takeSharedImages(intent: Intent?): List<Uri>? {
+    if (intent == null || (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE)) return null
+    val action = intent.action // read first: it says whether there is one picture or a list
+    intent.action = null
+    return sharedUris(intent, action)
+}
+
+private fun sharedUris(intent: Intent, action: String?): List<Uri> {
+    if (intent.type?.startsWith("image/") != true) return emptyList()
+    return when (action) {
+        Intent.ACTION_SEND -> listOfNotNull(
+            if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableExtra(Intent.EXTRA_STREAM),
+        )
+        else -> (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)).orEmpty()
+    }.filter { it.scheme == "content" }
 }
